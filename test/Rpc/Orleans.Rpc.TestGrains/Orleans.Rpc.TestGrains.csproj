@@ -7,10 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\..\src\Orleans.CodeGenerator\Orleans.CodeGenerator.csproj" />
+    <PackageReference Include="Granville.Orleans.Sdk" />
     <ProjectReference Include="..\Orleans.Rpc.TestGrainInterfaces\Orleans.Rpc.TestGrainInterfaces.csproj" />
-    <ProjectReference Include="..\..\..\src\Orleans.Core\Orleans.Core.csproj" />
-    <ProjectReference Include="..\..\..\src\Orleans.Sdk\Orleans.Sdk.csproj" />
   </ItemGroup>
 
 </Project>

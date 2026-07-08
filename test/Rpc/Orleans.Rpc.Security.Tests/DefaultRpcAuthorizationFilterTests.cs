@@ -47,8 +47,7 @@ public class DefaultRpcAuthorizationFilterTests
             User = user,
             RemoteEndpoint = new IPEndPoint(IPAddress.Loopback, 12345),
             ConnectionId = "test-connection",
-            RequestId = Guid.NewGuid(),
-            MethodId = 0
+            RequestId = Guid.NewGuid()
         };
     }
 

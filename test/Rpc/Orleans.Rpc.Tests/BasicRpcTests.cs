@@ -80,8 +80,8 @@ namespace Granville.Rpc.Tests
             await _serverHost.StartAsync();
             _output.WriteLine($"RPC Server started on port {serverPort}");
             
-            // Debug manifest provider
-            var manifestProvider = _serverHost.Services.GetRequiredService<IClusterManifestProvider>();
+            // Debug manifest provider (RPC services are registered with the "rpc" key)
+            var manifestProvider = _serverHost.Services.GetRequiredKeyedService<IClusterManifestProvider>("rpc");
             _output.WriteLine($"Manifest version: {manifestProvider.Current.Version}");
             _output.WriteLine($"Manifest grain count: {manifestProvider.Current.AllGrainManifests.SelectMany(m => m.Grains).Count()}");
             foreach (var manifest in manifestProvider.Current.AllGrainManifests)
