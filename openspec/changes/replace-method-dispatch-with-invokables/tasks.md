@@ -107,3 +107,17 @@ Dispositions for every adversarial-review finding are annotated in
       exists to lose; upstream does not dispose client-side requests either).
 - [x] 6.5 Spec delta (`rpc-contract-validation`) updated: inherited-surface + data-schema
       hash coverage, fail-closed validation requirement and scenarios.
+
+## 7. Post-review hardening (validation-2 fix pass)
+
+Dispositions for the round-2 findings are annotated in `reviews/validation-2.md`.
+
+- [x] 7.1 Fail-closed handshake ordering (validation-2 N1): the server marks a connection
+      handshake-complete only after the manifest build succeeds, and unmarks it if handshake
+      processing fails for any reason (including a failed ack send). E2E test
+      `FailedHandshakeAdmissionTests` proves a request sent after a failed handshake is
+      refused by the pre-handshake guard (red pre-fix: the request was admitted and reached
+      payload deserialization).
+- [x] 7.2 Spec honesty (validation-2 N2): `rpc-method-dispatch` marker-byte requirement scoped
+      to the request/response dispatch path, with the retained streaming-path `0x00` marker
+      carved out explicitly (ROADMAP 1.8, validation-1 finding 6).

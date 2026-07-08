@@ -82,7 +82,10 @@ successful response and rethrowing the contained exception for an `ExceptionResp
 Every serialization and deserialization of an invokable payload or response payload SHALL use a
 fresh `SerializerSession` (no session reuse across messages), preserving value-oriented
 serialization between independent client and server runtimes. The custom per-argument `0xFF`
-framing format and the `0x00` result marker byte SHALL NOT be used.
+framing format and the `0x00` result marker byte SHALL NOT be used on the request/response
+dispatch path. (Known deviation: the dormant `IAsyncEnumerable` streaming path — ordinal
+dispatch, no callers — retains the `0x00` marker in its item serialization until it is
+reworked or deleted; tracked as ROADMAP item 1.8 per validation-1 finding 6.)
 
 #### Scenario: Repeated string arguments serialize by value
 
