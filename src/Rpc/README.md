@@ -1,6 +1,6 @@
 # Granville RPC
 
-![Granville RPC Logo](docs/images/granville-rpc-logo.jpg)
+![Granville RPC Logo](../../granville/assets/granville-rpc-logo.jpg)
 
 A high-performance UDP-based RPC extension for Microsoft Orleans, designed for real-time applications like multiplayer games.
 
@@ -254,7 +254,7 @@ The `/granville/samples/Rpc/Shooter` demo showcases Granville RPC in action:
 
 ## Contributing
 
-Granville RPC is part of the Orleans fork at `/mnt/g/forks/orleans/`. See the main repository for contribution guidelines.
+Granville RPC is part of the Granville Orleans fork. See [`/granville/README.md`](../../granville/README.md) for an overview of the fork and repository organization.
 
 ## License
 
