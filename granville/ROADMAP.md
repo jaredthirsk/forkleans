@@ -1,0 +1,102 @@
+# Granville RPC — Roadmap
+
+Goal: take Granville RPC from *successful experiment* to *respectable public alpha* — a library a
+.NET game developer can evaluate in an afternoon and trust with a prototype — then keep it in
+lockstep with upstream Orleans releases.
+
+Grounding documents:
+- [docs/PROJECT-ASSESSMENT-2026-07.md](docs/PROJECT-ASSESSMENT-2026-07.md) — status, viability, audience analysis
+- [docs/CRITICAL-REVIEW-2026-07.md](docs/CRITICAL-REVIEW-2026-07.md) — decision-by-decision review (D1–D13, referenced below)
+
+Effort figures are focused solo-developer days with AI assistance; calendar time will stretch with
+part-time pacing. Phases are ordered by leverage; within a phase, items are roughly sequenced.
+
+---
+
+## Phase 1 — Core correctness (gating everything else)
+
+*The difference between "experiment" and "library people can trust." Nothing should be published or
+pitched before this lands.* **Estimate: 20–30 days.**
+
+| # | Item | Review ref | Est. |
+|---|---|---|---|
+| 1.1 | **Ship generated invokables over the wire.** Serialize the Orleans `IInvokable` directly; server deserializes, `SetTarget`, `Invoke()`. Delete method-ID computation, hash fallback, argument-extraction reflection workaround, custom `0xFF` framing. Add interface-manifest hash check at handshake (fail loudly on contract mismatch). | D1, D2 | 5–8 d |
+| 1.2 | **Wire `[RpcMethod(DeliveryMode)]` through to transports** (per-send channel selection in LiteNetLib/Ruffles). Audit all options (`MaxConcurrentRequests`, retry settings, …): implement or delete. | D3 | 3–4 d |
+| 1.3 | **Reconnection.** Exponential backoff, defined semantics for pending requests + observer re-registration, connection-state events. Use the Shooter client's hand-rolled logic as the requirements list, then delete it there. | D4 | 4–6 d |
+| 1.4 | **Transport hardening.** Event-driven receive (drop the 15 ms poll sleep), pooled buffers end-to-end, thread-safe peer state, peers keyed by full endpoint (NAT fix), remove per-call debug logging from hot paths. | D8 | 4–6 d |
+| 1.5 | **Per-activation turn-based execution** (opt-out attribute for reentrant grains) + lifecycle (`OnActivateAsync`/`OnDeactivateAsync`) + idle activation eviction. | D5 | 4–6 d |
+| 1.6 | **De-Shooter the framework.** `IZoneProvider` abstraction for handshake zone metadata; remove all `Shooter.*` references from `/src/Rpc/`; fix multiplexer sync-over-async. | D6 | 2–3 d |
+| 1.7 | **Tests for all of the above.** Dispatch stability across interface changes, reconnect under forced drops, delivery-mode routing, concurrency gate, packet-loss integration run. Target: the test suite becomes the contract. | — | included per-item + 3 d |
+
+## Phase 2 — Orleans 10.2.x bump + fork-exit spike
+
+*Do after 1.1 — generated-invokable dispatch shrinks the internal-API surface and makes both the bump
+and the exit easier.* **Estimate: 10–20 days (wide range: Orleans 10 changed serialization internals).**
+
+| # | Item | Review ref | Est. |
+|---|---|---|---|
+| 2.1 | **Spike: `[UnsafeAccessor]`/`[UnsafeAccessorType]` against stock `Microsoft.Orleans.*`.** If the remaining internal surface is reachable, the fork collapses into a normal NuGet package — no rename, no shims, no rebuild. Decision gate for how much of Phase 2b/D11 cleanup is even needed. | D10 | 2–3 d |
+| 2.2 | Re-establish `upstream` remote; merge/rebase to Orleans **10.2.x**; fix breaks (serialization internals are the risk zone); refresh shims if still forked. | D12 | 5–12 d |
+| 2.3 | Write + script the **per-release sync routine** (checklist, automation, versioning `10.2.x.N`); refresh stale sync docs. | D12 | 2–3 d |
+| 2.4 | DI coexistence cleanup: keyed-only when Orleans present, explicit standalone mode, fail-fast diagnostic. | D7 | 2–3 d |
+
+## Phase 3 — First contact & packaging
+
+*Make the project evaluable in an afternoon.* **Estimate: 10–15 days.**
+
+| # | Item | Review ref | Est. |
+|---|---|---|---|
+| 3.1 | **`HelloRpc` minimal sample** (<300 LOC server+client: reliable call, unreliable stream, observer callback) as the front-door sample. | D13 | 2 d |
+| 3.2 | **One-command bootstrap** (`build + local feed + run sample`); tolerant package pins (`x.y.z.*`) so a fresh clone builds. | D11, D13 | 2–3 d |
+| 3.3 | Build-machinery consolidation to ≤6 canonical scripts (scope depends on 2.1 outcome); archive `Fix-*.ps1` era. | D11 | 3–5 d |
+| 3.4 | **Publish alpha to nuget.org** (`Granville.Rpc.*`; shims only if still forked), honest README: what is/isn't Orleans semantics, alpha caveats. | — | 2 d |
+| 3.5 | Docs curation: promote `Differences-from-Orleans.md` to first-class; move bug-diary docs to `historical/`; refresh sample READMEs (".NET 9", Blazor Server, RPC-not-HTTP). | D5, D13 | 2–3 d |
+
+## Phase 4 — Shooter stabilization (parallelizable, partially optional for alpha)
+
+**Estimate: 10–20 days.**
+
+- Fix the critical open issues (client hang, zone-transition deadlock, SignalR drops) — many should
+  shrink once Phase 1.3/1.4 land in the framework (`samples/Rpc/issues/`).
+- Decompose `GranvilleRpcGameClientService.cs` (4,285 LOC): reconnect/zone logic moves into the
+  framework or a reusable `Granville.Rpc.Client.GameHelpers` layer; what remains is game code.
+- Multi-browser support (issue 005) if the Shooter is to be a public-facing demo.
+- Get one reliably-green automated test run (unit + smoke integration) in CI.
+
+## Phase 5 — Security hardening + upstream pitch + launch
+
+**Estimate: 8–12 days plus elapsed community time.**
+
+- Fix PSK pass-through downgrade (enforced encryption when configured; explicit opt-in for mixed
+  mode); add server authentication (D9). *Before* inviting security-minded reviewers.
+- **Upstream pitch:** an issue/discussion on dotnet/orleans proposing a supported extensibility SPI
+  for alternate transports/dispatchers, with the concrete internal-API inventory (see
+  CRITICAL-REVIEW D10 and the fork-machinery analysis), the published alpha as motivating case, and
+  an offer to maintain the RPC layer as a community package. Framed transport-neutral, not
+  Granville-specific. If 2.1 (UnsafeAccessor) succeeded, the pitch becomes "bless this surface"
+  rather than "grant us access" — much easier.
+- Launch: announce on Orleans Discord, r/dotnet, gamedev .NET circles; label good-first-issues.
+
+---
+
+## Total time commitment (honest numbers)
+
+- **To a respectable public alpha (Phases 1–3 + security fix):** ~50–75 focused days.
+  Full-time: ~2.5–3.5 months. Half-time: ~5–7 months.
+- **Shooter fully stabilized as flagship demo (Phase 4):** +2–4 weeks, parallelizable.
+- **Steady state after the 10.2 bump:** tracking each Orleans stable release ≈ 1–2 days if the
+  UnsafeAccessor/SPI exit lands (normal dependency bump), ≈ 1–2 weeks per release while still a
+  rebuild-fork. This delta is the strongest argument for prioritizing the fork-exit spike (2.1).
+
+## Sequencing rationale
+
+Phase 1 before anything public: every early evaluator lost to a misrouted call or a dead connection
+is unrecoverable. Phase 2 immediately after: "tracks current Orleans" is table stakes for the
+audience, and 2.1 may delete most of Phase 3.3's work. The upstream pitch goes last: it should arrive
+backed by a published, hardened library — maintainers judge the code that exists, not the code
+promised.
+
+---
+
+*Seeded 2026-07-08 from the July 2026 assessment and critical review. Update as phases complete;
+keep estimates honest by recording actuals next to them.*

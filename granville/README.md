@@ -83,7 +83,10 @@ for the sample walkthrough.
 
 ## Project status
 
-*As of mid-2026.*
+*As of mid-2026.* For the full picture see the
+[project assessment](docs/PROJECT-ASSESSMENT-2026-07.md) (viability, audiences, scorecard), the
+[critical architecture review](docs/CRITICAL-REVIEW-2026-07.md) (what we got right and wrong), and
+the [roadmap](ROADMAP.md) (prioritized work plan to a public alpha).
 
 **Working:**
 - Core RPC framework: client, server, code generation, keyed-DI coexistence with Orleans in one process
