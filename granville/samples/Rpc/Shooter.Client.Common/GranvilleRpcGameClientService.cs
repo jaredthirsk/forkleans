@@ -1815,6 +1815,7 @@ public class GranvilleRpcGameClientService : IDisposable
                             // CRITICAL: Update zone tracking to prevent health monitor from detecting false mismatch
                             _currentZone = targetZone;
                             _healthMonitor?.UpdateServerZone(targetZone);
+                            _healthMonitor?.ResetMismatchDetection();
 
                             return;
                         }
@@ -1848,6 +1849,7 @@ public class GranvilleRpcGameClientService : IDisposable
             // This is needed for cross-server transitions (same-server path already does this at line 1751)
             _currentZone = targetZone;
             _healthMonitor?.UpdateServerZone(targetZone);
+            _healthMonitor?.ResetMismatchDetection();
 
             _logger.LogInformation("[FORCE_TRANSITION] Successfully forced transition to zone {Zone}", targetZone);
         }

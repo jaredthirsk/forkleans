@@ -100,7 +100,24 @@ namespace Shooter.Client.Common
                     _currentServerZone = serverZone;
                     _consecutiveMismatchCount = 0; // Reset on successful connection
                     _lastConsecutiveMismatchIncrement = DateTime.MinValue; // Reset timing
+                    _lastZoneMismatchDetected = DateTime.MinValue; // Reset mismatch detection to prevent re-triggering
                 }
+            }
+        }
+
+        /// <summary>
+        /// Resets the mismatch detection state after a successful forced reconnection.
+        /// This prevents the health monitor from immediately re-detecting the same mismatch
+        /// before the next world state update confirms the new zone.
+        /// </summary>
+        public void ResetMismatchDetection()
+        {
+            lock (_lock)
+            {
+                _lastZoneMismatchDetected = DateTime.MinValue;
+                _consecutiveMismatchCount = 0;
+                _lastConsecutiveMismatchIncrement = DateTime.MinValue;
+                _logger.LogInformation("[HEALTH_MONITOR] Mismatch detection reset after forced transition");
             }
         }
         
