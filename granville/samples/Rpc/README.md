@@ -1,7 +1,7 @@
-# Forkleans Space Shooter Demo
+# Granville Space Shooter Demo
 
 This demo showcases a distributed multiplayer space shooter game using:
-- **Forkleans RPC** for UDP-based real-time communication
+- **Granville RPC** for UDP-based real-time communication
 - **Microsoft Orleans** for distributed game world management
 - **Blazor Desktop** for the game client
 - **.NET Aspire** for orchestrating the distributed system
@@ -15,7 +15,7 @@ This demo showcases a distributed multiplayer space shooter game using:
    - Tracks player state
    - Coordinates action servers
 
-2. **Shooter.ActionServer** - Forkleans RPC server + Orleans client
+2. **Shooter.ActionServer** - Granville RPC server + Orleans client
    - Runs physics simulation for assigned grid squares
    - Handles real-time player input via UDP
    - Manages enemies and combat
@@ -23,14 +23,14 @@ This demo showcases a distributed multiplayer space shooter game using:
 3. **Shooter.Client** - Blazor Desktop application
    - Canvas-based game rendering
    - Keyboard input handling
-   - Connects to action servers via Forkleans RPC
+   - Connects to action servers via Granville RPC
 
 4. **Shooter.Shared** - Common models and interfaces
 
 ## Prerequisites
 
-- .NET 8.0 SDK
-- Forkleans NuGet packages (configured in local feed)
+- .NET 9.0 SDK
+- Granville NuGet packages (configured in local feed)
 - .NET Aspire workload: `dotnet workload install aspire`
 
 ## Running the Demo
@@ -86,10 +86,10 @@ The ActionServers need to know where the Orleans Silo is running. This is config
 - appsettings.json: `Orleans:SiloUrl` (default: https://localhost:7071)
 
 ### Local NuGet Feed
-Ensure your NuGet.config includes the local Forkleans feed:
+Ensure your NuGet.config includes the local Granville feed:
 ```xml
 <packageSources>
-  <add key="LocalForkleans" value="../../../Artifacts/Release" />
+  <add key="LocalGranville" value="../../../Artifacts/Release" />
 </packageSources>
 ```
 
@@ -102,7 +102,7 @@ Ensure your NuGet.config includes the local Forkleans feed:
 
 ### Networking
 - Orleans Silo uses HTTP/gRPC for cluster communication
-- ActionServers use Forkleans RPC over UDP for real-time game data
+- ActionServers use Granville RPC over UDP for real-time game data
 - Client discovers ActionServers through the Silo's REST API
 
 ### Reusable Components
