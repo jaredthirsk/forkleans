@@ -158,11 +158,17 @@ builder.Host.UseOrleans(siloBuilder =>
         .Configure<EndpointOptions>(options =>
         {
             options.AdvertisedIPAddress = IPAddress.Loopback;
+            options.SiloPort = siloPort;
+            options.GatewayPort = gatewayPort;
+            // Explicitly bind gateway to listen on all interfaces for client connections
+            options.GatewayListeningEndpoint = new IPEndPoint(IPAddress.Any, gatewayPort);
+            options.SiloListeningEndpoint = new IPEndPoint(IPAddress.Any, siloPort);
         })
         // Memory storage using Microsoft.Orleans.Persistence.Memory package
         .AddMemoryGrainStorage("worldStore")
         .AddMemoryGrainStorage("playerStore")
         .AddMemoryGrainStorage("statsStore")
+        .AddMemoryGrainStorage("sessionStore")
         // UFX SignalR backplane storage
         .AddMemoryGrainStorage(UFX.Orleans.SignalRBackplane.Constants.StorageName)
         .UseInMemoryReminderService()

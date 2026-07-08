@@ -52,8 +52,8 @@ static int FindAvailablePortBlock(int startBlock, int blockSize = 10)
 
 for (int i = 0; i < SiloCount; i++)
 {
-    var siloPort = 11111 + i;
-    var gatewayPort = 30000 + i;
+    var siloPort = 11211 + i;  // Changed from 11111 to avoid conflicts with other apps
+    var gatewayPort = 30100 + i;  // Changed from 30000 to avoid conflicts with other apps
     
     // Find next available port block
     var blockIndex = FindAvailablePortBlock(i);
@@ -87,7 +87,7 @@ for (int i = 0; i < SiloCount; i++)
     else
     {
         // Other silos connect to the primary
-        silo.WithEnvironment("Orleans:PrimarySiloEndpoint", "localhost:11111");
+        silo.WithEnvironment("Orleans:PrimarySiloEndpoint", "localhost:11211");
         if (primarySilo != null)
         {
             silo.WaitFor(primarySilo);
@@ -141,6 +141,7 @@ for (int i = 0; i < InitialActionServerCount; i++)
 // Client can connect to any silo through the gateway
 // Bind to 0.0.0.0 to make it accessible from both Windows and WSL
 builder.AddProject<Projects.Shooter_Client>("shooter-client")
+    .WithHttpEndpoint(5200, 5200, name: "http", isProxied: false)
     .WithEnvironment("ASPNETCORE_URLS", "http://0.0.0.0:5200")
     .WithEnvironment("SiloUrl", primarySilo!.GetEndpoint("https"))
     .WithEnvironment("RpcTransport", transportType)
