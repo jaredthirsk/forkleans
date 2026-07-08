@@ -215,4 +215,122 @@ namespace Granville.Rpc.Tests
             await transport.StopAsync(CancellationToken.None);
         }
     }
+
+    /// <summary>
+    /// End-to-end coverage of the fail-closed ordering inside the server's handshake
+    /// handling: when handshake processing fails after the protocol-version check (a
+    /// manifest that cannot be built, per the fail-closed contract-hash publication), the
+    /// connection must NOT be left marked handshake-complete — subsequent requests on it
+    /// must still be refused by the pre-handshake guard.
+    /// </summary>
+    public class FailedHandshakeAdmissionTests : IAsyncLifetime
+    {
+        private const int ServerPort = 11313;
+
+        // Not an interface: GrainInterfaceTypeResolver rejects it, so BuildGrainManifest's
+        // fail-closed contract-hash publication throws mid-handshake.
+        public sealed class NotAGrainInterface { }
+
+        private readonly ITestOutputHelper _output;
+        private IHost _serverHost;
+        private IHost _clientHost; // never started: donates its DI container only
+
+        public FailedHandshakeAdmissionTests(ITestOutputHelper output) => _output = output;
+
+        public async Task InitializeAsync()
+        {
+            _serverHost = Host.CreateDefaultBuilder()
+                .ConfigureLogging(l => { l.ClearProviders(); l.AddConsole(); l.SetMinimumLevel(LogLevel.Warning); })
+                .UseOrleansRpc(rpc =>
+                {
+                    rpc.ConfigureEndpoint(ServerPort);
+                    rpc.UseLiteNetLib();
+                    rpc.AddAssemblyContaining<HelloGrain>()
+                       .AddAssemblyContaining<IHelloGrain>();
+                })
+                .Build();
+            await _serverHost.StartAsync();
+
+            _clientHost = Host.CreateDefaultBuilder()
+                .ConfigureLogging(l => { l.ClearProviders(); l.AddConsole(); l.SetMinimumLevel(LogLevel.Warning); })
+                .UseOrleansRpcClient(rpc =>
+                {
+                    rpc.ConnectTo("127.0.0.1", ServerPort);
+                    rpc.UseLiteNetLib();
+                    rpc.Services.AddSerializer(s => s.AddAssembly(typeof(IHelloGrain).Assembly));
+                })
+                .Build();
+        }
+
+        public async Task DisposeAsync()
+        {
+            _clientHost?.Dispose();
+            if (_serverHost != null) { await _serverHost.StopAsync(); _serverHost.Dispose(); }
+        }
+
+        [Fact]
+        public async Task Request_After_Failed_Handshake_Is_Still_Refused()
+        {
+            // Sabotage the manifest build AFTER startup: BuildGrainManifest re-reads
+            // GrainTypeOptions at handshake time and fails closed on an entry it cannot
+            // publish a contract hash for. Startup already consumed the clean options, so
+            // only handshake handling is affected.
+            var serverGrainTypeOptions = _serverHost.Services
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<GrainTypeOptions>>().Value;
+            serverGrainTypeOptions.Interfaces.Add(typeof(NotAGrainInterface));
+
+            var messageSerializer = _clientHost.Services.GetRequiredService<RpcMessageSerializer>();
+            var transportFactory = _clientHost.Services.GetRequiredService<IRpcTransportFactory>();
+
+            using var transport = transportFactory.CreateTransport(_clientHost.Services);
+            var responseTcs = new TaskCompletionSource<RpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ackReceived = false;
+            transport.DataReceived += (_, e) =>
+            {
+                var message = messageSerializer.DeserializeMessage(e.Data);
+                if (message is RpcHandshakeAck) ackReceived = true;
+                if (message is RpcResponse response) responseTcs.TrySetResult(response);
+            };
+
+            var endpoint = new IPEndPoint(IPAddress.Loopback, ServerPort);
+            await transport.ConnectAsync(endpoint, CancellationToken.None);
+
+            // A perfectly valid current-version handshake — which the server will fail to
+            // complete because the manifest build throws. No ack must come back, and the
+            // connection must not be admitted.
+            var handshake = new RpcHandshake
+            {
+                ClientId = "failed-handshake-probe",
+                ProtocolVersion = RpcProtocolVersion.Current,
+            };
+            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(handshake), CancellationToken.None);
+
+            // The failed handshake produces no ack, so there is nothing to await; give the
+            // server ample time to finish processing it before probing with a request (the
+            // guard must be evaluated AFTER the handshake failure, not before).
+            await Task.Delay(TimeSpan.FromSeconds(2));
+
+            var request = new RpcRequest
+            {
+                MessageId = Guid.NewGuid(),
+                GrainId = GrainId.Create("test", "n1-probe"),
+                InterfaceType = GrainInterfaceType.Create("granville.rpc.tests.ihellograin"),
+                InvokablePayload = new byte[] { 0x01, 0x02, 0x03 },
+                TimeoutMs = 5000,
+            };
+            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(request), CancellationToken.None);
+
+            var refusal = await responseTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal(request.MessageId, refusal.RequestId);
+            Assert.False(refusal.Success);
+            // Must be the pre-handshake guard's refusal — not a downstream failure from the
+            // request having been admitted (e.g. a payload deserialization error).
+            Assert.Contains("Handshake required", refusal.ErrorMessage);
+            Assert.False(ackReceived);
+            _output.WriteLine($"Server kept refusing after failed handshake: {refusal.ErrorMessage}");
+
+            await transport.StopAsync(CancellationToken.None);
+        }
+    }
 }

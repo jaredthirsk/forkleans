@@ -208,10 +208,11 @@ namespace Granville.Rpc
             _logger.LogInformation("Received handshake from client {ClientId}, protocol version {Version}",
                 handshake.ClientId, handshake.ProtocolVersion);
 
+            var connectionKey = connectionId ?? remoteEndpoint.ToString();
+
             try
             {
 
-            var connectionKey = connectionId ?? remoteEndpoint.ToString();
             if (handshake.ProtocolVersion != Protocol.RpcProtocolVersion.Current)
             {
                 // Reply with our version so a newer client can fail loudly; requests from this
@@ -221,13 +222,17 @@ namespace Granville.Rpc
                     handshake.ClientId, handshake.ProtocolVersion, Protocol.RpcProtocolVersion.Current);
                 _completedHandshakes.TryRemove(connectionKey, out _);
             }
-            else
+
+            // Build grain manifest for the client. This can throw (contract-hash publication
+            // fails closed on an un-hashable interface) — it must run before the connection
+            // is marked handshake-complete, or a failed handshake would leave the connection
+            // admitted by HandleRequest's pre-handshake guard.
+            var manifest = BuildGrainManifest();
+
+            if (handshake.ProtocolVersion == Protocol.RpcProtocolVersion.Current)
             {
                 _completedHandshakes[connectionKey] = handshake.ProtocolVersion;
             }
-
-            // Build grain manifest for the client
-            var manifest = BuildGrainManifest();
 
             // Send handshake acknowledgment with manifest
             var response = new Protocol.RpcHandshakeAck
@@ -318,6 +323,9 @@ namespace Granville.Rpc
             catch (Exception ex)
             {
                 stopwatch.Stop();
+                // A connection whose handshake failed mid-processing (including a failed ack
+                // send) must stay refused by the pre-handshake request guard.
+                _completedHandshakes.TryRemove(connectionKey, out _);
                 _logger.LogError(ex, "Error handling handshake from client {ClientId}", handshake.ClientId);
                 RpcServerTelemetry.RecordHandshake(false, stopwatch.Elapsed.TotalMilliseconds, handshake.ClientId, ex.GetType().Name);
                 throw;
