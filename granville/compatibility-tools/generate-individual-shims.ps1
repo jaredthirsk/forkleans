@@ -26,7 +26,7 @@ if (-not $isContainer -and (Test-Path "/proc/version")) {
 $dotnetCmd = if ($isContainer) { "dotnet" } elseif ($isWSL) { "dotnet-win" } else { "dotnet" }
 
 # Build the type-forwarding-generator tool if needed
-if (!(Test-Path "type-forwarding-generator/bin/Release/net9.0/GenerateTypeForwardingAssemblies.dll")) {
+if (!(Test-Path "type-forwarding-generator/bin/Release/net8.0/GenerateTypeForwardingAssemblies.dll")) {
     Write-Host "Building type-forwarding-generator tool..." -ForegroundColor Yellow
     Push-Location type-forwarding-generator
     & $dotnetCmd build -c Release
@@ -122,7 +122,7 @@ foreach ($asm in $assemblies) {
     Write-Host "  Target: $shimPath"
     
     # Run the generator
-    & $dotnetCmd type-forwarding-generator/bin/Release/net9.0/GenerateTypeForwardingAssemblies.dll $granvillePath $shimPath
+    & $dotnetCmd type-forwarding-generator/bin/Release/net8.0/GenerateTypeForwardingAssemblies.dll $granvillePath $shimPath
     
     if ($LASTEXITCODE -eq 0 -and (Test-Path $shimPath)) {
         $fileInfo = Get-Item $shimPath
