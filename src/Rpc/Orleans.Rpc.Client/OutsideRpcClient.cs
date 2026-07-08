@@ -15,8 +15,10 @@ using Granville.Rpc.Configuration;
 using Granville.Rpc.Telemetry;
 using Granville.Rpc.Transport;
 using Granville.Rpc.Zones;
+using Orleans.Configuration;
 using Orleans.Runtime;
 using Orleans.Serialization;
+using Orleans.Serialization.Invocation;
 using Orleans.Serialization.Session;
 using Orleans.Metadata;
 
@@ -37,10 +39,12 @@ namespace Granville.Rpc
         private IClusterManifestProvider _manifestProvider;
         private readonly RpcAsyncEnumerableManager _asyncEnumerableManager;
         
-        private readonly ConcurrentDictionary<Guid, TaskCompletionSource<Protocol.RpcResponse>> _pendingRequests 
+        private readonly ConcurrentDictionary<Guid, TaskCompletionSource<Protocol.RpcResponse>> _pendingRequests
             = new ConcurrentDictionary<Guid, TaskCompletionSource<Protocol.RpcResponse>>();
-        private readonly ConcurrentDictionary<string, IRpcTransport> _transports 
+        private readonly ConcurrentDictionary<string, IRpcTransport> _transports
             = new ConcurrentDictionary<string, IRpcTransport>();
+        private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _handshakeCompletions
+            = new ConcurrentDictionary<string, TaskCompletionSource<bool>>();
         
         private IInternalGrainFactory _internalGrainFactory;
         private IZoneDetectionStrategy _zoneDetectionStrategy;
@@ -283,38 +287,61 @@ namespace Granville.Rpc
             _logger.LogTrace("RPC Client: Adding connection to manager for {ServerId} before connection", serverId);
             await _connectionManager.AddConnectionAsync(serverId, connection);
             
+            // Register a handshake completion source before connecting so the ack handler can
+            // report success or contract-validation failure back to this call.
+            var handshakeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _handshakeCompletions[serverId] = handshakeTcs;
+
             try
             {
                 // Connect to the server - now all event handlers are ready
                 _logger.LogTrace("RPC Client: About to call transport.ConnectAsync for {ServerId} at {Endpoint}", serverId, endpoint);
                 await transport.ConnectAsync(endpoint, cancellationToken);
                 _logger.LogTrace("RPC Client: transport.ConnectAsync completed successfully for {ServerId}", serverId);
-                
-                stopwatch.Stop();
-                
+
                 // Send handshake
                 _logger.LogTrace("RPC Client: About to send handshake to {ServerId}", serverId);
                 await SendHandshake(connection);
                 _logger.LogTrace("RPC Client: Handshake sent successfully to {ServerId}", serverId);
-                
+
+                // Wait for the acknowledgment: protocol version and interface contract hashes
+                // are validated in HandleHandshakeAck, so mismatches fail the connect loudly here.
+                using (var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    handshakeCts.CancelAfter(TimeSpan.FromSeconds(30));
+                    try
+                    {
+                        await handshakeTcs.Task.WaitAsync(handshakeCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        throw new TimeoutException($"Timed out waiting for handshake acknowledgment from RPC server {serverId} at {endpoint}");
+                    }
+                }
+
+                stopwatch.Stop();
                 _logger.LogInformation("Successfully connected to RPC server {ServerId}", serverId);
-                
+
                 RpcClientTelemetry.RecordConnection("established", true, stopwatch.Elapsed.TotalMilliseconds, serverId);
             }
             catch (Exception ex)
             {
                 stopwatch.Stop();
                 _logger.LogError(ex, "Failed to connect to RPC server {ServerId} at {Endpoint}", serverId, endpoint);
-                
+
                 RpcClientTelemetry.RecordConnection("established", false, stopwatch.Elapsed.TotalMilliseconds, serverId, ex.GetType().Name);
-                
+
                 // Clean up on failure
                 await _connectionManager.RemoveConnectionAsync(serverId);
                 _transports.TryRemove(serverId, out _);
-                
+
                 connection.Dispose();
                 transport.Dispose();
                 throw;
+            }
+            finally
+            {
+                _handshakeCompletions.TryRemove(serverId, out _);
             }
         }
 
@@ -403,9 +430,48 @@ namespace Granville.Rpc
 
         private async Task HandleHandshakeAck(Protocol.RpcHandshakeAck handshakeAck, string serverId)
         {
-            _logger.LogInformation("Received handshake acknowledgment from server {ServerId}, manifest included: {HasManifest}, zone: {ZoneId}", 
+            _logger.LogInformation("Received handshake acknowledgment from server {ServerId}, manifest included: {HasManifest}, zone: {ZoneId}",
                 handshakeAck.ServerId, handshakeAck.GrainManifest != null, handshakeAck.ZoneId);
-            
+
+            // Fail loudly on protocol or contract mismatch before any request can flow.
+            try
+            {
+                Protocol.RpcContractValidator.ValidateProtocolVersion(handshakeAck.ProtocolVersion, handshakeAck.ServerId);
+
+                if (handshakeAck.GrainManifest != null)
+                {
+                    Protocol.RpcContractValidator.ValidateInterfaceContracts(
+                        handshakeAck.GrainManifest.InterfaceContractHashes,
+                        GetLocalGrainInterfacesById());
+                }
+            }
+            catch (Exception validationError)
+            {
+                _logger.LogCritical(validationError,
+                    "Handshake validation failed for server {ServerId}; closing connection. No requests will be sent.", serverId);
+
+                if (_handshakeCompletions.TryGetValue(serverId, out var failedTcs))
+                {
+                    failedTcs.TrySetException(validationError);
+                }
+
+                await _connectionManager.RemoveConnectionAsync(serverId);
+                if (_transports.TryRemove(serverId, out var failedTransport))
+                {
+                    try
+                    {
+                        await failedTransport.StopAsync(CancellationToken.None);
+                        failedTransport.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error disposing transport for server {ServerId} after failed handshake validation", serverId);
+                    }
+                }
+
+                return;
+            }
+
             if (handshakeAck.GrainManifest != null)
             {
                 _logger.LogInformation("Handshake manifest details: {GrainCount} grains, {InterfaceCount} interfaces, {MappingCount} mappings",
@@ -449,6 +515,42 @@ namespace Granville.Rpc
             {
                 _logger.LogWarning("Server handshake acknowledgment did not include grain manifest");
             }
+
+            if (_handshakeCompletions.TryGetValue(serverId, out var completedTcs))
+            {
+                completedTcs.TrySetResult(true);
+            }
+        }
+
+        /// <summary>
+        /// Builds a map of grain interface type id to locally loaded CLR interface type,
+        /// used to validate the server's published contract hashes.
+        /// </summary>
+        private IReadOnlyDictionary<string, Type> GetLocalGrainInterfacesById()
+        {
+            var result = new Dictionary<string, Type>();
+            try
+            {
+                var grainTypeOptions = _serviceProvider.GetRequiredService<IOptions<GrainTypeOptions>>().Value;
+                var interfaceTypeResolver = _serviceProvider.GetRequiredService<GrainInterfaceTypeResolver>();
+                foreach (var interfaceType in grainTypeOptions.Interfaces)
+                {
+                    try
+                    {
+                        result[interfaceTypeResolver.GetGrainInterfaceType(interfaceType).ToString()] = interfaceType;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Could not resolve grain interface type id for {InterfaceType}", interfaceType.FullName);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not enumerate local grain interfaces for contract validation");
+            }
+
+            return result;
         }
 
         private void HandleResponse(Protocol.RpcResponse response)
@@ -458,15 +560,9 @@ namespace Granville.Rpc
                 
             if (_pendingRequests.TryRemove(response.RequestId, out var tcs))
             {
-                
-                if (response.Success)
-                {
-                    tcs.SetResult(response);
-                }
-                else
-                {
-                    tcs.SetException(new Exception(response.ErrorMessage ?? "RPC call failed"));
-                }
+                // Always complete with the response; callers inspect Success and surface
+                // transport-level failures with call-site context.
+                tcs.SetResult(response);
             }
             else
             {
@@ -480,7 +576,7 @@ namespace Granville.Rpc
             var handshake = new Protocol.RpcHandshake
             {
                 ClientId = _clientOptions.ClientId,
-                ProtocolVersion = 1,
+                ProtocolVersion = Protocol.RpcProtocolVersion.Current,
                 Features = new[] { "basic-rpc" }
             };
 
@@ -540,15 +636,15 @@ namespace Granville.Rpc
             // TODO: Implement reconnection logic if needed
         }
 
-        internal async Task<Protocol.RpcResponse> SendRequestAsync(Protocol.RpcRequest request)
+        internal async Task<Protocol.RpcResponse> SendRequestAsync(Protocol.RpcRequest request, string methodName = "unknown")
         {
             EnsureConnected();
-            
+
             using var activity = RpcClientTelemetry.StartActivityIfEnabled(RpcClientTelemetry.RequestActivity);
             activity?.SetTag("request.id", request.MessageId.ToString());
             activity?.SetTag("grain.id", request.GrainId.ToString());
-            activity?.SetTag("method.id", request.MethodId.ToString());
-            
+            activity?.SetTag("method.name", methodName);
+
             var stopwatch = Stopwatch.StartNew();
             
             // Get the appropriate connection for this request
@@ -581,7 +677,7 @@ namespace Granville.Rpc
                     
                 RpcClientTelemetry.RequestsSent.Add(1,
                     new KeyValuePair<string, object?>("grain.id", request.GrainId.ToString()),
-                    new KeyValuePair<string, object?>("method.id", request.MethodId.ToString()),
+                    new KeyValuePair<string, object?>("method.name", methodName),
                     new KeyValuePair<string, object?>("server.id", connection.ServerId));
                     
                 await connection.SendAsync(data, CancellationToken.None);
@@ -592,7 +688,7 @@ namespace Granville.Rpc
                     var response = await tcs.Task.WaitAsync(cts.Token);
                     
                     stopwatch.Stop();
-                    RpcClientTelemetry.RecordRequest("unknown", request.MethodId.ToString(), stopwatch.Elapsed.TotalMilliseconds, response.Success);
+                    RpcClientTelemetry.RecordRequest(request.GrainId.Type.ToString() ?? "unknown", methodName, stopwatch.Elapsed.TotalMilliseconds, response.Success);
                     
                     return response;
                 }
@@ -603,7 +699,7 @@ namespace Granville.Rpc
                 _pendingRequests.TryRemove(request.MessageId, out _);
                 _logger.LogTrace("Request {MessageId} timed out after {TimeoutMs}ms", request.MessageId, request.TimeoutMs);
                 
-                RpcClientTelemetry.RecordRequest("unknown", request.MethodId.ToString(), stopwatch.Elapsed.TotalMilliseconds, false, true);
+                RpcClientTelemetry.RecordRequest(request.GrainId.Type.ToString() ?? "unknown", methodName, stopwatch.Elapsed.TotalMilliseconds, false, true);
                 
                 throw new TimeoutException($"RPC request {request.MessageId} timed out after {request.TimeoutMs}ms");
             }
@@ -613,7 +709,7 @@ namespace Granville.Rpc
                 _pendingRequests.TryRemove(request.MessageId, out _);
                 _logger.LogError(ex, "Error in SendRequestAsync for request {MessageId}", request.MessageId);
                 
-                RpcClientTelemetry.RecordRequest("unknown", request.MethodId.ToString(), stopwatch.Elapsed.TotalMilliseconds, false, false, ex.GetType().Name);
+                RpcClientTelemetry.RecordRequest(request.GrainId.Type.ToString() ?? "unknown", methodName, stopwatch.Elapsed.TotalMilliseconds, false, false, ex.GetType().Name);
                 
                 throw;
             }
@@ -749,209 +845,48 @@ namespace Granville.Rpc
         }
 
         /// <summary>
-        /// Invokes an RPC method on a grain.
+        /// Invokes a grain method by serializing its Orleans generated invokable and sending
+        /// it to the appropriate server. Returns the deserialized Orleans <see cref="Response"/>,
+        /// which carries either the typed result or the grain's exception.
         /// </summary>
-        /// <summary>
-        /// Invoke RPC method using grain type directly (for Orleans-generated proxies)
-        /// </summary>
-        internal async Task<T> InvokeRpcMethodAsync<T>(string grainKey, GrainType grainType, int methodId, object[] arguments)
+        internal async Task<Response> InvokeAsync(GrainId grainId, GrainInterfaceType interfaceType, IInvokable invokable, int? targetZoneId)
         {
-            _logger.LogTrace("InvokeRpcMethodAsync called with {ArgCount} arguments for grain {GrainType}/{GrainKey} method {MethodId}", 
-                arguments?.Length ?? 0, grainType, grainKey, methodId);
-            
-            // Log the actual arguments
-            if (arguments != null)
-            {
-                for (int i = 0; i < arguments.Length; i++)
-                {
-                    _logger.LogTrace("Argument[{Index}]: Type={Type}, Value={Value}", 
-                        i, arguments[i]?.GetType()?.FullName ?? "null", arguments[i]?.ToString() ?? "null");
-                }
-            }
-            
-            // Serialize the arguments using isolated session for value-based serialization
-            var serializedArgs = new byte[0];
-            if (arguments != null && arguments.Length > 0)
-            {
-                serializedArgs = _sessionFactory.SerializeArgumentsWithIsolatedSession(_serializer, arguments);
-            }
+            var methodName = invokable.GetMethodName();
 
-            EnsureServicesResolved();
-            
-            _logger.LogTrace("InvokeRpcMethodAsync (GrainType): grainKey={GrainKey}, grainType={GrainType}", grainKey, grainType);
-            
-            // Use the grain type directly
-            var grainId = GrainId.Create(grainType, grainKey);
-            
-            // Create and send the RPC request  
-            var request = new Protocol.RpcRequest
-            {
-                MessageId = Guid.NewGuid(),
-                GrainId = grainId,
-                MethodId = methodId,
-                Arguments = serializedArgs,
-                TimeoutMs = 30000
-            };
-            
-            _logger.LogDebug("Sending RPC request {MessageId} for grain {GrainId} method {MethodId}", 
-                request.MessageId, grainId, methodId);
-            
-            var response = await SendRequestAsync(request);
-            
-            if (!response.Success)
-            {
-                throw new Exception(response.ErrorMessage ?? "Unknown RPC error");
-            }
-            
-            // Deserialize the response
-            if (response.Payload != null && response.Payload.Length > 0)
-            {
-                using var responseSession = _sessionPool.GetSession();
-                
-                // Check for Orleans binary marker and skip it if present
-                var payload = response.Payload;
-                if (payload.Length > 0 && payload[0] == 0x00)
-                {
-                    // Skip the Orleans binary marker
-                    payload = payload[1..];
-                    _logger.LogTrace("Skipping Orleans binary marker in response payload");
-                }
-                
-                return _serializer.Deserialize<T>(payload, responseSession);
-            }
-            
-            return default(T);
-        }
-
-        internal async Task<T> InvokeRpcMethodAsync<T>(string grainKey, GrainInterfaceType interfaceType, int methodId, object[] arguments)
-        {
-            // Serialize the arguments using isolated session for value-based serialization
-            var serializedArgs = new byte[0];
-            if (arguments != null && arguments.Length > 0)
-            {
-                serializedArgs = _sessionFactory.SerializeArgumentsWithIsolatedSession(_serializer, arguments);
-            }
-
-            // Resolve the grain type from the interface type
-            EnsureServicesResolved();
-            
-            _logger.LogTrace("InvokeRpcMethodAsync: grainKey={GrainKey}, interfaceType={InterfaceType}", grainKey, interfaceType);
-            
-            // Get the GrainInterfaceTypeToGrainTypeResolver
-            var interfaceToTypeResolver = _serviceProvider.GetRequiredKeyedService<GrainInterfaceTypeToGrainTypeResolver>("rpc");
-            
-            // Resolve the grain type from the interface type
-            GrainType grainType;
-            if (interfaceToTypeResolver.TryGetGrainType(interfaceType, out var resolvedGrainType))
-            {
-                grainType = resolvedGrainType;
-                _logger.LogTrace("Successfully resolved grain type {GrainType} for interface {InterfaceType}", grainType, interfaceType);
-            }
-            else
-            {
-                // Fallback: if we can't resolve, log an error and try to continue
-                _logger.LogError("Could not resolve grain type for interface {InterfaceType}, using convention-based fallback", interfaceType);
-                
-                // First try to look up in manifest if available
-                if (_manifestProvider.Current != null)
-                {
-                    _logger.LogDebug("Trying to find grain type in manifest...");
-                    foreach (var grainManifest in _manifestProvider.Current.AllGrainManifests)
-                    {
-                        _logger.LogDebug("Checking manifest with {GrainCount} grains", grainManifest.Grains.Count);
-                        foreach (var grain in grainManifest.Grains)
-                        {
-                            _logger.LogDebug("Checking grain {GrainType} with {PropCount} properties", grain.Key, grain.Value.Properties.Count);
-                            // Check if this grain implements the interface
-                            // Look for interface properties (e.g., "interface.0", "interface.1", etc.)
-                            foreach (var prop in grain.Value.Properties)
-                            {
-                                if (prop.Key.StartsWith("interface.") && prop.Key != "interface.count")
-                                {
-                                    var implementedInterface = prop.Value;
-                                    _logger.LogDebug("  Grain {GrainType} implements interface {Interface}", grain.Key, implementedInterface);
-                                    
-                                    if (implementedInterface == interfaceType.ToString())
-                                    {
-                                        grainType = grain.Key;
-                                        _logger.LogTrace("Found grain type {GrainType} in manifest for interface {InterfaceType}", grainType, interfaceType);
-                                        goto foundInManifest;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // If not found in manifest, use convention
-                var typeName = char.ToUpper(grainKey[0]) + grainKey.Substring(1);
-                grainType = GrainType.Create($"Shooter.ActionServer.Grains.{typeName}RpcGrain"); 
-                _logger.LogWarning("Using convention-based grain type {GrainType} for interface {InterfaceType}", grainType, interfaceType);
-                
-                foundInManifest:;
-            }
-            
-            _logger.LogTrace("Creating GrainId with grainType={GrainType}, grainKey={GrainKey}", grainType, grainKey);
-            var grainId = GrainId.Create(grainType, IdSpan.Create(grainKey));
+            // One isolated session per message: value-oriented serialization across
+            // independent client/server runtimes.
+            var payload = _sessionFactory.SerializeWithIsolatedSession<object>(_serializer, invokable);
+            var timeout = invokable.GetDefaultResponseTimeout() ?? TimeSpan.FromSeconds(30);
 
             var request = new Protocol.RpcRequest
             {
                 MessageId = Guid.NewGuid(),
                 GrainId = grainId,
                 InterfaceType = interfaceType,
-                MethodId = methodId,
-                Arguments = serializedArgs,
-                Timestamp = DateTime.UtcNow,
-                ReturnTypeName = typeof(T).FullName ?? string.Empty
+                InvokablePayload = payload,
+                TimeoutMs = (int)timeout.TotalMilliseconds,
+                TargetZoneId = targetZoneId
             };
 
-            var response = await SendRequestAsync(request);
-            
+            _logger.LogTrace("Sending RPC request {MessageId} for grain {GrainId} method {MethodName}, payload {PayloadSize} bytes",
+                request.MessageId, grainId, methodName, payload.Length);
+
+            var response = await SendRequestAsync(request, methodName);
+
             if (!response.Success)
             {
-                // Deserialize the error
-                if (response.Payload != null && response.Payload.Length > 0)
-                {
-                    try
-                    {
-                        var error = _serializer.Deserialize<string>(response.Payload);
-                        throw new Exception($"RPC call failed: {error}");
-                    }
-                    catch
-                    {
-                        throw new Exception($"RPC call failed with unknown error");
-                    }
-                }
-                throw new Exception($"RPC call failed: {response.ErrorMessage}");
+                // Transport-level failure (authorization denial, server-side deserialization
+                // failure, activation failure): no grain Response object exists.
+                throw new InvalidOperationException(
+                    $"RPC call to {interfaceType}.{methodName} on grain {grainId} failed: {response.ErrorMessage}");
             }
 
             if (response.Payload == null || response.Payload.Length == 0)
             {
-                return default(T);
+                return Response.Completed;
             }
 
-            // Deserialize the result
-            try
-            {
-                using var responseSession = _sessionPool.GetSession();
-                
-                // Check for Orleans binary marker and skip it if present
-                var payload = response.Payload;
-                if (payload.Length > 0 && payload[0] == 0x00)
-                {
-                    // Skip the Orleans binary marker
-                    payload = payload[1..];
-                    _logger.LogTrace("Skipping Orleans binary marker in response payload");
-                }
-                
-                var result = _serializer.Deserialize<T>(payload, responseSession);
-                return result;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to deserialize RPC result to {ExpectedType}", typeof(T).FullName);
-                throw new InvalidCastException($"Cannot deserialize RPC result to {typeof(T)}", ex);
-            }
+            return _sessionFactory.DeserializeWithIsolatedSession<Response>(_serializer, response.Payload);
         }
 
         public void Dispose()

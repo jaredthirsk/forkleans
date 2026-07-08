@@ -46,61 +46,6 @@ namespace Granville.Rpc
             _asyncEnumerableManager = asyncEnumerableManager ?? throw new ArgumentNullException(nameof(asyncEnumerableManager));
         }
 
-        public async Task<T> InvokeRpcMethodAsync<T>(int methodId, object[] arguments)
-        {
-            _logger.LogDebug("InvokeRpcMethodAsync called - MethodId: {MethodId}, GrainId: {GrainId}, InterfaceType: {InterfaceType}", 
-                methodId, this.GrainId, this.InterfaceType);
-            
-            try
-            {
-                // Serialize arguments
-                var writer = new ArrayBufferWriter<byte>();
-                _serializer.Serialize(arguments, writer);
-                
-                // Create RPC request
-                var request = new Protocol.RpcRequest
-                {
-                    MessageId = Guid.NewGuid(),
-                    GrainId = this.GrainId,
-                    InterfaceType = this.InterfaceType,
-                    MethodId = methodId,
-                    Arguments = writer.WrittenMemory.ToArray(),
-                    TimeoutMs = 30000, // Default 30 seconds
-                    TargetZoneId = ZoneId // Include zone ID if set
-                };
-
-                _logger.LogDebug("Sending RPC request - MessageId: {MessageId}, PayloadSize: {PayloadSize} bytes", 
-                    request.MessageId, request.Arguments.Length);
-                
-                // Send request and wait for response
-                var response = await _rpcClient.SendRequestAsync(request);
-                
-                if (!response.Success)
-                {
-                    throw new Exception($"RPC call failed: {response.ErrorMessage}");
-                }
-
-                // Deserialize response
-                if (response.Payload != null && response.Payload.Length > 0)
-                {
-                    return _serializer.Deserialize<T>(response.Payload);
-                }
-                
-                return default(T);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error invoking RPC method {MethodId} on grain {GrainId}", 
-                    methodId, this.GrainId);
-                throw;
-            }
-        }
-
-        public async Task InvokeRpcMethodAsync(int methodId, object[] arguments)
-        {
-            await InvokeRpcMethodAsync<object>(methodId, arguments);
-        }
-
         /// <summary>
         /// Invokes a method that returns IAsyncEnumerable.
         /// </summary>
