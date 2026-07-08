@@ -5,6 +5,9 @@ each work package, at what thinking effort, with a copy-pasteable prompt — plu
 validation prompt for a fresh session. Companion to
 [CRITICAL-REVIEW-2026-07.md](CRITICAL-REVIEW-2026-07.md) (D# references).
 
+For every work package fully expanded through two fix/re-validate rounds with pre-assigned report
+paths, ready to copy/paste stage by stage, see [AI-PROMPTS-2026-07.md](AI-PROMPTS-2026-07.md).
+
 ## Operating model
 
 **Model tiers** (assign by the *shape* of the work, not its size):
