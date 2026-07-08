@@ -1,0 +1,70 @@
+using System;
+using System.Buffers;
+using Microsoft.Extensions.Logging;
+using Orleans.Serialization;
+using Orleans.Serialization.Serializers;
+using Orleans.Serialization.Session;
+using Orleans.Serialization.TypeSystem;
+
+namespace Granville.Rpc
+{
+    /// <summary>
+    /// Factory for creating isolated serialization sessions for RPC operations.
+    /// RPC client and server are independent Orleans runtimes, so Orleans' reference-tracking
+    /// sessions must never span messages: every payload is serialized and deserialized with a
+    /// fresh session, forcing value-oriented serialization that is valid across runtimes.
+    /// </summary>
+    public class RpcSerializationSessionFactory
+    {
+        private readonly TypeCodec _typeCodec;
+        private readonly WellKnownTypeCollection _wellKnownTypes;
+        private readonly CodecProvider _codecProvider;
+        private readonly ILogger<RpcSerializationSessionFactory> _logger;
+
+        public RpcSerializationSessionFactory(
+            TypeCodec typeCodec,
+            WellKnownTypeCollection wellKnownTypes,
+            CodecProvider codecProvider,
+            ILogger<RpcSerializationSessionFactory> logger)
+        {
+            _typeCodec = typeCodec ?? throw new ArgumentNullException(nameof(typeCodec));
+            _wellKnownTypes = wellKnownTypes ?? throw new ArgumentNullException(nameof(wellKnownTypes));
+            _codecProvider = codecProvider ?? throw new ArgumentNullException(nameof(codecProvider));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        /// <summary>
+        /// Creates a fresh serialization session with no pre-existing references.
+        /// Dispose it after a single serialize or deserialize operation.
+        /// </summary>
+        public SerializerSession CreateSession()
+        {
+            return new SerializerSession(_typeCodec, _wellKnownTypes, _codecProvider);
+        }
+
+        /// <summary>
+        /// Serializes a value as a single payload using one isolated session.
+        /// </summary>
+        public byte[] SerializeWithIsolatedSession<T>(Serializer serializer, T value)
+        {
+            using var session = CreateSession();
+            var writer = new ArrayBufferWriter<byte>();
+            serializer.Serialize(value, writer, session);
+            return writer.WrittenMemory.ToArray();
+        }
+
+        /// <summary>
+        /// Deserializes a payload using one isolated session.
+        /// </summary>
+        public T DeserializeWithIsolatedSession<T>(Serializer serializer, ReadOnlyMemory<byte> data)
+        {
+            if (data.Length == 0)
+            {
+                return default!;
+            }
+
+            using var session = CreateSession();
+            return serializer.Deserialize<T>(data, session);
+        }
+    }
+}

@@ -7,6 +7,18 @@ using Orleans.Serialization;
 namespace Granville.Rpc.Protocol
 {
     /// <summary>
+    /// RPC wire protocol version constants.
+    /// </summary>
+    public static class RpcProtocolVersion
+    {
+        /// <summary>
+        /// The current protocol version. Version 2 carries serialized Orleans invokables
+        /// as the request payload; it is not wire-compatible with version 1 (ordinal method IDs).
+        /// </summary>
+        public const int Current = 2;
+    }
+
+    /// <summary>
     /// Base class for all RPC messages.
     /// </summary>
     [GenerateSerializer]
@@ -38,39 +50,29 @@ namespace Granville.Rpc.Protocol
         public GrainId GrainId { get; set; } = default!;
 
         /// <summary>
-        /// Interface type.
+        /// Interface type, used for connection routing and diagnostics.
         /// </summary>
         [Id(3)]
         public GrainInterfaceType InterfaceType { get; set; } = default!;
 
         /// <summary>
-        /// Method ID to invoke.
+        /// The Orleans generated invokable for the target method, serialized as a single
+        /// polymorphic object with an isolated session. Carries the method identity
+        /// (including overload resolution) and the typed arguments.
         /// </summary>
         [Id(4)]
-        public int MethodId { get; set; }
-
-        /// <summary>
-        /// Serialized arguments.
-        /// </summary>
-        [Id(5)]
-        public byte[] Arguments { get; set; } = Array.Empty<byte>();
+        public byte[] InvokablePayload { get; set; } = Array.Empty<byte>();
 
         /// <summary>
         /// Request timeout in milliseconds.
         /// </summary>
-        [Id(6)]
+        [Id(5)]
         public int TimeoutMs { get; set; } = 30000;
-
-        /// <summary>
-        /// Return type name for deserialization.
-        /// </summary>
-        [Id(7)]
-        public string ReturnTypeName { get; set; } = string.Empty;
 
         /// <summary>
         /// Optional target zone ID for zone-aware routing.
         /// </summary>
-        [Id(8)]
+        [Id(6)]
         public int? TargetZoneId { get; set; }
     }
 
@@ -134,7 +136,7 @@ namespace Granville.Rpc.Protocol
         /// Protocol version.
         /// </summary>
         [Id(3)]
-        public int ProtocolVersion { get; set; } = 1;
+        public int ProtocolVersion { get; set; } = RpcProtocolVersion.Current;
 
         /// <summary>
         /// Supported features.
@@ -159,7 +161,7 @@ namespace Granville.Rpc.Protocol
         /// Protocol version accepted.
         /// </summary>
         [Id(3)]
-        public int ProtocolVersion { get; set; } = 1;
+        public int ProtocolVersion { get; set; } = RpcProtocolVersion.Current;
 
         /// <summary>
         /// Grain manifest from the server.
@@ -203,6 +205,14 @@ namespace Granville.Rpc.Protocol
         /// </summary>
         [Id(2)]
         public Dictionary<string, Dictionary<string, string>> InterfaceProperties { get; set; } = new();
+
+        /// <summary>
+        /// Mapping of grain interface type id to a deterministic contract hash of the
+        /// interface's method signatures. Used by clients to fail loudly at handshake time
+        /// when client and server disagree on an interface's contract.
+        /// </summary>
+        [Id(3)]
+        public Dictionary<string, string> InterfaceContractHashes { get; set; } = new();
     }
 
     /// <summary>

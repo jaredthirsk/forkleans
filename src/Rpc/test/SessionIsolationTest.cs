@@ -68,7 +68,7 @@ class SessionIsolationTest
         var args = new object[] { testString };
         
         // Isolated session serialization
-        var serializedBytes = sessionFactory.SerializeArgumentsWithIsolatedSession(serializer, args);
+        var serializedBytes = sessionFactory.SerializeWithIsolatedSession(serializer, args);
         
         Console.WriteLine($"  Isolated serialized {testString} to {serializedBytes.Length} bytes: {Convert.ToHexString(serializedBytes)}");
         
@@ -86,7 +86,7 @@ class SessionIsolationTest
         
         // Client side: serialize with isolated session
         Console.WriteLine("  [CLIENT] Serializing with isolated session...");
-        var clientBytes = sessionFactory.SerializeArgumentsWithIsolatedSession(serializer, args);
+        var clientBytes = sessionFactory.SerializeWithIsolatedSession(serializer, args);
         Console.WriteLine($"  [CLIENT] Serialized to {clientBytes.Length} bytes: {Convert.ToHexString(clientBytes)}");
         
         // Server side: deserialize with isolated session (simulating independent runtime)
