@@ -4,6 +4,8 @@ Goal: take Granville RPC from *successful experiment* to *respectable public alp
 .NET game developer can evaluate in an afternoon and trust with a prototype — then keep it in
 lockstep with upstream Orleans releases.
 
+Execution guide: [docs/AI-PROMPTING-PLAN-2026-07.md](docs/AI-PROMPTING-PLAN-2026-07.md) — per-item model/effort assignments and session prompts.
+
 Grounding documents:
 - [docs/PROJECT-ASSESSMENT-2026-07.md](docs/PROJECT-ASSESSMENT-2026-07.md) — status, viability, audience analysis
 - [docs/CRITICAL-REVIEW-2026-07.md](docs/CRITICAL-REVIEW-2026-07.md) — decision-by-decision review (D1–D13, referenced below)
