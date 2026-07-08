@@ -24,6 +24,7 @@ using System.Runtime.Loader;
 using System.Reflection;
 using Shooter.ActionServer.Configuration;
 using Shooter.ActionServer.Hubs;
+using Shooter.ActionServer.Security;
 using Shooter.ActionServer.Views;
 
 // Initialize assembly redirect helper to redirect Orleans.* to Granville.Orleans.*
@@ -45,6 +46,7 @@ builder.AddServiceDefaults();
 
 // Configure logging
 builder.Logging.SetMinimumLevel(LogLevel.Information);
+builder.Logging.AddFilter("Granville.Rpc.Security", LogLevel.Debug);  // Enable authorization decision logging
 builder.Logging.AddFilter("Granville.Rpc", LogLevel.Warning);  // Reduce RPC noise
 builder.Logging.AddFilter("Granville.Rpc.RpcConnection", LogLevel.Error);  // Especially connection noise
 builder.Logging.AddFilter("Orleans.Rpc.Server.RpcConnection", LogLevel.Error);  // Alternative namespace
@@ -152,6 +154,12 @@ builder.UseOrleansClient((Orleans.Hosting.IClientBuilder clientBuilder) =>
 {
     // In Aspire, use the configured gateway endpoint
     var gatewayEndpoint = builder.Configuration["Orleans:GatewayEndpoint"];
+    var clusterId = builder.Configuration["Orleans:ClusterId"] ?? "dev";
+    var serviceId = builder.Configuration["Orleans:ServiceId"] ?? "ShooterDemo";
+
+    Console.WriteLine($"[Orleans Client Config] GatewayEndpoint from config: '{gatewayEndpoint ?? "(null)"}'");
+    Console.WriteLine($"[Orleans Client Config] ClusterId: '{clusterId}', ServiceId: '{serviceId}'");
+
     if (!string.IsNullOrEmpty(gatewayEndpoint))
     {
         // Handle various formats: "host:port", "//host:port", "http://host:port"
@@ -165,11 +173,11 @@ builder.UseOrleansClient((Orleans.Hosting.IClientBuilder clientBuilder) =>
         {
             cleanEndpoint = cleanEndpoint.Substring(2);
         }
-        
+
         var parts = cleanEndpoint.Split(':');
         var host = parts[0];
         var port = int.Parse(parts[1]);
-        
+
         // Resolve hostname to IP if needed
         IPAddress? ipAddress;
         if (!IPAddress.TryParse(host, out ipAddress))
@@ -181,23 +189,51 @@ builder.UseOrleansClient((Orleans.Hosting.IClientBuilder clientBuilder) =>
             else
             {
                 var hostEntry = System.Net.Dns.GetHostEntry(host);
-                ipAddress = hostEntry.AddressList.FirstOrDefault(ip => ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) 
+                ipAddress = hostEntry.AddressList.FirstOrDefault(ip => ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
                     ?? IPAddress.Loopback;
             }
         }
-        
+
+        Console.WriteLine($"[Orleans Client Config] Using UseStaticClustering with endpoint: {ipAddress}:{port}");
         clientBuilder.UseStaticClustering(new IPEndPoint(ipAddress, port));
     }
     else
     {
+        Console.WriteLine($"[Orleans Client Config] Using UseLocalhostClustering (default: 127.0.0.1:30000)");
         clientBuilder.UseLocalhostClustering();
     }
-    
+
     // Configure cluster options to match the Silo
     clientBuilder.Configure<Orleans.Configuration.ClusterOptions>(options =>
     {
         options.ClusterId = builder.Configuration["Orleans:ClusterId"] ?? "dev";
         options.ServiceId = builder.Configuration["Orleans:ServiceId"] ?? "ShooterDemo";
+    });
+
+    // Add connection retry filter that handles both SiloUnavailableException and ConnectionFailedException
+    // This is critical for startup race conditions when the silo gateway isn't fully ready
+    clientBuilder.UseConnectionRetryFilter(async (exception, cancellationToken) =>
+    {
+        // Check if this is a retryable connection error
+        var isRetryable = exception is Orleans.Runtime.SiloUnavailableException ||
+                          exception is Orleans.Runtime.Messaging.ConnectionFailedException ||
+                          (exception.InnerException is Orleans.Runtime.Messaging.ConnectionFailedException);
+
+        if (!isRetryable)
+        {
+            Console.WriteLine($"[Orleans Client] Non-retryable exception: {exception.GetType().Name}");
+            return false;
+        }
+
+        // Retry with 2-second delays - Orleans will handle max retry limits via its own mechanism
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            Console.WriteLine($"[Orleans Client] Connection failed ({exception.GetType().Name}), retrying in 2 seconds...");
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            return true;
+        }
+
+        return false;
     });
 });
 
@@ -293,11 +329,52 @@ builder.Configuration["RpcPort"] = rpcPort.ToString();
 // For production, use AddRpcAuthorizationProduction() which requires authentication by default
 builder.Services.AddRpcAuthorizationDevelopment();
 
+// Configure cluster security options from configuration
+builder.Services.Configure<Shooter.ActionServer.Configuration.ClusterSecurityOptions>(
+    builder.Configuration.GetSection(Shooter.ActionServer.Configuration.ClusterSecurityOptions.SectionName));
+
+// For testing: Override defaults if no configuration section exists
+// These settings enable encryption for testing purposes
+if (builder.Configuration.GetSection(Shooter.ActionServer.Configuration.ClusterSecurityOptions.SectionName).Get<Shooter.ActionServer.Configuration.ClusterSecurityOptions>() == null)
+{
+    builder.Services.Configure<Shooter.ActionServer.Configuration.ClusterSecurityOptions>(options =>
+    {
+        options.EnableActionServerEncryption = true;  // Enable for testing
+        options.SkipEncryptionForTrustedIpRanges = false;  // Don't skip for testing
+    });
+}
+
+// Register cluster security service for server-to-server authentication
+// Use a holder to allow the PSK callback to access the service after it's initialized
+var clusterSecurityHolder = new ClusterSecurityServiceHolder();
+builder.Services.AddSingleton(clusterSecurityHolder);
+builder.Services.AddSingleton<ClusterSecurityService>();
+builder.Services.AddHostedService(sp =>
+{
+    var service = sp.GetRequiredService<ClusterSecurityService>();
+    clusterSecurityHolder.Service = service;  // Wire up the holder
+    return service;
+});
+
+// Read the security options to determine server configuration
+var securityOptions = builder.Configuration
+    .GetSection(Shooter.ActionServer.Configuration.ClusterSecurityOptions.SectionName)
+    .Get<Shooter.ActionServer.Configuration.ClusterSecurityOptions>()
+    ?? new Shooter.ActionServer.Configuration.ClusterSecurityOptions
+    {
+        EnableActionServerEncryption = true,
+        SkipEncryptionForTrustedIpRanges = false
+    };
+
+Console.WriteLine($"[Security] EnableActionServerEncryption: {securityOptions.EnableActionServerEncryption}");
+Console.WriteLine($"[Security] SkipEncryptionForTrustedIpRanges: {securityOptions.SkipEncryptionForTrustedIpRanges}");
+Console.WriteLine($"[Security] RequireTokenValidationWhenUnencrypted: {securityOptions.RequireTokenValidationWhenUnencrypted}");
+
 builder.Host.UseOrleansRpc(rpcBuilder =>
 {
     // Use the selected port
     rpcBuilder.ConfigureEndpoint(rpcPort);
-    
+
     // Configure transport based on command line option
     switch (transportType.ToLowerInvariant())
     {
@@ -312,23 +389,65 @@ builder.Host.UseOrleansRpc(rpcBuilder =>
             break;
     }
 
-    // Configure transport security
-    // TODO: Enable PSK encryption for production deployments:
-    // rpcBuilder.UsePskEncryption(options =>
-    // {
-    //     options.IsServer = true;
-    //     options.PskLookup = async (playerId, ct) =>
-    //     {
-    //         var grainFactory = builder.Services.BuildServiceProvider()
-    //             .GetRequiredService<Orleans.IGrainFactory>();
-    //         var sessionGrain = grainFactory.GetGrain<IPlayerSessionGrain>(playerId);
-    //         var session = await sessionGrain.GetSessionAsync();
-    //         return session?.GetSessionKeyBytes();
-    //     };
-    // });
+    // Configure security based on options
+    // The server always needs to handle both encrypted and token-only connections
+    // since different ActionServers may connect with different security modes
+    if (securityOptions.EnableActionServerEncryption)
+    {
+        Console.WriteLine("[Security] Configuring PSK encryption for RPC server");
 
-    // For development: explicitly disable security (logs warning at startup)
-    rpcBuilder.UseNoSecurity();
+        // Use PSK encryption - this handles both encrypted connections and passes through
+        // non-PSK messages (like from game clients using UseNoSecurity)
+        rpcBuilder.UsePskEncryption(options =>
+        {
+            options.IsServer = true;
+            options.EnableHandshakeLogging = securityOptions.EnableSecurityLogging;
+
+            // The PSK lookup callback uses the holder to access ClusterSecurityService
+            options.PskLookupWithIdentity = async (identity, ct) =>
+            {
+                var clusterSecurity = clusterSecurityHolder.Service;
+
+                if (clusterSecurity == null || !clusterSecurity.IsInitialized)
+                {
+                    Console.WriteLine($"[PSK] Rejecting connection from {identity} - cluster security not initialized");
+                    return null;
+                }
+
+                return await clusterSecurity.PskLookupAsync(identity, ct);
+            };
+        });
+    }
+    else if (securityOptions.RequireTokenValidationWhenUnencrypted)
+    {
+        Console.WriteLine("[Security] Configuring token-only authentication for RPC server");
+
+        // Use token authentication without encryption
+        rpcBuilder.UseTokenAuthentication(options =>
+        {
+            options.IsServer = true;
+            options.AllowAnonymous = true;  // Allow game clients without tokens
+
+            // The token lookup callback uses the holder to access ClusterSecurityService
+            options.TokenLookupWithIdentity = async (identity, ct) =>
+            {
+                var clusterSecurity = clusterSecurityHolder.Service;
+
+                if (clusterSecurity == null || !clusterSecurity.IsInitialized)
+                {
+                    Console.WriteLine($"[TokenAuth] Rejecting connection from {identity} - cluster security not initialized");
+                    return null;
+                }
+
+                return await clusterSecurity.PskLookupAsync(identity, ct);
+            };
+        });
+    }
+    else
+    {
+        Console.WriteLine("[Security] Configuring no security for RPC server (development mode)");
+        rpcBuilder.UseNoSecurity();
+    }
 
     // Add assemblies containing grains
     rpcBuilder.AddAssemblyContaining<GameGranule>()           // Granule implementations

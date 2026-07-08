@@ -6,11 +6,13 @@ using Granville.Rpc;
 using Granville.Rpc.Configuration;
 using Granville.Rpc.Hosting;
 using Granville.Rpc.Transport.LiteNetLib;
+using Granville.Rpc.Security;
 using Orleans.Serialization;
 using Orleans.Hosting;
 using Shooter.Shared.RpcInterfaces;
 using Shooter.Shared.Models;
 using Shooter.ActionServer.Grains;
+using Shooter.ActionServer.Security;
 
 namespace Shooter.ActionServer.Services;
 
@@ -21,6 +23,7 @@ public class CrossZoneRpcService : IHostedService, IDisposable
 {
     private readonly ILogger<CrossZoneRpcService> _logger;
     private readonly IServiceProvider _serviceProvider;
+    private readonly ClusterSecurityService _clusterSecurity;
     private readonly ConcurrentDictionary<string, RpcConnectionInfo> _connections = new();
     private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private readonly TimeSpan _connectionTimeout = TimeSpan.FromMinutes(5);
@@ -34,10 +37,14 @@ public class CrossZoneRpcService : IHostedService, IDisposable
         public string ConnectionKey { get; set; } = null!;
     }
 
-    public CrossZoneRpcService(ILogger<CrossZoneRpcService> logger, IServiceProvider serviceProvider)
+    public CrossZoneRpcService(
+        ILogger<CrossZoneRpcService> logger,
+        IServiceProvider serviceProvider,
+        ClusterSecurityService clusterSecurity)
     {
         _logger = logger;
         _serviceProvider = serviceProvider;
+        _clusterSecurity = clusterSecurity;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -97,17 +104,71 @@ public class CrossZoneRpcService : IHostedService, IDisposable
                 return connectionInfo.Client.GetGrain<IGameGranule>("game");
             }
 
-            _logger.LogInformation("Creating new RPC connection to server {ServerId} at {Host}:{Port} for zone ({ZoneX},{ZoneY})", 
-                targetServer.ServerId, targetServer.IpAddress, targetServer.RpcPort, 
+            _logger.LogInformation("Creating new RPC connection to server {ServerId} at {Host}:{Port} for zone ({ZoneX},{ZoneY})",
+                targetServer.ServerId, targetServer.IpAddress, targetServer.RpcPort,
                 targetZone?.X ?? -1, targetZone?.Y ?? -1);
+
+            // Wait for cluster security to be initialized before creating connections
+            if (!_clusterSecurity.IsInitialized)
+            {
+                _logger.LogInformation("Waiting for cluster security to initialize before connecting to {ServerId}...",
+                    targetServer.ServerId);
+                await _clusterSecurity.WaitForInitializationAsync();
+            }
+
+            // Determine what security mode to use for this connection
+            var targetHost = targetServer.IpAddress == "localhost" ? "127.0.0.1" : targetServer.IpAddress;
+            var securityMode = _clusterSecurity.GetSecurityModeForConnection(targetHost);
+
+            // Get credentials for server-to-server authentication (used for both PSK and token auth)
+            var tokenIdentity = _clusterSecurity.GetPskIdentity();
+            var tokenKey = _clusterSecurity.GetPskKeyBytes();
+
+            if (tokenKey == null && securityMode != ConnectionSecurityMode.None)
+            {
+                throw new InvalidOperationException("Cluster security token not available for cross-zone RPC");
+            }
+
+            _logger.LogInformation("Connecting to {ServerId} with security mode: {SecurityMode}",
+                targetServer.ServerId, securityMode);
 
             var hostBuilder = Host.CreateDefaultBuilder()
                 .UseOrleansRpcClient(rpcBuilder =>
                 {
-                    var host = targetServer.IpAddress == "localhost" ? "127.0.0.1" : targetServer.IpAddress;
-                    rpcBuilder.ConnectTo(host, targetServer.RpcPort);
+                    rpcBuilder.ConnectTo(targetHost, targetServer.RpcPort);
                     rpcBuilder.UseLiteNetLib();
-                    
+
+                    // Configure security based on mode
+                    switch (securityMode)
+                    {
+                        case ConnectionSecurityMode.Encrypted:
+                            _logger.LogDebug("Using PSK encryption for connection to {ServerId}", targetServer.ServerId);
+                            rpcBuilder.UsePskEncryption(options =>
+                            {
+                                options.IsServer = false;
+                                options.PskIdentity = tokenIdentity;
+                                options.PskKey = tokenKey;
+                                options.EnableHandshakeLogging = _clusterSecurity.Options.EnableSecurityLogging;
+                            });
+                            break;
+
+                        case ConnectionSecurityMode.TokenOnly:
+                            _logger.LogDebug("Using token-only authentication for connection to {ServerId}", targetServer.ServerId);
+                            rpcBuilder.UseTokenAuthentication(options =>
+                            {
+                                options.IsServer = false;
+                                options.TokenIdentity = tokenIdentity;
+                                options.TokenKey = tokenKey;
+                            });
+                            break;
+
+                        case ConnectionSecurityMode.None:
+                        default:
+                            _logger.LogDebug("Using no security for connection to {ServerId}", targetServer.ServerId);
+                            rpcBuilder.UseNoSecurity();
+                            break;
+                    }
+
                     // Configure connection pooling and timeouts
                     rpcBuilder.Services.Configure<RpcClientOptions>(options =>
                     {
@@ -129,8 +190,10 @@ public class CrossZoneRpcService : IHostedService, IDisposable
                 })
                 .ConfigureLogging(logging =>
                 {
-                    // Reduce logging noise from RPC client
+                    // Reduce logging noise from RPC client, but keep security handshake logs
                     logging.AddFilter("Granville.Rpc", LogLevel.Warning);
+                    logging.AddFilter("Granville.Rpc.Security", LogLevel.Debug);
+                    logging.AddFilter("Shooter.ActionServer.Security", LogLevel.Debug);
                 })
                 .Build();
 

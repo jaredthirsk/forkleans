@@ -1,6 +1,7 @@
 using Orleans;
 using Orleans.Concurrency;
 using Granville.Rpc;
+using Granville.Rpc.Security;
 using Shooter.Shared.Models;
 
 namespace Shooter.Shared.RpcInterfaces;
@@ -23,6 +24,13 @@ public record ConnectPlayerResult
 /// Granville RPC exposes granule interfaces over UDP/TCP for high-performance game communication.
 /// The term "Granule" distinguishes RPC grains from Orleans grains to avoid naming conflicts.
 /// </summary>
+/// <remarks>
+/// Authorization attributes demonstrate the authorization system:
+/// - Development mode uses AddRpcAuthorizationDevelopment() which allows anonymous by default
+/// - [ServerOnly] on specific methods restricts to server-to-server calls (requires Server role)
+/// When PSK authentication is enabled, add [Authorize] at interface level to require auth.
+/// </remarks>
+[ClientAccessible]  // This grain is accessible by game clients
 public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
 {
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
@@ -44,6 +52,7 @@ public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
     Task UpdatePlayerInputSimple(string playerId, double moveX, double moveY, bool isShooting);
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.ReliableOrdered)]
+    [ServerOnly]  // Only ActionServers can transfer entities between zones
     Task<bool> TransferEntityIn(string entityId, EntityType type, int subType, Vector2 position, Vector2 velocity, float health);
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
@@ -51,6 +60,7 @@ public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
     [OneWay]
+    [ServerOnly]  // Scout alerts are server-to-server
     Task ReceiveScoutAlert(GridSquare playerZone, Vector2 playerPosition);
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
@@ -71,6 +81,7 @@ public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
     /// </summary>
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
     [OneWay]
+    [ServerOnly]  // Only ActionServers can transfer bullets between zones
     Task TransferBulletTrajectory(string bulletId, int subType, Vector2 origin, Vector2 velocity, float spawnTime, float lifespan, string? ownerId, int team = 0);
     
     /// <summary>
@@ -116,6 +127,7 @@ public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
     /// </summary>
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
     [OneWay]
+    [ServerOnly]  // Only ActionServers can forward chat between zones
     Task ReceiveChatMessageFromOtherZone(ChatMessage message);
     
     /// <summary>
@@ -130,6 +142,7 @@ public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
     /// </summary>
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
     [OneWay]
+    [ServerOnly]  // Only ActionServers can notify bullet destruction across zones
     Task NotifyBulletDestroyed(string bulletId);
     
     /// <summary>
