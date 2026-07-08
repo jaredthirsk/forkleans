@@ -45,6 +45,48 @@ validation prompt for a fresh session. Companion to
 > new tests that attempt to break the change. Report findings ranked by severity; do not fix
 > anything unless I ask.
 
+## When the validator has findings — the fix loop
+
+Validator reports are input, not verdicts: adversarial reviewers overreach by design, so expect a
+mix of real bugs, spec disagreements, pre-existing issues, and false positives.
+
+1. **Persist the report.** Save the validator's findings verbatim to
+   `openspec/changes/<change-id>/reviews/validation-N.md` (or `granville/docs/reviews/<WP>-N.md`
+   for non-OpenSpec packages). Sessions work from files, and the trail shows what each validator
+   claimed vs what survived.
+2. **Triage** (you, two minutes — or delegate as the fix session's first task): sort findings into
+   fix / dispute / out-of-scope-or-pre-existing / defer.
+3. **Fix session: fresh session at the original implementer's tier** (Fable 5 packages get Fable 5
+   fixes; drop to Sonnet 5 only if triage shows purely mechanical survivors). Fresh, not resumed —
+   the old session's rationale is exactly the anchoring the validator didn't have.
+4. **Tiebreaker rule:** a disputed finding is real iff a failing test can demonstrate it. The fix
+   session must either write that failing test (then fix it) or document why the finding is
+   unreproducible (then reject it in the review file). No opinion-vs-opinion loops.
+5. **Re-validate:** same validator tier, fresh session, scoped to the fix commits + the findings
+   list — each item confirmed fixed / rejected-with-reason / deferred, plus a regression check.
+6. **Two iterations max.** A third round means the spec is ambiguous — stop and resolve it with the
+   human at the OpenSpec proposal level, then restart the loop.
+
+**Fix-session prompt template:**
+
+> [standard preamble] Fix pass for {WP-id} ({change-id}). Read
+> `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (this package's entry and the fix loop),
+> the OpenSpec change `openspec/changes/{change-id}/`, and the validator report at {review-file}.
+> For each finding, in order of severity: independently verify it before changing anything — the
+> validator can be wrong; reproduce the failure (write the failing test) or, if you cannot, mark it
+> disputed in the review file with your reasoning and move on. Fix confirmed findings with tests;
+> leave out-of-scope findings untouched but record them (new issue file or ROADMAP note). Update
+> the review file with the disposition of every finding: fixed / rejected (why) / deferred (where
+> tracked). Commit in logical chunks.
+
+**Re-validation prompt template:**
+
+> Fresh review, {validator model}. Read {review-file} (now annotated with dispositions) and the fix
+> commits {range}. For each original finding, verify the claimed disposition: fixed items have a
+> test and the test fails on the pre-fix commit; rejected items' reasoning holds; deferred items
+> are actually tracked. Then check the fixes themselves for regressions. Report anything that
+> doesn't hold up; if all dispositions verify, say so plainly.
+
 ---
 
 ## Phase 1 — Core correctness
