@@ -96,7 +96,8 @@ internal sealed class PskSession : IDisposable
     /// Derives encryption and decryption keys from PSK and challenge using HKDF.
     /// Server and client derive keys in opposite order for bidirectional encryption.
     /// </summary>
-    public void DeriveSessionKeys()
+    /// <param name="isServer">True if this is the server-side session, false for client-side.</param>
+    public void DeriveSessionKeys(bool isServer)
     {
         if (_challenge == null)
             throw new InvalidOperationException("Challenge not set");
@@ -122,16 +123,18 @@ internal sealed class PskSession : IDisposable
 
         // For server: encrypt with server_to_client, decrypt with client_to_server
         // For client: encrypt with client_to_server, decrypt with server_to_client
-        // The IsServer flag isn't available here, so we use a convention:
-        // The party that generated the challenge (server) uses server_to_client for encryption
-        // This is determined by whether _challenge was generated locally or received
+        if (isServer)
+        {
+            _encryptKey = serverToClientKey;
+            _decryptKey = clientToServerKey;
+        }
+        else
+        {
+            _encryptKey = clientToServerKey;
+            _decryptKey = serverToClientKey;
+        }
 
-        // For simplicity, we'll use a symmetric approach where both use same key
-        // In production, you'd want asymmetric keys based on role
-        _encryptKey = serverToClientKey;
-        _decryptKey = clientToServerKey;
-
-        _logger.LogDebug("[PSK] Session keys derived for identity '{Identity}'", Identity);
+        _logger.LogDebug("[PSK] Session keys derived for identity '{Identity}' (isServer={IsServer})", Identity, isServer);
     }
 
     /// <summary>

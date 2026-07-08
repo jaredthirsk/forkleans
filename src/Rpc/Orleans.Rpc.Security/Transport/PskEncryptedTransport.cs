@@ -35,6 +35,20 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
     private readonly ILogger<PskEncryptedTransport> _logger;
     private readonly ConcurrentDictionary<string, PskSession> _sessions = new();
     private readonly ConcurrentDictionary<IPEndPoint, string> _endpointToConnection = new();
+
+    /// <summary>
+    /// Tracks connections that are in pass-through mode (no PSK encryption).
+    /// These connections received non-PSK messages first, indicating the client
+    /// is not using PSK encryption. All subsequent messages should be passed through.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, bool> _passThroughConnections = new();
+
+    /// <summary>
+    /// TaskCompletionSource for signaling when a client-side handshake completes.
+    /// Used to avoid race conditions between the async data received callback and the handshake wait loop.
+    /// </summary>
+    private TaskCompletionSource<bool>? _clientHandshakeCompletion;
+
     private bool _disposed;
 
     // Message types for the handshake protocol
@@ -98,6 +112,7 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         }
         _sessions.Clear();
         _endpointToConnection.Clear();
+        _passThroughConnections.Clear();
 
         return _innerTransport.StopAsync(cancellationToken);
     }
@@ -155,22 +170,80 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         var messageType = e.Data.Span[0];
         var connectionId = e.ConnectionId ?? e.RemoteEndPoint.ToString();
 
+        // Check if this connection is in pass-through mode (no PSK encryption)
+        // If so, pass through all messages without PSK processing
+        if (_passThroughConnections.ContainsKey(connectionId))
+        {
+            DataReceived?.Invoke(this, e);
+            return;
+        }
+
+        // Check if this connection has a PSK session in progress
+        var hasSession = _sessions.TryGetValue(connectionId, out var session);
+
         switch (messageType)
         {
             case MSG_HELLO:
-                await HandleHelloAsync(e, connectionId);
+                // Only process as PSK HELLO if we're a server and don't already have a session
+                if (_options.IsServer && !hasSession)
+                {
+                    // Validate that this looks like a proper PSK HELLO message
+                    // Format: [1: MSG_HELLO] [4: identity length] [N: identity bytes]
+                    if (e.Data.Length >= 5)
+                    {
+                        var identityLength = BinaryPrimitives.ReadInt32LittleEndian(e.Data.Span.Slice(1, 4));
+                        if (identityLength > 0 && identityLength <= 256 && e.Data.Length >= 5 + identityLength)
+                        {
+                            // Looks like a valid PSK HELLO - process it
+                            await HandleHelloAsync(e, connectionId);
+                            return;
+                        }
+                    }
+                }
+
+                // Not a valid PSK HELLO - treat as pass-through
+                _logger.LogDebug("[PSK] Message starts with 0x01 but is not a valid PSK HELLO - marking connection {ConnectionId} as pass-through", connectionId);
+                _passThroughConnections[connectionId] = true;
+                DataReceived?.Invoke(this, e);
                 break;
 
             case MSG_CHALLENGE:
-                await HandleChallengeAsync(e, connectionId);
+                if (!_options.IsServer)
+                {
+                    await HandleChallengeAsync(e, connectionId);
+                }
+                else
+                {
+                    // Server receiving CHALLENGE is unexpected - pass through
+                    _passThroughConnections[connectionId] = true;
+                    DataReceived?.Invoke(this, e);
+                }
                 break;
 
             case MSG_RESPONSE:
-                await HandleResponseAsync(e, connectionId);
+                if (_options.IsServer && hasSession)
+                {
+                    await HandleResponseAsync(e, connectionId);
+                }
+                else
+                {
+                    // Unexpected RESPONSE - pass through
+                    _passThroughConnections[connectionId] = true;
+                    DataReceived?.Invoke(this, e);
+                }
                 break;
 
             case MSG_ENCRYPTED:
-                HandleEncryptedMessage(e, connectionId);
+                if (hasSession && session!.IsEstablished)
+                {
+                    HandleEncryptedMessage(e, connectionId);
+                }
+                else
+                {
+                    // No established session - pass through
+                    _passThroughConnections[connectionId] = true;
+                    DataReceived?.Invoke(this, e);
+                }
                 break;
 
             case MSG_HANDSHAKE_ERROR:
@@ -178,8 +251,11 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
                 break;
 
             default:
-                // Not a PSK message - pass through (may be plaintext fallback)
-                _logger.LogDebug("[PSK] Passing through non-PSK message type 0x{Type:X2}", messageType);
+                // Not a PSK message type - mark connection as pass-through
+                // This is the first non-PSK message from this connection,
+                // indicating the client is not using PSK encryption
+                _logger.LogDebug("[PSK] Marking connection {ConnectionId} as pass-through (first message type 0x{Type:X2})", connectionId, messageType);
+                _passThroughConnections[connectionId] = true;
                 DataReceived?.Invoke(this, e);
                 break;
         }
@@ -306,11 +382,14 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         await _innerTransport.SendAsync(e.RemoteEndPoint, response, CancellationToken.None);
         _logger.LogDebug("[PSK] Sent RESPONSE to {Endpoint}", e.RemoteEndPoint);
 
-        // Derive session keys and mark as established
-        session.DeriveSessionKeys();
+        // Derive session keys and mark as established (client side)
+        session.DeriveSessionKeys(isServer: false);
         session.IsEstablished = true;
 
         _logger.LogInformation("[PSK] Session established with {Endpoint} (client side)", e.RemoteEndPoint);
+
+        // Signal handshake completion to PerformClientHandshakeAsync
+        _clientHandshakeCompletion?.TrySetResult(true);
 
         // Notify connection established
         ConnectionEstablished?.Invoke(this, new RpcConnectionEventArgs(e.RemoteEndPoint)
@@ -354,7 +433,7 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         }
 
         // Derive session keys and mark as established
-        session.DeriveSessionKeys();
+        session.DeriveSessionKeys(isServer: true);
         session.IsEstablished = true;
 
         _logger.LogInformation("[PSK] Session established with {Endpoint} for identity '{Identity}' (server side)",
@@ -411,6 +490,10 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
     {
         _logger.LogDebug("[PSK] Initiating handshake with {Endpoint}", remoteEndpoint);
 
+        // Create TaskCompletionSource to be signaled when handshake completes
+        // This avoids race conditions with the async data received callback
+        _clientHandshakeCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
         // Send HELLO
         // Format: [1: MSG_HELLO] [4: identity length] [N: identity bytes]
         var identityBytes = System.Text.Encoding.UTF8.GetBytes(_options.PskIdentity!);
@@ -422,23 +505,24 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         await _innerTransport.SendAsync(remoteEndpoint, hello, cancellationToken);
         _logger.LogDebug("[PSK] Sent HELLO to {Endpoint}", remoteEndpoint);
 
-        // The rest of the handshake happens via OnInnerDataReceived callbacks
-        // Wait for session to be established
-        var connectionId = remoteEndpoint.ToString();
+        // Wait for handshake completion via HandleChallengeAsync callback
         var timeout = TimeSpan.FromMilliseconds(_options.HandshakeTimeoutMs);
-        var deadline = DateTime.UtcNow + timeout;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(timeout);
 
-        while (DateTime.UtcNow < deadline)
+        try
         {
-            if (_sessions.TryGetValue(connectionId, out var session) && session.IsEstablished)
-            {
-                _logger.LogInformation("[PSK] Handshake completed with {Endpoint}", remoteEndpoint);
-                return;
-            }
-            await Task.Delay(10, cancellationToken);
+            await _clientHandshakeCompletion.Task.WaitAsync(cts.Token);
+            _logger.LogInformation("[PSK] Handshake completed with {Endpoint}", remoteEndpoint);
         }
-
-        throw new TimeoutException($"PSK handshake with {remoteEndpoint} timed out after {timeout.TotalMilliseconds}ms");
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"PSK handshake with {remoteEndpoint} timed out after {timeout.TotalMilliseconds}ms");
+        }
+        finally
+        {
+            _clientHandshakeCompletion = null;
+        }
     }
 
     private void OnInnerConnectionEstablished(object? sender, RpcConnectionEventArgs e)
@@ -456,6 +540,9 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
             session.Dispose();
             _logger.LogInformation("[PSK] Session closed for {Endpoint}", e.RemoteEndPoint);
         }
+
+        // Clean up pass-through tracking
+        _passThroughConnections.TryRemove(connectionId, out _);
 
         _endpointToConnection.TryRemove(e.RemoteEndPoint, out _);
         ConnectionClosed?.Invoke(this, e);

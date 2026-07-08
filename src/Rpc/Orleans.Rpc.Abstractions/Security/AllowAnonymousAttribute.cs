@@ -14,7 +14,7 @@ namespace Granville.Rpc.Security;
 /// like server info endpoints.
 /// </remarks>
 [AttributeUsage(
-    AttributeTargets.Method,
+    AttributeTargets.Interface | AttributeTargets.Class | AttributeTargets.Method,
     Inherited = true,
     AllowMultiple = false)]
 public sealed class AllowAnonymousAttribute : Attribute
