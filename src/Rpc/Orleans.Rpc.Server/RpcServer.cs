@@ -357,7 +357,9 @@ namespace Granville.Rpc
             }
 
             // Publish a deterministic contract hash per interface so clients can detect
-            // contract skew at handshake time instead of failing mid-call.
+            // contract skew at handshake time instead of failing mid-call. Fails closed: an
+            // interface we cannot hash would otherwise be silently exempt from validation on
+            // every client (an unpublished entry is indistinguishable from "not shared").
             var grainTypeOptions = _serviceProvider.GetRequiredService<IOptions<GrainTypeOptions>>().Value;
             var interfaceTypeResolver = _serviceProvider.GetRequiredService<GrainInterfaceTypeResolver>();
             foreach (var interfaceType in grainTypeOptions.Interfaces)
@@ -370,7 +372,10 @@ namespace Granville.Rpc
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Could not compute contract hash for interface {InterfaceType}", interfaceType.FullName);
+                    throw new InvalidOperationException(
+                        $"Cannot publish a contract hash for grain interface '{interfaceType.FullName}'. " +
+                        "Refusing to complete the handshake with a partial contract manifest.",
+                        ex);
                 }
             }
 

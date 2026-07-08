@@ -180,6 +180,30 @@ namespace Granville.Rpc.Tests
         }
 
         [Fact]
+        public void BuildLocalInterfaceMap_Maps_All_Interfaces()
+        {
+            var map = RpcContractValidator.BuildLocalInterfaceMap(
+                new[] { typeof(RpcInterfaceContractHasherTests.IContractV1) },
+                _ => InterfaceId);
+
+            Assert.Equal(typeof(RpcInterfaceContractHasherTests.IContractV1), map[InterfaceId]);
+        }
+
+        [Fact]
+        public void BuildLocalInterfaceMap_Resolution_Failure_Fails_Closed()
+        {
+            // A swallowed resolution failure would silently exempt the interface from
+            // validation ("not shared" == success), so it must propagate loudly instead.
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                RpcContractValidator.BuildLocalInterfaceMap(
+                    new[] { typeof(RpcInterfaceContractHasherTests.IContractV1) },
+                    _ => throw new NotSupportedException("resolver broken")));
+
+            Assert.Contains(nameof(RpcInterfaceContractHasherTests.IContractV1), exception.Message);
+            Assert.IsType<NotSupportedException>(exception.InnerException);
+        }
+
+        [Fact]
         public void Current_Protocol_Version_Passes()
         {
             RpcContractValidator.ValidateProtocolVersion(RpcProtocolVersion.Current, "server-1");

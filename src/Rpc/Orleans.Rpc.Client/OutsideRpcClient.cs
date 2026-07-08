@@ -524,30 +524,37 @@ namespace Granville.Rpc
 
         /// <summary>
         /// Builds a map of grain interface type id to locally loaded CLR interface type,
-        /// used to validate the server's published contract hashes.
+        /// used to validate the server's published contract hashes. Fails closed: an
+        /// enumeration or resolution failure here would silently disable contract validation
+        /// ("no shared interfaces" is treated as success), so it propagates and fails the
+        /// handshake instead of being reduced to a warning log.
         /// </summary>
         private IReadOnlyDictionary<string, Type> GetLocalGrainInterfacesById()
         {
-            var result = new Dictionary<string, Type>();
+            GrainTypeOptions grainTypeOptions;
+            GrainInterfaceTypeResolver interfaceTypeResolver;
             try
             {
-                var grainTypeOptions = _serviceProvider.GetRequiredService<IOptions<GrainTypeOptions>>().Value;
-                var interfaceTypeResolver = _serviceProvider.GetRequiredService<GrainInterfaceTypeResolver>();
-                foreach (var interfaceType in grainTypeOptions.Interfaces)
-                {
-                    try
-                    {
-                        result[interfaceTypeResolver.GetGrainInterfaceType(interfaceType).ToString()] = interfaceType;
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "Could not resolve grain interface type id for {InterfaceType}", interfaceType.FullName);
-                    }
-                }
+                grainTypeOptions = _serviceProvider.GetRequiredService<IOptions<GrainTypeOptions>>().Value;
+                interfaceTypeResolver = _serviceProvider.GetRequiredService<GrainInterfaceTypeResolver>();
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Could not enumerate local grain interfaces for contract validation");
+                throw new InvalidOperationException(
+                    "Cannot validate interface contracts: failed to enumerate local grain interfaces. " +
+                    "Contract validation refuses to run blind — with no local interface map every remote hash would pass unchecked.",
+                    ex);
+            }
+
+            var result = Protocol.RpcContractValidator.BuildLocalInterfaceMap(
+                grainTypeOptions.Interfaces,
+                type => interfaceTypeResolver.GetGrainInterfaceType(type).ToString());
+
+            if (result.Count == 0)
+            {
+                _logger.LogWarning(
+                    "No local grain interfaces are registered; interface contract validation is skipped for this connection. " +
+                    "If this client is expected to call grains, its interface assemblies are not registered.");
             }
 
             return result;

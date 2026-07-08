@@ -23,6 +23,37 @@ namespace Granville.Rpc.Protocol
         }
 
         /// <summary>
+        /// Builds the interface-type-id → CLR type map used for contract validation. Fails
+        /// closed: a resolution failure would silently exempt that interface from validation
+        /// ("not shared" is treated as success), so it throws instead of skipping.
+        /// </summary>
+        /// <param name="interfaceTypes">The locally registered grain interface types.</param>
+        /// <param name="resolveInterfaceTypeId">Resolves an interface type to its grain interface type id.</param>
+        /// <exception cref="InvalidOperationException">An interface type id could not be resolved.</exception>
+        public static IReadOnlyDictionary<string, Type> BuildLocalInterfaceMap(
+            IEnumerable<Type> interfaceTypes,
+            Func<Type, string> resolveInterfaceTypeId)
+        {
+            var result = new Dictionary<string, Type>();
+            foreach (var interfaceType in interfaceTypes)
+            {
+                try
+                {
+                    result[resolveInterfaceTypeId(interfaceType)] = interfaceType;
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot validate interface contracts: failed to resolve an interface type id for '{interfaceType.FullName}'. " +
+                        "Contract validation refuses to silently skip interfaces, as a skipped interface is indistinguishable from a matched one.",
+                        ex);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// Compares the remote per-interface contract hashes against locally loaded interface
         /// types. Interfaces known to only one side are ignored; clients may legitimately use
         /// a subset of the server's surface.

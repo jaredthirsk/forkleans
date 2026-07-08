@@ -5,10 +5,15 @@
 ### Requirement: The server SHALL publish per-interface contract hashes in the handshake manifest
 
 `RpcGrainManifest` SHALL include a mapping of grain interface type id to a deterministic contract
-hash. The hash SHALL be computed from the interface's declared public instance method signatures
-(canonical form: return type, method name, generic arity, parameter types; ordinally sorted;
-SHA-256), so that it is identical across processes for identical contracts and changes whenever a
-method is added, removed, renamed, or its signature altered.
+hash. The hash SHALL be computed from the interface's full public instance method surface —
+declared and inherited (canonical form: return type, method name, generic arity, parameter types;
+ordinally sorted; SHA-256) — plus the serialized member layout (`[Id]` number → member type) of
+every `[GenerateSerializer]` type and every enum reachable from those signatures, transitively
+through generic arguments, arrays, and DTO members. It is identical across processes for identical
+contracts and changes whenever a method is added, removed, renamed, or its signature altered —
+anywhere in the interface's inheritance chain — or when a referenced data type's serialized layout
+changes. The server SHALL fail the handshake rather than publish a manifest missing a hash for any
+registered interface.
 
 #### Scenario: Identical assemblies produce identical hashes
 
@@ -21,13 +26,27 @@ method is added, removed, renamed, or its signature altered.
 - **THEN** the server's published hash for that interface differs from the hash computed from the
   old interface definition
 
+#### Scenario: Base-interface change changes the derived hash
+
+- **WHEN** a method inherited from a base grain interface changes signature, even if the base
+  interface is not itself registered for validation
+- **THEN** the derived interface's contract hash changes
+
+#### Scenario: DTO layout change changes the hash
+
+- **WHEN** a `[GenerateSerializer]` type used in a method signature changes its `[Id]` field
+  layout (member added, removed, retyped, or id reassigned) without any method signature changing
+- **THEN** the interface's contract hash changes
+
 ### Requirement: The client SHALL fail the connection loudly on contract mismatch
 
 During handshake processing, the client SHALL compute local contract hashes for every manifest
 interface it can resolve to a locally loaded CLR type and compare them with the server's published
 hashes. On any mismatch the client SHALL fail the connection with an `RpcContractMismatchException`
 naming each mismatched interface and both hash values. Interfaces known to only one side SHALL NOT
-cause failure.
+cause failure. Validation SHALL fail closed: if the client cannot enumerate its local grain
+interfaces or resolve an interface's type id, the handshake SHALL fail with a descriptive
+exception rather than silently validating against a partial or empty interface map.
 
 #### Scenario: Mismatched interface contract rejects the connection
 
@@ -44,6 +63,13 @@ cause failure.
 
 - **WHEN** the server manifest lists an interface the client has not loaded
 - **THEN** that interface is skipped by validation and the connection succeeds
+
+#### Scenario: Local enumeration failure fails the handshake
+
+- **WHEN** the client cannot enumerate its registered grain interfaces or resolve one of their
+  type ids at handshake time
+- **THEN** the connection fails with a descriptive exception instead of silently skipping
+  contract validation
 
 ### Requirement: Protocol version mismatches SHALL fail the handshake
 
