@@ -1,5 +1,11 @@
 # Secure Binary Serialization for Granville RPC
 
+> **Historical (superseded by wire protocol v2):** the marker-byte formats described in
+> this document (`0xFF` argument envelope, `0x00` Orleans-binary marker) were removed when
+> dispatch moved to serialized Orleans invokables. Payloads are now single
+> Orleans-serialized objects with one isolated session per message.
+> See [../INVOKABLE-DISPATCH.md](../INVOKABLE-DISPATCH.md).
+
 ## Overview
 
 Granville RPC uses **secure binary serialization** for simple types to ensure both **reliability** across independent Orleans runtimes and **security** against arbitrary deserialization attacks. This document provides comprehensive technical details of the implementation.

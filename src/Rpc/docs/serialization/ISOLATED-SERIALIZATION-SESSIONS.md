@@ -1,5 +1,11 @@
 # Isolated Serialization Sessions for RPC
 
+> **Updated for wire protocol v2 (invokable dispatch):** the isolated-session principle
+> described here still applies, but the per-argument `0xFF` framing shown in the examples
+> below was removed. Requests now carry the whole Orleans generated invokable as a single
+> object serialized with one fresh session per message, which provides the same isolation.
+> See [../INVOKABLE-DISPATCH.md](../INVOKABLE-DISPATCH.md).
+
 ## Overview
 
 Granville RPC uses **isolated serialization sessions** to ensure proper value-based serialization across independent Orleans runtimes. This approach solves a fundamental issue when using Orleans serialization between separate client and server processes that don't share the same Orleans runtime.
