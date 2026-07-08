@@ -1,3 +1,10 @@
+> [!NOTE]
+> **This is Granville Orleans, a friendly fork of Microsoft Orleans.** It adds **Granville RPC**, an
+> experimental UDP-based RPC extension that brings the Orleans programming model to real-time game
+> networking. All fork-specific content lives under [`/granville/`](granville/README.md) and
+> [`/src/Rpc/`](src/Rpc/README.md) — **start at [granville/README.md](granville/README.md)**.
+> The rest of this README is the unmodified upstream Orleans README.
+
 <p align="center">
   <image src="https://raw.githubusercontent.com/dotnet/orleans/gh-pages/assets/logo_full.png" alt="Orleans logo" width="600px">
 </p>
