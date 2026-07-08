@@ -49,11 +49,6 @@ public sealed class RpcAuthorizationContext
     public Guid RequestId { get; init; }
 
     /// <summary>
-    /// The RPC method ID (for logging).
-    /// </summary>
-    public int MethodId { get; init; }
-
-    /// <summary>
     /// Checks if the method has the specified attribute.
     /// </summary>
     /// <typeparam name="T">The attribute type to check for.</typeparam>

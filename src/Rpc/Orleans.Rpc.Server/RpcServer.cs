@@ -36,9 +36,7 @@ namespace Granville.Rpc
         private readonly IRpcTransportFactory _transportFactory;
         private readonly IRpcServerLifecycle _lifecycle;
         private readonly RpcCatalog _catalog;
-        private readonly MessageFactory _messageFactory;
         private readonly Orleans.Serialization.Serializer _serializer;
-        private readonly MessagingOptions _messagingOptions;
         private readonly ILoggerFactory _loggerFactory;
         private readonly IClusterManifestProvider _manifestProvider;
         private readonly GrainInterfaceTypeToGrainTypeResolver _interfaceToGrainResolver;
@@ -46,6 +44,7 @@ namespace Granville.Rpc
         
         private IRpcTransport _transport;
         private readonly ConcurrentDictionary<string, RpcConnection> _connections = new();
+        private readonly ConcurrentDictionary<string, int> _completedHandshakes = new();
 
         public RpcServer(
             ILogger<RpcServer> logger,
@@ -54,9 +53,7 @@ namespace Granville.Rpc
             IRpcTransportFactory transportFactory,
             IRpcServerLifecycle lifecycle,
             RpcCatalog catalog,
-            MessageFactory messageFactory,
             Orleans.Serialization.Serializer serializer,
-            IOptions<ClientMessagingOptions> messagingOptions,
             ILoggerFactory loggerFactory,
             IClusterManifestProvider manifestProvider,
             GrainInterfaceTypeToGrainTypeResolver interfaceToGrainResolver,
@@ -68,9 +65,7 @@ namespace Granville.Rpc
             _transportFactory = transportFactory ?? throw new ArgumentNullException(nameof(transportFactory));
             _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-            _messageFactory = messageFactory ?? throw new ArgumentNullException(nameof(messageFactory));
             _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
-            _messagingOptions = messagingOptions?.Value ?? throw new ArgumentNullException(nameof(messagingOptions));
             _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
             _manifestProvider = manifestProvider ?? throw new ArgumentNullException(nameof(manifestProvider));
             _interfaceToGrainResolver = interfaceToGrainResolver ?? throw new ArgumentNullException(nameof(interfaceToGrainResolver));
@@ -163,11 +158,11 @@ namespace Granville.Rpc
                         break;
                         
                     case Protocol.RpcRequest request:
-                        _logger.LogDebug("RPC Server OnDataReceived: Received RPC request {MessageId} for grain {GrainId}, method {MethodId}", 
-                            request.MessageId, request.GrainId, request.MethodId);
-                        RpcServerTelemetry.RequestsReceived.Add(1, 
+                        _logger.LogDebug("RPC Server OnDataReceived: Received RPC request {MessageId} for grain {GrainId}, interface {InterfaceType}",
+                            request.MessageId, request.GrainId, request.InterfaceType);
+                        RpcServerTelemetry.RequestsReceived.Add(1,
                             new KeyValuePair<string, object?>("grain.id", request.GrainId.ToString()),
-                            new KeyValuePair<string, object?>("method.id", request.MethodId.ToString()));
+                            new KeyValuePair<string, object?>("interface.type", request.InterfaceType.ToString()));
                         await HandleRequest(request, e.RemoteEndPoint, e.ConnectionId);
                         break;
                         
@@ -210,11 +205,26 @@ namespace Granville.Rpc
             
             var stopwatch = Stopwatch.StartNew();
             
-            _logger.LogInformation("Received handshake from client {ClientId}, protocol version {Version}", 
+            _logger.LogInformation("Received handshake from client {ClientId}, protocol version {Version}",
                 handshake.ClientId, handshake.ProtocolVersion);
 
             try
             {
+
+            var connectionKey = connectionId ?? remoteEndpoint.ToString();
+            if (handshake.ProtocolVersion != Protocol.RpcProtocolVersion.Current)
+            {
+                // Reply with our version so a newer client can fail loudly; requests from this
+                // connection are refused until a matching-version handshake completes.
+                _logger.LogError(
+                    "Rejecting handshake from client {ClientId}: protocol version {Version} does not match expected {Expected}",
+                    handshake.ClientId, handshake.ProtocolVersion, Protocol.RpcProtocolVersion.Current);
+                _completedHandshakes.TryRemove(connectionKey, out _);
+            }
+            else
+            {
+                _completedHandshakes[connectionKey] = handshake.ProtocolVersion;
+            }
 
             // Build grain manifest for the client
             var manifest = BuildGrainManifest();
@@ -223,7 +233,7 @@ namespace Granville.Rpc
             var response = new Protocol.RpcHandshakeAck
             {
                 ServerId = _serverDetails.ServerId,
-                ProtocolVersion = 1,
+                ProtocolVersion = Protocol.RpcProtocolVersion.Current,
                 GrainManifest = manifest
             };
 
@@ -346,8 +356,26 @@ namespace Granville.Rpc
                 }
             }
 
-            _logger.LogDebug("Built grain manifest with {GrainCount} grains and {InterfaceCount} interfaces",
-                manifest.GrainProperties.Count, manifest.InterfaceProperties.Count);
+            // Publish a deterministic contract hash per interface so clients can detect
+            // contract skew at handshake time instead of failing mid-call.
+            var grainTypeOptions = _serviceProvider.GetRequiredService<IOptions<GrainTypeOptions>>().Value;
+            var interfaceTypeResolver = _serviceProvider.GetRequiredService<GrainInterfaceTypeResolver>();
+            foreach (var interfaceType in grainTypeOptions.Interfaces)
+            {
+                try
+                {
+                    var interfaceTypeId = interfaceTypeResolver.GetGrainInterfaceType(interfaceType);
+                    manifest.InterfaceContractHashes[interfaceTypeId.ToString()] =
+                        Protocol.RpcInterfaceContractHasher.ComputeHash(interfaceType);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not compute contract hash for interface {InterfaceType}", interfaceType.FullName);
+                }
+            }
+
+            _logger.LogDebug("Built grain manifest with {GrainCount} grains, {InterfaceCount} interfaces and {HashCount} contract hashes",
+                manifest.GrainProperties.Count, manifest.InterfaceProperties.Count, manifest.InterfaceContractHashes.Count);
 
             return manifest;
         }
@@ -357,33 +385,53 @@ namespace Granville.Rpc
             using var activity = RpcServerTelemetry.StartActivityIfEnabled(RpcServerTelemetry.RequestActivity);
             activity?.SetTag("request.id", request.MessageId.ToString());
             activity?.SetTag("grain.id", request.GrainId.ToString());
-            activity?.SetTag("method.id", request.MethodId.ToString());
+            activity?.SetTag("interface.type", request.InterfaceType.ToString());
             activity?.SetTag("remote.endpoint", remoteEndpoint.ToString());
-            
+
             var stopwatch = Stopwatch.StartNew();
-            
-            _logger.LogDebug("RPC Server HandleRequest: Processing request {MessageId} for grain {GrainId} method {MethodId} from {Endpoint}, ConnectionId: {ConnectionId}", 
-                request.MessageId, request.GrainId, request.MethodId, remoteEndpoint, actualConnectionId);
+            var grainType = request.GrainId.Type.ToString() ?? "unknown";
+
+            _logger.LogDebug("RPC Server HandleRequest: Processing request {MessageId} for grain {GrainId} from {Endpoint}, ConnectionId: {ConnectionId}",
+                request.MessageId, request.GrainId, remoteEndpoint, actualConnectionId);
 
             RpcServerTelemetry.PendingRequests.Add(1);
-            
+
             try
             {
                 // Use the actual connection ID if provided (from transport), otherwise use endpoint
                 var connectionId = actualConnectionId ?? remoteEndpoint.ToString();
+
+                // Refuse requests from connections that have not completed a current-version handshake
+                if (!_completedHandshakes.ContainsKey(connectionId))
+                {
+                    _logger.LogWarning(
+                        "Refusing request {MessageId} from {ConnectionId}: no protocol version {Version} handshake completed on this connection",
+                        request.MessageId, connectionId, Protocol.RpcProtocolVersion.Current);
+
+                    var connectionForError = GetOrCreateConnection(connectionId, remoteEndpoint);
+                    await connectionForError.SendResponseAsync(new Protocol.RpcResponse
+                    {
+                        RequestId = request.MessageId,
+                        Success = false,
+                        ErrorMessage = $"Handshake required: this server speaks RPC protocol version {Protocol.RpcProtocolVersion.Current} " +
+                                       "and no compatible handshake has completed on this connection."
+                    });
+                    return;
+                }
+
                 var connection = GetOrCreateConnection(connectionId, remoteEndpoint);
-                
+
                 // Process the request through the connection
                 await connection.ProcessRequestAsync(request);
-                
+
                 stopwatch.Stop();
-                RpcServerTelemetry.RecordRequest("unknown", request.MethodId.ToString(), stopwatch.Elapsed.TotalMilliseconds, true);
+                RpcServerTelemetry.RecordRequest(grainType, "invokable", stopwatch.Elapsed.TotalMilliseconds, true);
             }
             catch (Exception ex)
             {
                 stopwatch.Stop();
                 _logger.LogError(ex, "Error handling request {MessageId}", request.MessageId);
-                RpcServerTelemetry.RecordRequest("unknown", request.MethodId.ToString(), stopwatch.Elapsed.TotalMilliseconds, false, ex.GetType().Name);
+                RpcServerTelemetry.RecordRequest(grainType, "invokable", stopwatch.Elapsed.TotalMilliseconds, false, ex.GetType().Name);
                 throw;
             }
             finally
@@ -412,8 +460,6 @@ namespace Granville.Rpc
                     remoteEndpoint,
                     _transport,
                     _catalog,
-                    _messageFactory,
-                    _messagingOptions,
                     interfaceToImplementationMapping,
                     _serializer,
                     sessionFactory,
@@ -497,6 +543,8 @@ namespace Granville.Rpc
                 
             // Remove connection from dictionary
             var connectionId = e.RemoteEndPoint.ToString();
+            _completedHandshakes.TryRemove(e.ConnectionId ?? connectionId, out _);
+            _completedHandshakes.TryRemove(connectionId, out _);
             if (_connections.TryRemove(connectionId, out var connection))
             {
                 connection.Dispose();
