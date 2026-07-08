@@ -29,6 +29,7 @@ pitched before this lands.* **Estimate: 20–30 days.**
 | 1.5 | **Per-activation turn-based execution** (opt-out attribute for reentrant grains) + lifecycle (`OnActivateAsync`/`OnDeactivateAsync`) + idle activation eviction. | D5 | 4–6 d |
 | 1.6 | **De-Shooter the framework.** `IZoneProvider` abstraction for handshake zone metadata; remove all `Shooter.*` references from `/src/Rpc/`; fix multiplexer sync-over-async. | D6 | 2–3 d |
 | 1.7 | **Tests for all of the above.** Dispatch stability across interface changes, reconnect under forced drops, delivery-mode routing, concurrency gate, packet-loss integration run. Target: the test suite becomes the contract. | — | included per-item + 3 d |
+| 1.8 | **`IAsyncEnumerable` streaming path: rework or delete.** Dead code today — the client entry point (`RpcGrainReference.InvokeAsyncEnumerableMethodAsync`) has no callers, yet the server half still dispatches via the alphabetical method ordinal that 1.1 removed everywhere else, and `RpcConnection.SerializeResult`'s legacy `0x00` marker-byte framing survives only for this path. Either migrate it to invokable-carried method identity and wire it up, or delete it until streaming is designed properly. (Deferred from the 1.1 adversarial review, validation-1 finding 6.) | D1 | 1–2 d |
 
 ## Phase 2 — Orleans 10.2.x bump + fork-exit spike
 

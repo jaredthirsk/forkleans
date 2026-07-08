@@ -46,6 +46,9 @@ changed (nothing to add to `MODIFICATIONS-TO-UPSTREAM.md`).
 - [x] 3.2 Delete `InvokeGrainMethodAsync`, `ResolveInterfaceAndMethodAsync`,
       `DeserializeArguments`, `SerializeResult`'s marker-byte logic, `IsTaskWithResult`,
       `CreateOrleansMessage`, and `MethodRequest.cs`.
+      *Deviation (validation-1 finding 6): `SerializeResult`'s `0x00` marker-byte logic was
+      retained — it is reachable only from the out-of-scope `IAsyncEnumerable` streaming path,
+      which still uses ordinal method-id dispatch and has no callers. Tracked as ROADMAP 1.8.*
 - [x] 3.3 `RpcServer.BuildGrainManifest`: populate `InterfaceContractHashes` via
       `RpcInterfaceContractHasher`; refuse requests on connections without a completed v2
       handshake.
@@ -84,3 +87,23 @@ changed (nothing to add to `MODIFICATIONS-TO-UPSTREAM.md`).
       check.
 - [x] 5.4 Commit in logical chunks (protocol, client, server, tests, docs) with conventional
       messages.
+
+## 6. Post-review hardening (validation-1 fix pass)
+
+Dispositions for every adversarial-review finding are annotated in
+`reviews/validation-1.md`.
+
+- [x] 6.1 Contract hash covers the full inherited method surface (finding 4) and the
+      `[GenerateSerializer]`/`[Id]` layout plus enum maps of all reachable data types
+      (finding 1); `ComputeCanonicalContract` exposed for mismatch diagnostics; hasher tests
+      extended (`ContractSchemaHashTests.cs`).
+- [x] 6.2 Fail-closed contract validation (finding 3): client handshake fails on local
+      interface enumeration/resolution failure (`RpcContractValidator.BuildLocalInterfaceMap`),
+      server refuses to publish a partial hash manifest; unit tests added.
+- [x] 6.3 End-to-end handshake rejection test over a real socket (finding 2) and
+      pre-handshake request refusal test (finding 5) (`HandshakeEnforcementTests.cs`).
+- [x] 6.4 Record deviations (finding 6): tasks.md 3.2 annotated; orphaned `IAsyncEnumerable`
+      path tracked as ROADMAP 1.8. Finding 7 rejected with evidence (no request pooling
+      exists to lose; upstream does not dispose client-side requests either).
+- [x] 6.5 Spec delta (`rpc-contract-validation`) updated: inherited-surface + data-schema
+      hash coverage, fail-closed validation requirement and scenarios.
