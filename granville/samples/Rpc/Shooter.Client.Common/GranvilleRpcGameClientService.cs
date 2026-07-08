@@ -3745,25 +3745,23 @@ public class GranvilleRpcGameClientService : IDisposable
                 }
 
                 // Configure transport security
-                // TODO: Enable PSK encryption for production deployments:
-                // if (!string.IsNullOrEmpty(SessionKey))
-                // {
-                //     var sessionKeyBytes = Convert.FromBase64String(SessionKey);
-                //     rpcBuilder.UsePskEncryption(options =>
-                //     {
-                //         options.IsServer = false;
-                //         options.PskIdentity = PlayerId;
-                //         options.PskKey = sessionKeyBytes;
-                //     });
-                // }
-                // else
-                // {
-                //     _logger.LogWarning("[SECURITY] No session key available - using insecure transport");
-                //     rpcBuilder.UseNoSecurity();
-                // }
-
-                // For development: explicitly disable security (logs warning at startup)
-                rpcBuilder.UseNoSecurity();
+                // Use PSK encryption if we have a valid session key
+                if (HasValidSession && !string.IsNullOrEmpty(SessionKey) && !string.IsNullOrEmpty(playerId))
+                {
+                    _logger.LogInformation("[SECURITY] Enabling PSK encryption for player {PlayerId}", playerId);
+                    rpcBuilder.UsePskEncryption(options =>
+                    {
+                        options.IsServer = false;
+                        options.PskIdentity = $"player:{playerId}";
+                        options.PskKey = Convert.FromBase64String(SessionKey);
+                        options.EnableHandshakeLogging = true;
+                    });
+                }
+                else
+                {
+                    _logger.LogDebug("[SECURITY] Using no security (no valid session key available)");
+                    rpcBuilder.UseNoSecurity();
+                }
             })
             .ConfigureServices(services =>
             {
