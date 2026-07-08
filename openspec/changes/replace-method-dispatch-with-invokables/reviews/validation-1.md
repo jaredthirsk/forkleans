@@ -1,3 +1,10 @@
+Fix commits: `d73d04297`, `232113d11`, `33adb6866`, `926f3fe41` (round-1 fix pass — added
+adversarial tests from this review, hardened contract validation, added handshake
+rejection tests, recorded dispositions below). Note: `cc791bd4a` and `5717be75a` land
+chronologically between these but are unrelated prompting-plan doc edits, not part of
+this change — added retroactively since the fix session predated the
+"prepend a Fix commits line" convention.
+
 # Adversarial review: replace-method-dispatch-with-invokables
 
 Reviewed against `granville/docs/CRITICAL-REVIEW-2026-07.md` item D1 (+D2) and the OpenSpec
