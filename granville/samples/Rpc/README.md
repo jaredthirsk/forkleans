@@ -3,7 +3,7 @@
 This demo showcases a distributed multiplayer space shooter game using:
 - **Granville RPC** for UDP-based real-time communication
 - **Microsoft Orleans** for distributed game world management
-- **Blazor Desktop** for the game client
+- **Blazor Server** for the game client
 - **.NET Aspire** for orchestrating the distributed system
 
 ## Architecture
@@ -20,7 +20,7 @@ This demo showcases a distributed multiplayer space shooter game using:
    - Handles real-time player input via UDP
    - Manages enemies and combat
 
-3. **Shooter.Client** - Blazor Desktop application
+3. **Shooter.Client** - Blazor Server web application
    - Canvas-based game rendering
    - Keyboard input handling
    - Connects to action servers via Granville RPC
@@ -47,11 +47,7 @@ This demo showcases a distributed multiplayer space shooter game using:
 3. The AppHost will start:
    - 1 Orleans Silo
    - 2 ActionServer instances
-
-4. Run the client separately (it's a desktop app):
-   ```bash
-   dotnet run --project Shooter.Client
-   ```
+   - Shooter.Client (Blazor Server web app, http://localhost:5200)
 
 ### Option 2: Manual Start
 
