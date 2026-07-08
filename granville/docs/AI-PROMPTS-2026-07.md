@@ -15,8 +15,10 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
   skip the rest of that package's stages and move to the next package.
 - If round 2 validation still has real findings, stop — do not paste a "round 3" prompt (none is
   provided, deliberately). Bring it to a human spec conversation per the fix-loop rule.
-- `{range}` placeholders mean: fill in the actual commit range before pasting (`git log --oneline`
-  against the previous stage's ending commit).
+- No commit-range placeholders need filling in. Every stage that reviews commits is told to
+  find them itself via `git log --oneline`, and every fix-pass stage is told to prepend a
+  `Fix commits: <first>..<last>` line to the top of the review file it edits, so the next
+  stage can locate the right commits without you doing anything.
 
 Status as of 2026-07-08: **WP-A is implemented and round-1 validation is complete** — findings are
 at `openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md`. Start there
@@ -32,25 +34,27 @@ at `openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-
 ## Stage 1 — Implement (Fable 5, high effort)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP item 1.1 / critical-review D1+D2: replace Granville RPC's ordinal method-ID
-dispatch with Orleans' generated invokables serialized over the wire. Start with an OpenSpec
-change proposal (`change-id: replace-method-dispatch-with-invokables`) covering: new `RpcRequest`
-payload (serialized `IInvokable`, drop `MethodId`/`ReturnTypeName`/custom `0xFF` framing),
-server-side `SetTarget`+`Invoke()` dispatch replacing `MethodInfo.Invoke`
-(`src/Rpc/Orleans.Rpc.Server/RpcConnection.cs`), deletion of `GetMethodId`/`GetMethodArguments`
-and the reflection workaround (`src/Rpc/Orleans.Rpc.Client/Runtime/RpcGrainReferenceRuntime.cs`),
-retention of session-isolation policy from `RpcSerializationSessionFactory`, and an
-interface-manifest hash exchanged at handshake that fails loudly on contract mismatch. Wait for
-my approval at the gate, then implement. Tests must cover: dispatch correctness incl. overloads,
-contract-mismatch rejection, and a regression test proving an interface-method insertion no
-longer misroutes calls. Verify end-to-end with the test suite in `test/Rpc/`.
+Implement ROADMAP item 1.1 / critical-review D1+D2: replace Granville RPC's ordinal
+method-ID dispatch with Orleans' generated invokables serialized over the wire. Start
+with an OpenSpec change proposal (`change-id: replace-method-dispatch-with-invokables`)
+covering: new `RpcRequest` payload (serialized `IInvokable`, drop
+`MethodId`/`ReturnTypeName`/custom `0xFF` framing), server-side `SetTarget`+`Invoke()`
+dispatch replacing `MethodInfo.Invoke` (`src/Rpc/Orleans.Rpc.Server/RpcConnection.cs`),
+deletion of `GetMethodId`/`GetMethodArguments` and the reflection workaround
+(`src/Rpc/Orleans.Rpc.Client/Runtime/RpcGrainReferenceRuntime.cs`), retention of
+session-isolation policy from `RpcSerializationSessionFactory`, and an
+interface-manifest hash exchanged at handshake that fails loudly on contract mismatch.
+Wait for my approval at the gate, then implement. Tests must cover: dispatch correctness
+incl. overloads, contract-mismatch rejection, and a regression test proving an
+interface-method insertion no longer misroutes calls. Verify end-to-end with the test
+suite in `test/Rpc/`.
 --
 
 **Status: done.** Commits `22267a8c5`..`dedcd9788`.
@@ -63,14 +67,15 @@ Report path: `openspec/changes/replace-method-dispatch-with-invokables/reviews/v
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` items D1 and D2 and the OpenSpec change
-`openspec/changes/replace-method-dispatch-with-invokables/` (proposal.md, design.md, tasks.md,
-both spec.md files). Adversarially review commits `22267a8c5`..`dedcd9788` against that spec.
-Your job is to find what's wrong, not to summarize what's right: hunt for correctness bugs, race
-conditions, unwired options, behavior the spec promises but the code doesn't deliver, and missing
-test coverage. Try overloaded methods, generic-argument methods, and a client/server built from
-*different* versions of a contract assembly. Build the solution, run the test suite under
-`test/Rpc/`, and write at least two new tests that attempt to break the change. Report findings
-ranked by severity; do not fix anything unless I ask. Save your full findings verbatim to
+`openspec/changes/replace-method-dispatch-with-invokables/` (proposal.md, design.md,
+tasks.md, both spec.md files). Adversarially review commits `22267a8c5`..`dedcd9788`
+against that spec. Your job is to find what's wrong, not to summarize what's right: hunt
+for correctness bugs, race conditions, unwired options, behavior the spec promises but
+the code doesn't deliver, and missing test coverage. Try overloaded methods,
+generic-argument methods, and a client/server built from *different* versions of a
+contract assembly. Build the solution, run the test suite under `test/Rpc/`, and write
+at least two new tests that attempt to break the change. Report findings ranked by
+severity; do not fix anything unless I ask. Save your full findings verbatim to
 `openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md`.
 --
 
@@ -81,25 +86,29 @@ ranked by severity; do not fix anything unless I ask. Save your full findings ve
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
 Fix pass for WP-A (`replace-method-dispatch-with-invokables`). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (this package's entry and the fix loop), the
-OpenSpec change `openspec/changes/replace-method-dispatch-with-invokables/`, and the validator
-report at
-`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md`. For each
-finding, in order of severity: independently verify it before changing anything — the validator
-can be wrong; reproduce the failure (write the failing test) or, if you cannot, mark it disputed
-in the review file with your reasoning and move on. Fix confirmed findings with tests; leave
-out-of-scope findings untouched but record them (new issue file or ROADMAP note). Update
-`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md` in place with
-the disposition of every finding: fixed / rejected (why) / deferred (where tracked). Commit in
-logical chunks.
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (this package's entry and the fix loop),
+the OpenSpec change `openspec/changes/replace-method-dispatch-with-invokables/`, and the
+validator report at
+`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md`. For
+each finding, in order of severity: independently verify it before changing anything —
+the validator can be wrong; reproduce the failure (write the failing test) or, if you
+cannot, mark it disputed in the review file with your reasoning and move on. Fix
+confirmed findings with tests; leave out-of-scope findings untouched but record them
+(new issue file or ROADMAP note). Update
+`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md` in
+place with the disposition of every finding: fixed / rejected (why) / deferred (where
+tracked). Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
@@ -110,14 +119,18 @@ Report path: `openspec/changes/replace-method-dispatch-with-invokables/reviews/v
 
 --
 Fresh review. Read
-`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md` (now annotated
-with dispositions) and the fix commits `{range}`. For each original finding, verify the claimed
-disposition: fixed items have a test and the test fails on the pre-fix commit; rejected items'
-reasoning holds; deferred items are actually tracked. Then check the fixes themselves for
-regressions, and do one more adversarial pass of your own against
-`granville/docs/CRITICAL-REVIEW-2026-07.md` items D1+D2 and the OpenSpec spec files, as if this
-were a first review. Report anything that doesn't hold up; if all dispositions verify and no new
-issues appear, say so plainly. Save your full findings verbatim to
+`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md` (now
+annotated with dispositions) and the fix commits (identify them yourself via `git log
+--oneline` — look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix
+session should have prepended to the top of the review file; if that note is missing,
+they're the most recent commits made since the prior review). For each original finding,
+verify the claimed disposition: fixed items have a test and the test fails on the
+pre-fix commit; rejected items' reasoning holds; deferred items are actually tracked.
+Then check the fixes themselves for regressions, and do one more adversarial pass of
+your own against `granville/docs/CRITICAL-REVIEW-2026-07.md` items D1+D2 and the
+OpenSpec spec files, as if this were a first review. Report anything that doesn't hold
+up; if all dispositions verify and no new issues appear, say so plainly. Save your full
+findings verbatim to
 `openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-2.md`.
 --
 
@@ -126,22 +139,25 @@ issues appear, say so plainly. Save your full findings verbatim to
 ## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-A (`replace-method-dispatch-with-invokables`), round 2 — this is the last
-automated round before this goes to a human spec conversation, so be thorough. Read
-`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-2.md` and the
-disposition history in `validation-1.md`. For each round-2 finding: independently verify before
-changing anything; reproduce with a failing test or mark disputed with reasoning; fix confirmed
-findings with tests. Update `validation-2.md` in place with dispositions. Commit in logical
-chunks. If you find yourself disputing a finding for reasons similar to a round-1 dispute, flag
-that explicitly in your summary — it may mean the spec itself needs the human's input, not
-another fix.
+Fix pass for WP-A (`replace-method-dispatch-with-invokables`), round 2 — this is the
+last automated round before this goes to a human spec conversation, so be thorough. Read
+`openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-2.md` and
+the disposition history in `validation-1.md`. For each round-2 finding: independently
+verify before changing anything; reproduce with a failing test or mark disputed with
+reasoning; fix confirmed findings with tests. Update `validation-2.md` in place with
+dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told. If you find yourself disputing a finding for reasons similar to a
+round-1 dispute, flag that explicitly in your summary — it may mean the spec itself
+needs the human's input, not another fix.
 --
 
 **If Stage 4's re-validation (round 2) still surfaces real, undisputed findings after Stage 5: stop.
@@ -158,22 +174,23 @@ underlying spec ambiguity, then restart the loop from a corrected OpenSpec propo
 ## Stage 1 — Implement (Sonnet 5, high thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.2 / D3: make `[RpcMethod(DeliveryMode=...)]` real. Resolve the attribute from
-the invokable's method metadata (post-WP-A this is available at send time), map to per-send
-delivery classes in both transports (`src/Rpc/Orleans.Rpc.Transport.LiteNetLib/`,
-`.../Orleans.Rpc.Transport.Ruffles/`); default unattributed methods to ReliableOrdered. Then
-audit every property on `RpcTransportOptions` and related options classes: wire it or delete it —
-no defined-but-unenforced settings may remain (D3 lists suspects: `MaxConcurrentRequests`,
-`MaxRetryAttempts`, `RetryDelayMs`, `ReliableRetryCount`). Tests: a reliable-attributed and
-unreliable-attributed method on one interface observably use different transport channels (assert
-via transport-layer test hooks).
+Implement ROADMAP 1.2 / D3: make `[RpcMethod(DeliveryMode=...)]` real. Resolve the
+attribute from the invokable's method metadata (post-WP-A this is available at send
+time), map to per-send delivery classes in both transports
+(`src/Rpc/Orleans.Rpc.Transport.LiteNetLib/`, `.../Orleans.Rpc.Transport.Ruffles/`);
+default unattributed methods to ReliableOrdered. Then audit every property on
+`RpcTransportOptions` and related options classes: wire it or delete it — no
+defined-but-unenforced settings may remain (D3 lists suspects: `MaxConcurrentRequests`,
+`MaxRetryAttempts`, `RetryDelayMs`, `ReliableRetryCount`). Tests: a reliable-attributed
+and unreliable-attributed method on one interface observably use different transport
+channels (assert via transport-layer test hooks).
 --
 
 ---
@@ -183,15 +200,17 @@ via transport-layer test hooks).
 Report path: `granville/docs/reviews/WP-B-1.md`
 
 --
-Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D3 and this package's spec/notes in
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-B entry). Adversarially review commits `{range}`.
-Your job is to find what's wrong, not to summarize what's right: hunt for correctness bugs,
-unwired options, behavior the spec promises but the code doesn't deliver, and missing test
-coverage. Specifically grep-gate that no options property on `RpcTransportOptions` or related
-classes lacks a reader/consumer. Build the solution, run the test suite under `test/Rpc/`, and
-write at least two new tests that attempt to break the change. Report findings ranked by
-severity; do not fix anything unless I ask. Save your full findings verbatim to
-`granville/docs/reviews/WP-B-1.md`.
+Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D3 and this package's spec/notes
+in `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-B entry). Adversarially review
+commits (identify them yourself via `git log --oneline` — they're the most recent
+commits on this branch touching the relevant paths for this stage). Your job is to find
+what's wrong, not to summarize what's right: hunt for correctness bugs, unwired options,
+behavior the spec promises but the code doesn't deliver, and missing test coverage.
+Specifically grep-gate that no options property on `RpcTransportOptions` or related
+classes lacks a reader/consumer. Build the solution, run the test suite under
+`test/Rpc/`, and write at least two new tests that attempt to break the change. Report
+findings ranked by severity; do not fix anything unless I ask. Save your full findings
+verbatim to `granville/docs/reviews/WP-B-1.md`.
 --
 
 ---
@@ -199,21 +218,25 @@ severity; do not fix anything unless I ask. Save your full findings verbatim to
 ## Stage 3 — Fix pass, round 1 (Sonnet 5) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-B (delivery-mode wiring). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-B entry and the fix loop) and the validator report at `granville/docs/reviews/WP-B-1.md`. For
-each finding, in order of severity: independently verify it before changing anything — the
-validator can be wrong; reproduce the failure (write the failing test) or, if you cannot, mark it
-disputed in the review file with your reasoning and move on. Fix confirmed findings with tests;
-leave out-of-scope findings untouched but record them. Update `granville/docs/reviews/WP-B-1.md`
-in place with the disposition of every finding: fixed / rejected (why) / deferred (where
-tracked). Commit in logical chunks.
+Fix pass for WP-B (delivery-mode wiring). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-B entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-B-1.md`. For each finding, in order of
+severity: independently verify it before changing anything — the validator can be wrong;
+reproduce the failure (write the failing test) or, if you cannot, mark it disputed in
+the review file with your reasoning and move on. Fix confirmed findings with tests;
+leave out-of-scope findings untouched but record them. Update
+`granville/docs/reviews/WP-B-1.md` in place with the disposition of every finding: fixed
+/ rejected (why) / deferred (where tracked). Commit in logical chunks. Then prepend a
+`Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the
+commits you just made) to the top of the review file you just edited, so the next stage
+can find them without being told.
 --
 
 ---
@@ -223,13 +246,17 @@ tracked). Commit in logical chunks.
 Report path: `granville/docs/reviews/WP-B-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-B-1.md` (now annotated with dispositions) and the
-fix commits `{range}`. For each original finding, verify the claimed disposition: fixed items
-have a test and the test fails on the pre-fix commit; rejected items' reasoning holds; deferred
-items are actually tracked. Then check the fixes themselves for regressions, and do one more
-adversarial pass of your own against `granville/docs/CRITICAL-REVIEW-2026-07.md` item D3 as if
-this were a first review. Report anything that doesn't hold up; if all dispositions verify and no
-new issues appear, say so plainly. Save your full findings verbatim to
+Fresh review. Read `granville/docs/reviews/WP-B-1.md` (now annotated with dispositions)
+and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
+commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
+to the top of the review file; if that note is missing, they're the most recent commits
+made since the prior review). For each original finding, verify the claimed disposition:
+fixed items have a test and the test fails on the pre-fix commit; rejected items'
+reasoning holds; deferred items are actually tracked. Then check the fixes themselves
+for regressions, and do one more adversarial pass of your own against
+`granville/docs/CRITICAL-REVIEW-2026-07.md` item D3 as if this were a first review.
+Report anything that doesn't hold up; if all dispositions verify and no new issues
+appear, say so plainly. Save your full findings verbatim to
 `granville/docs/reviews/WP-B-2.md`.
 --
 
@@ -238,18 +265,22 @@ new issues appear, say so plainly. Save your full findings verbatim to
 ## Stage 5 — Fix pass, round 2 (Sonnet 5) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-B, round 2 — this is the last automated round before this goes to a human spec
-conversation, so be thorough. Read `granville/docs/reviews/WP-B-2.md` and the disposition history
-in `WP-B-1.md`. For each round-2 finding: independently verify before changing anything;
-reproduce with a failing test or mark disputed with reasoning; fix confirmed findings with tests.
-Update `granville/docs/reviews/WP-B-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-B, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read `granville/docs/reviews/WP-B-2.md` and the
+disposition history in `WP-B-1.md`. For each round-2 finding: independently verify
+before changing anything; reproduce with a failing test or mark disputed with reasoning;
+fix confirmed findings with tests. Update `granville/docs/reviews/WP-B-2.md` in place
+with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-B-2.md` to a human
@@ -265,23 +296,25 @@ conversation rather than running a third round.**
 ## Stage 1 — Implement (Sonnet 5, high thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.4 / D8 in `src/Rpc/Orleans.Rpc.Transport.LiteNetLib/` and `.../Ruffles/`:
-(1) replace the `Task.Run` + `Task.Delay(15)` poll loop with event-driven receive (LiteNetLib
-supports this natively; match the pattern in Ruffles as closely as its API allows); (2) eliminate
-hot-path allocations — no `ToArray()` per send, no `new byte[]` per receive; use
-`ArrayPool`/pooled writers end-to-end; (3) make peer state thread-safe (today plain Dictionaries
-are mutated on the poll thread and read from senders); (4) key server-side peers by full endpoint
-or connection id, never IP alone (NAT collision bug, D8); (5) remove per-call LogDebug/LogTrace
-from send/receive paths (keep them behind IsEnabled guards only where diagnostic value is high);
-(6) replace `async void` receive dispatch with a bounded dispatch path. Add a stress test: N
-concurrent clients exchanging messages while connections churn, run under the existing test tree.
+Implement ROADMAP 1.4 / D8 in `src/Rpc/Orleans.Rpc.Transport.LiteNetLib/` and
+`.../Ruffles/`: (1) replace the `Task.Run` + `Task.Delay(15)` poll loop with
+event-driven receive (LiteNetLib supports this natively; match the pattern in Ruffles as
+closely as its API allows); (2) eliminate hot-path allocations — no `ToArray()` per
+send, no `new byte[]` per receive; use `ArrayPool`/pooled writers end-to-end; (3) make
+peer state thread-safe (today plain Dictionaries are mutated on the poll thread and read
+from senders); (4) key server-side peers by full endpoint or connection id, never IP
+alone (NAT collision bug, D8); (5) remove per-call LogDebug/LogTrace from send/receive
+paths (keep them behind IsEnabled guards only where diagnostic value is high); (6)
+replace `async void` receive dispatch with a bounded dispatch path. Add a stress test: N
+concurrent clients exchanging messages while connections churn, run under the existing
+test tree.
 --
 
 ---
@@ -291,16 +324,19 @@ concurrent clients exchanging messages while connections churn, run under the ex
 Report path: `granville/docs/reviews/WP-C-1.md`
 
 --
-Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D8. Adversarially review commits `{range}`
-in `src/Rpc/Orleans.Rpc.Transport.LiteNetLib/` and `.../Ruffles/` — this is a concurrency
-hardening change, so do a field-by-field review: for every mutable field touched by more than one
-logical thread (poll/receive thread vs sender threads), confirm the synchronization is actually
-correct, not just present. Hunt for races, allocation regressions that crept back in, and
-unbounded queues. Build the solution, run the test suite under `test/Rpc/` including the new
-stress test repeatedly (at least 5 runs, watch for flakiness), and write at least two new tests
-that attempt to break the change (e.g. connection churn under load, peer identity collision from
-the same IP different ports). Report findings ranked by severity; do not fix anything unless I
-ask. Save your full findings verbatim to `granville/docs/reviews/WP-C-1.md`.
+Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D8. Adversarially review commits
+(identify them yourself via `git log --oneline` — they're the most recent commits on
+this branch touching the relevant paths for this stage) in
+`src/Rpc/Orleans.Rpc.Transport.LiteNetLib/` and `.../Ruffles/` — this is a concurrency
+hardening change, so do a field-by-field review: for every mutable field touched by more
+than one logical thread (poll/receive thread vs sender threads), confirm the
+synchronization is actually correct, not just present. Hunt for races, allocation
+regressions that crept back in, and unbounded queues. Build the solution, run the test
+suite under `test/Rpc/` including the new stress test repeatedly (at least 5 runs, watch
+for flakiness), and write at least two new tests that attempt to break the change (e.g.
+connection churn under load, peer identity collision from the same IP different ports).
+Report findings ranked by severity; do not fix anything unless I ask. Save your full
+findings verbatim to `granville/docs/reviews/WP-C-1.md`.
 --
 
 ---
@@ -308,21 +344,25 @@ ask. Save your full findings verbatim to `granville/docs/reviews/WP-C-1.md`.
 ## Stage 3 — Fix pass, round 1 (Sonnet 5) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-C (transport hardening). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-C entry and the fix loop) and the validator report at `granville/docs/reviews/WP-C-1.md`. For
-each finding, in order of severity: independently verify it before changing anything — the
-validator can be wrong; reproduce the failure (write the failing test, or for races, a repeated
-stress run that demonstrates it) or, if you cannot, mark it disputed in the review file with your
-reasoning and move on. Fix confirmed findings with tests. Update `granville/docs/reviews/WP-C-1.md`
-in place with the disposition of every finding: fixed / rejected (why) / deferred (where
-tracked). Commit in logical chunks.
+Fix pass for WP-C (transport hardening). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-C entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-C-1.md`. For each finding, in order of
+severity: independently verify it before changing anything — the validator can be wrong;
+reproduce the failure (write the failing test, or for races, a repeated stress run that
+demonstrates it) or, if you cannot, mark it disputed in the review file with your
+reasoning and move on. Fix confirmed findings with tests. Update
+`granville/docs/reviews/WP-C-1.md` in place with the disposition of every finding: fixed
+/ rejected (why) / deferred (where tracked). Commit in logical chunks. Then prepend a
+`Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the
+commits you just made) to the top of the review file you just edited, so the next stage
+can find them without being told.
 --
 
 ---
@@ -332,14 +372,17 @@ tracked). Commit in logical chunks.
 Report path: `granville/docs/reviews/WP-C-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-C-1.md` (now annotated with dispositions) and the
-fix commits `{range}`. For each original finding, verify the claimed disposition: fixed items
-have a test (or repeated stress-run evidence for races) and demonstrably fail on the pre-fix
-commit; rejected items' reasoning holds; deferred items are actually tracked. Then check the
-fixes themselves for regressions, and do one more field-by-field concurrency pass of your own as
-if this were a first review. Report anything that doesn't hold up; if all dispositions verify and
-no new issues appear, say so plainly. Save your full findings verbatim to
-`granville/docs/reviews/WP-C-2.md`.
+Fresh review. Read `granville/docs/reviews/WP-C-1.md` (now annotated with dispositions)
+and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
+commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
+to the top of the review file; if that note is missing, they're the most recent commits
+made since the prior review). For each original finding, verify the claimed disposition:
+fixed items have a test (or repeated stress-run evidence for races) and demonstrably
+fail on the pre-fix commit; rejected items' reasoning holds; deferred items are actually
+tracked. Then check the fixes themselves for regressions, and do one more field-by-field
+concurrency pass of your own as if this were a first review. Report anything that
+doesn't hold up; if all dispositions verify and no new issues appear, say so plainly.
+Save your full findings verbatim to `granville/docs/reviews/WP-C-2.md`.
 --
 
 ---
@@ -347,19 +390,23 @@ no new issues appear, say so plainly. Save your full findings verbatim to
 ## Stage 5 — Fix pass, round 2 (Sonnet 5) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-C, round 2 — this is the last automated round before this goes to a human spec
-conversation, so be thorough, especially on any remaining concurrency finding. Read
-`granville/docs/reviews/WP-C-2.md` and the disposition history in `WP-C-1.md`. For each round-2
-finding: independently verify before changing anything; reproduce with a failing test/stress run
-or mark disputed with reasoning; fix confirmed findings with tests. Update
-`granville/docs/reviews/WP-C-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-C, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough, especially on any remaining concurrency
+finding. Read `granville/docs/reviews/WP-C-2.md` and the disposition history in
+`WP-C-1.md`. For each round-2 finding: independently verify before changing anything;
+reproduce with a failing test/stress run or mark disputed with reasoning; fix confirmed
+findings with tests. Update `granville/docs/reviews/WP-C-2.md` in place with
+dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-C-2.md` to a human
@@ -375,25 +422,26 @@ conversation rather than running a third round.**
 ## Stage 1 — Implement (Fable 5, high effort)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.3 / D4: connection resilience for Granville RPC clients. OpenSpec proposal
-first (`change-id: add-client-reconnection`) defining semantics precisely: reconnect with
-exponential backoff + jitter; fate of in-flight requests (fail-fast vs retry — pick fail-fast with
-a clear exception type, document why); observer/async-enumerable re-registration;
-connection-state event model (`Connecting/Connected/Reconnecting/Failed`) exposed to consumers;
-interaction with zone-aware multi-connection management in `RpcConnectionManager`. Requirements
-source: the hand-rolled logic in
-`granville/samples/Rpc/Shooter.Client.Common/GranvilleRpcGameClientService.cs` (watchdogs, health
-monitoring, pre-established connections) — extract what it *needed*, implement it properly in the
-framework, and note in the proposal which parts of that file become deletable. Gate, implement,
-test: kill/restart a test server mid-traffic and assert recovery; drop UDP traffic and assert
-state transitions.
+Implement ROADMAP 1.3 / D4: connection resilience for Granville RPC clients. OpenSpec
+proposal first (`change-id: add-client-reconnection`) defining semantics precisely:
+reconnect with exponential backoff + jitter; fate of in-flight requests (fail-fast vs
+retry — pick fail-fast with a clear exception type, document why);
+observer/async-enumerable re-registration; connection-state event model
+(`Connecting/Connected/Reconnecting/Failed`) exposed to consumers; interaction with
+zone-aware multi-connection management in `RpcConnectionManager`. Requirements source:
+the hand-rolled logic in
+`granville/samples/Rpc/Shooter.Client.Common/GranvilleRpcGameClientService.cs`
+(watchdogs, health monitoring, pre-established connections) — extract what it *needed*,
+implement it properly in the framework, and note in the proposal which parts of that
+file become deletable. Gate, implement, test: kill/restart a test server mid-traffic and
+assert recovery; drop UDP traffic and assert state transitions.
 --
 
 ---
@@ -404,15 +452,18 @@ Report path: `openspec/changes/add-client-reconnection/reviews/validation-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D4 and the OpenSpec change
-`openspec/changes/add-client-reconnection/`. Adversarially review commits `{range}` against that
-spec. Your job is to find what's wrong, not to summarize what's right: hunt for correctness bugs,
-race conditions, unwired options, behavior the spec promises but the code doesn't deliver, and
-missing test coverage. Script chaos scenarios beyond the shipped tests: server restart mid-call,
-server port change, half-open connections, reconnect storms (many clients reconnecting at once),
-and a reconnect that races an in-flight observer re-registration. Build the solution, run the
-test suite under `test/Rpc/`, and write at least two new tests that attempt to break the change.
-Report findings ranked by severity; do not fix anything unless I ask. Save your full findings
-verbatim to `openspec/changes/add-client-reconnection/reviews/validation-1.md`.
+`openspec/changes/add-client-reconnection/`. Adversarially review commits (identify them
+yourself via `git log --oneline` — they're the most recent commits on this branch
+touching the relevant paths for this stage) against that spec. Your job is to find
+what's wrong, not to summarize what's right: hunt for correctness bugs, race conditions,
+unwired options, behavior the spec promises but the code doesn't deliver, and missing
+test coverage. Script chaos scenarios beyond the shipped tests: server restart mid-call,
+server port change, half-open connections, reconnect storms (many clients reconnecting
+at once), and a reconnect that races an in-flight observer re-registration. Build the
+solution, run the test suite under `test/Rpc/`, and write at least two new tests that
+attempt to break the change. Report findings ranked by severity; do not fix anything
+unless I ask. Save your full findings verbatim to
+`openspec/changes/add-client-reconnection/reviews/validation-1.md`.
 --
 
 ---
@@ -420,23 +471,26 @@ verbatim to `openspec/changes/add-client-reconnection/reviews/validation-1.md`.
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-D (`add-client-reconnection`). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-D entry and the fix loop), the OpenSpec change `openspec/changes/add-client-reconnection/`,
-and the validator report at
-`openspec/changes/add-client-reconnection/reviews/validation-1.md`. For each finding, in order of
-severity: independently verify it before changing anything — the validator can be wrong;
-reproduce the failure (write the failing test) or, if you cannot, mark it disputed in the review
-file with your reasoning and move on. Fix confirmed findings with tests; leave out-of-scope
-findings untouched but record them. Update
-`openspec/changes/add-client-reconnection/reviews/validation-1.md` in place with the disposition
-of every finding: fixed / rejected (why) / deferred (where tracked). Commit in logical chunks.
+Fix pass for WP-D (`add-client-reconnection`). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-D entry and the fix loop), the
+OpenSpec change `openspec/changes/add-client-reconnection/`, and the validator report at
+`openspec/changes/add-client-reconnection/reviews/validation-1.md`. For each finding, in
+order of severity: independently verify it before changing anything — the validator can
+be wrong; reproduce the failure (write the failing test) or, if you cannot, mark it
+disputed in the review file with your reasoning and move on. Fix confirmed findings with
+tests; leave out-of-scope findings untouched but record them. Update
+`openspec/changes/add-client-reconnection/reviews/validation-1.md` in place with the
+disposition of every finding: fixed / rejected (why) / deferred (where tracked). Commit
+in logical chunks. Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>`
+line (the actual short SHAs of the commits you just made) to the top of the review file
+you just edited, so the next stage can find them without being told.
 --
 
 ---
@@ -446,14 +500,17 @@ of every finding: fixed / rejected (why) / deferred (where tracked). Commit in l
 Report path: `openspec/changes/add-client-reconnection/reviews/validation-2.md`
 
 --
-Fresh review. Read `openspec/changes/add-client-reconnection/reviews/validation-1.md` (now
-annotated with dispositions) and the fix commits `{range}`. For each original finding, verify the
-claimed disposition: fixed items have a test and the test fails on the pre-fix commit; rejected
-items' reasoning holds; deferred items are actually tracked. Then check the fixes themselves for
-regressions, and run your own fresh round of chaos scenarios as if this were a first review.
-Report anything that doesn't hold up; if all dispositions verify and no new issues appear, say so
-plainly. Save your full findings verbatim to
-`openspec/changes/add-client-reconnection/reviews/validation-2.md`.
+Fresh review. Read `openspec/changes/add-client-reconnection/reviews/validation-1.md`
+(now annotated with dispositions) and the fix commits (identify them yourself via `git
+log --oneline` — look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the
+fix session should have prepended to the top of the review file; if that note is
+missing, they're the most recent commits made since the prior review). For each original
+finding, verify the claimed disposition: fixed items have a test and the test fails on
+the pre-fix commit; rejected items' reasoning holds; deferred items are actually
+tracked. Then check the fixes themselves for regressions, and run your own fresh round
+of chaos scenarios as if this were a first review. Report anything that doesn't hold up;
+if all dispositions verify and no new issues appear, say so plainly. Save your full
+findings verbatim to `openspec/changes/add-client-reconnection/reviews/validation-2.md`.
 --
 
 ---
@@ -461,19 +518,23 @@ plainly. Save your full findings verbatim to
 ## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-D, round 2 — this is the last automated round before this goes to a human spec
-conversation, so be thorough. Read
-`openspec/changes/add-client-reconnection/reviews/validation-2.md` and the disposition history in
-`validation-1.md`. For each round-2 finding: independently verify before changing anything;
-reproduce with a failing test or mark disputed with reasoning; fix confirmed findings with tests.
-Update `validation-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-D, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read
+`openspec/changes/add-client-reconnection/reviews/validation-2.md` and the disposition
+history in `validation-1.md`. For each round-2 finding: independently verify before
+changing anything; reproduce with a failing test or mark disputed with reasoning; fix
+confirmed findings with tests. Update `validation-2.md` in place with dispositions.
+Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -489,24 +550,26 @@ conversation rather than running a third round.**
 ## Stage 1 — Implement (Fable 5, high effort)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.5 / D5. OpenSpec proposal (`change-id: add-activation-semantics`) covering:
-(1) per-activation serial execution — requests to one grain activation execute one turn at a time
-(lightweight work-queue per activation in `RpcCatalog`/`SimpleRpcGrainContext`,
-`src/Rpc/Orleans.Rpc.Server/`), with `[Reentrant]` (or an RPC-specific attribute) opting out; (2)
-grain lifecycle — `OnActivateAsync`/`OnDeactivateAsync` actually invoked (today
-`SimpleRpcGrainContext.Activate/Deactivate` are no-ops); (3) idle activation eviction with
-configurable timeout (today `RpcCatalog._activations` grows forever). Follow Orleans' semantics
-as the reference (per CLAUDE.md: follow Orleans' pattern unless there's a good reason not to) but
-keep the implementation minimal — no full scheduler port. Tests: interleaving test proving serial
-turns (two slow calls to one activation never overlap), lifecycle hook invocation, eviction under
-idle + non-eviction under load.
+Implement ROADMAP 1.5 / D5. OpenSpec proposal (`change-id: add-activation-semantics`)
+covering: (1) per-activation serial execution — requests to one grain activation execute
+one turn at a time (lightweight work-queue per activation in
+`RpcCatalog`/`SimpleRpcGrainContext`, `src/Rpc/Orleans.Rpc.Server/`), with `[Reentrant]`
+(or an RPC-specific attribute) opting out; (2) grain lifecycle —
+`OnActivateAsync`/`OnDeactivateAsync` actually invoked (today
+`SimpleRpcGrainContext.Activate/Deactivate` are no-ops); (3) idle activation eviction
+with configurable timeout (today `RpcCatalog._activations` grows forever). Follow
+Orleans' semantics as the reference (per CLAUDE.md: follow Orleans' pattern unless
+there's a good reason not to) but keep the implementation minimal — no full scheduler
+port. Tests: interleaving test proving serial turns (two slow calls to one activation
+never overlap), lifecycle hook invocation, eviction under idle + non-eviction under
+load.
 --
 
 ---
@@ -517,15 +580,17 @@ Report path: `openspec/changes/add-activation-semantics/reviews/validation-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D5 and the OpenSpec change
-`openspec/changes/add-activation-semantics/`. Adversarially review commits `{range}` against that
-spec — this is a concurrency-semantics change, so race-hunt the queue implementation
-specifically: verify an awaited `Task.Delay` (or any genuinely async continuation) inside a grain
-method does not deadlock the activation queue or block other activations; check eviction races
-against in-flight requests (evicting mid-call, evicting while a request is queued); check
-`[Reentrant]` opt-out actually allows concurrent execution and non-opted-in grains never do. Build
-the solution, run the test suite under `test/Rpc/`, and write at least two new tests that attempt
-to break the change. Report findings ranked by severity; do not fix anything unless I ask. Save
-your full findings verbatim to
+`openspec/changes/add-activation-semantics/`. Adversarially review commits (identify
+them yourself via `git log --oneline` — they're the most recent commits on this branch
+touching the relevant paths for this stage) against that spec — this is a
+concurrency-semantics change, so race-hunt the queue implementation specifically: verify
+an awaited `Task.Delay` (or any genuinely async continuation) inside a grain method does
+not deadlock the activation queue or block other activations; check eviction races
+against in-flight requests (evicting mid-call, evicting while a request is queued);
+check `[Reentrant]` opt-out actually allows concurrent execution and non-opted-in grains
+never do. Build the solution, run the test suite under `test/Rpc/`, and write at least
+two new tests that attempt to break the change. Report findings ranked by severity; do
+not fix anything unless I ask. Save your full findings verbatim to
 `openspec/changes/add-activation-semantics/reviews/validation-1.md`.
 --
 
@@ -534,23 +599,27 @@ your full findings verbatim to
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-E (`add-activation-semantics`). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-E entry and the fix loop), the OpenSpec change `openspec/changes/add-activation-semantics/`,
-and the validator report at
-`openspec/changes/add-activation-semantics/reviews/validation-1.md`. For each finding, in order
-of severity: independently verify it before changing anything — the validator can be wrong;
-reproduce the failure (write the failing test) or, if you cannot, mark it disputed in the review
-file with your reasoning and move on. Fix confirmed findings with tests; leave out-of-scope
-findings untouched but record them. Update
-`openspec/changes/add-activation-semantics/reviews/validation-1.md` in place with the disposition
-of every finding: fixed / rejected (why) / deferred (where tracked). Commit in logical chunks.
+Fix pass for WP-E (`add-activation-semantics`). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-E entry and the fix loop), the
+OpenSpec change `openspec/changes/add-activation-semantics/`, and the validator report
+at `openspec/changes/add-activation-semantics/reviews/validation-1.md`. For each
+finding, in order of severity: independently verify it before changing anything — the
+validator can be wrong; reproduce the failure (write the failing test) or, if you
+cannot, mark it disputed in the review file with your reasoning and move on. Fix
+confirmed findings with tests; leave out-of-scope findings untouched but record them.
+Update `openspec/changes/add-activation-semantics/reviews/validation-1.md` in place with
+the disposition of every finding: fixed / rejected (why) / deferred (where tracked).
+Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
@@ -560,13 +629,17 @@ of every finding: fixed / rejected (why) / deferred (where tracked). Commit in l
 Report path: `openspec/changes/add-activation-semantics/reviews/validation-2.md`
 
 --
-Fresh review. Read `openspec/changes/add-activation-semantics/reviews/validation-1.md` (now
-annotated with dispositions) and the fix commits `{range}`. For each original finding, verify the
-claimed disposition: fixed items have a test and the test fails on the pre-fix commit; rejected
-items' reasoning holds; deferred items are actually tracked. Then check the fixes themselves for
-regressions, and do one more race-hunting pass of your own against the activation queue as if
-this were a first review. Report anything that doesn't hold up; if all dispositions verify and no
-new issues appear, say so plainly. Save your full findings verbatim to
+Fresh review. Read `openspec/changes/add-activation-semantics/reviews/validation-1.md`
+(now annotated with dispositions) and the fix commits (identify them yourself via `git
+log --oneline` — look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the
+fix session should have prepended to the top of the review file; if that note is
+missing, they're the most recent commits made since the prior review). For each original
+finding, verify the claimed disposition: fixed items have a test and the test fails on
+the pre-fix commit; rejected items' reasoning holds; deferred items are actually
+tracked. Then check the fixes themselves for regressions, and do one more race-hunting
+pass of your own against the activation queue as if this were a first review. Report
+anything that doesn't hold up; if all dispositions verify and no new issues appear, say
+so plainly. Save your full findings verbatim to
 `openspec/changes/add-activation-semantics/reviews/validation-2.md`.
 --
 
@@ -575,19 +648,23 @@ new issues appear, say so plainly. Save your full findings verbatim to
 ## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-E, round 2 — this is the last automated round before this goes to a human spec
-conversation, so be thorough, especially on any remaining concurrency finding. Read
-`openspec/changes/add-activation-semantics/reviews/validation-2.md` and the disposition history
-in `validation-1.md`. For each round-2 finding: independently verify before changing anything;
-reproduce with a failing test or mark disputed with reasoning; fix confirmed findings with tests.
-Update `validation-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-E, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough, especially on any remaining concurrency
+finding. Read `openspec/changes/add-activation-semantics/reviews/validation-2.md` and
+the disposition history in `validation-1.md`. For each round-2 finding: independently
+verify before changing anything; reproduce with a failing test or mark disputed with
+reasoning; fix confirmed findings with tests. Update `validation-2.md` in place with
+dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -603,21 +680,22 @@ conversation rather than running a third round.**
 ## Stage 1 — Implement (Sonnet 5, medium thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.6 / D6: remove all `Shooter.*` knowledge from `/src/Rpc/`. Known sites:
-`RpcServer.HandleHandshake` reflectively probing `Shooter.ActionServer.Simulation.IWorldSimulation`
-for zone id; convention fallbacks in `OutsideRpcClient` (~line 888) and
-`RpcGrainReferenceRuntime.Cast` (~line 199) — grep for more. Replace zone detection with an
-`IZoneProvider` abstraction the host registers (server advertises zone metadata in the handshake
-ack); implement it in `Shooter.ActionServer` app code. Also fix `RpcClientMultiplexer`
-sync-over-async (`GetAwaiter().GetResult()` on routing paths) with proper async flow. Gate:
-`grep -ri shooter src/Rpc/` returns nothing; Shooter sample still builds and zone routing still
+Implement ROADMAP 1.6 / D6: remove all `Shooter.*` knowledge from `/src/Rpc/`. Known
+sites: `RpcServer.HandleHandshake` reflectively probing
+`Shooter.ActionServer.Simulation.IWorldSimulation` for zone id; convention fallbacks in
+`OutsideRpcClient` (~line 888) and `RpcGrainReferenceRuntime.Cast` (~line 199) — grep
+for more. Replace zone detection with an `IZoneProvider` abstraction the host registers
+(server advertises zone metadata in the handshake ack); implement it in
+`Shooter.ActionServer` app code. Also fix `RpcClientMultiplexer` sync-over-async
+(`GetAwaiter().GetResult()` on routing paths) with proper async flow. Gate: `grep -ri
+shooter src/Rpc/` returns nothing; Shooter sample still builds and zone routing still
 works.
 --
 
@@ -628,15 +706,17 @@ works.
 Report path: `granville/docs/reviews/WP-F-1.md`
 
 --
-Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D6. Adversarially review commits `{range}`.
-Confirm `grep -ri shooter src/Rpc/` truly returns nothing (no renamed-but-still-coupled
-conventions). Build the Shooter sample and, using the `sh:start` skill or `rl.sh`, run the
-AppHost briefly and confirm zone assignment still functions end to end — capture what you
-observed. Hunt for correctness bugs, remaining sync-over-async in the multiplexer, and missing
-test coverage for `IZoneProvider`. Build the solution, run the test suite under `test/Rpc/`, and
-write at least two new tests that attempt to break the change. Report findings ranked by
-severity; do not fix anything unless I ask. Save your full findings verbatim to
-`granville/docs/reviews/WP-F-1.md`.
+Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D6. Adversarially review commits
+(identify them yourself via `git log --oneline` — they're the most recent commits on
+this branch touching the relevant paths for this stage). Confirm `grep -ri shooter
+src/Rpc/` truly returns nothing (no renamed-but-still-coupled conventions). Build the
+Shooter sample and, using the `sh:start` skill or `rl.sh`, run the AppHost briefly and
+confirm zone assignment still functions end to end — capture what you observed. Hunt for
+correctness bugs, remaining sync-over-async in the multiplexer, and missing test
+coverage for `IZoneProvider`. Build the solution, run the test suite under `test/Rpc/`,
+and write at least two new tests that attempt to break the change. Report findings
+ranked by severity; do not fix anything unless I ask. Save your full findings verbatim
+to `granville/docs/reviews/WP-F-1.md`.
 --
 
 ---
@@ -644,20 +724,24 @@ severity; do not fix anything unless I ask. Save your full findings verbatim to
 ## Stage 3 — Fix pass, round 1 (Sonnet 5) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-F (de-Shooter the framework). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-F entry and the fix loop) and the validator report at `granville/docs/reviews/WP-F-1.md`. For
-each finding, in order of severity: independently verify it before changing anything — the
-validator can be wrong; reproduce the failure (write the failing test) or, if you cannot, mark it
-disputed in the review file with your reasoning and move on. Fix confirmed findings with tests.
-Update `granville/docs/reviews/WP-F-1.md` in place with the disposition of every finding: fixed /
-rejected (why) / deferred (where tracked). Commit in logical chunks.
+Fix pass for WP-F (de-Shooter the framework). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-F entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-F-1.md`. For each finding, in order of
+severity: independently verify it before changing anything — the validator can be wrong;
+reproduce the failure (write the failing test) or, if you cannot, mark it disputed in
+the review file with your reasoning and move on. Fix confirmed findings with tests.
+Update `granville/docs/reviews/WP-F-1.md` in place with the disposition of every
+finding: fixed / rejected (why) / deferred (where tracked). Commit in logical chunks.
+Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
+SHAs of the commits you just made) to the top of the review file you just edited, so the
+next stage can find them without being told.
 --
 
 ---
@@ -667,13 +751,17 @@ rejected (why) / deferred (where tracked). Commit in logical chunks.
 Report path: `granville/docs/reviews/WP-F-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-F-1.md` (now annotated with dispositions) and the
-fix commits `{range}`. For each original finding, verify the claimed disposition: fixed items
-have a test and the test fails on the pre-fix commit; rejected items' reasoning holds; deferred
-items are actually tracked. Then check the fixes themselves for regressions, re-run the Shooter
-zone-routing check, and do one more adversarial pass as if this were a first review. Report
-anything that doesn't hold up; if all dispositions verify and no new issues appear, say so
-plainly. Save your full findings verbatim to `granville/docs/reviews/WP-F-2.md`.
+Fresh review. Read `granville/docs/reviews/WP-F-1.md` (now annotated with dispositions)
+and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
+commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
+to the top of the review file; if that note is missing, they're the most recent commits
+made since the prior review). For each original finding, verify the claimed disposition:
+fixed items have a test and the test fails on the pre-fix commit; rejected items'
+reasoning holds; deferred items are actually tracked. Then check the fixes themselves
+for regressions, re-run the Shooter zone-routing check, and do one more adversarial pass
+as if this were a first review. Report anything that doesn't hold up; if all
+dispositions verify and no new issues appear, say so plainly. Save your full findings
+verbatim to `granville/docs/reviews/WP-F-2.md`.
 --
 
 ---
@@ -681,18 +769,22 @@ plainly. Save your full findings verbatim to `granville/docs/reviews/WP-F-2.md`.
 ## Stage 5 — Fix pass, round 2 (Sonnet 5) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-F, round 2 — this is the last automated round before this goes to a human spec
-conversation, so be thorough. Read `granville/docs/reviews/WP-F-2.md` and the disposition history
-in `WP-F-1.md`. For each round-2 finding: independently verify before changing anything;
-reproduce with a failing test or mark disputed with reasoning; fix confirmed findings with tests.
-Update `granville/docs/reviews/WP-F-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-F, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read `granville/docs/reviews/WP-F-2.md` and the
+disposition history in `WP-F-1.md`. For each round-2 finding: independently verify
+before changing anything; reproduce with a failing test or mark disputed with reasoning;
+fix confirmed findings with tests. Update `granville/docs/reviews/WP-F-2.md` in place
+with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-F-2.md` to a human
@@ -708,20 +800,23 @@ conversation rather than running a third round.**
 ## Stage 1 — Research (Fable 5, max effort)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first.
 
-Research spike, ROADMAP 2.1 / D10 — no production code. Question: can Granville RPC's remaining
-Orleans-internal access (post-WP-A surface; enumerate it first by grepping `src/Rpc/` for the
-types listed in D10/the fork-machinery analysis: `GrainReferenceShared`, `GrainReferenceActivator`,
-`GrainReferenceRuntime`, `MessageFactory`, `CodecProvider`, `SerializerSessionPool`,
-`IRuntimeClient`, `GrainInterfaceTypeToGrainTypeResolver`, `Orleans.*.Internal` namespaces) be
-satisfied with `[UnsafeAccessor]` / `[UnsafeAccessorType]` against **stock `Microsoft.Orleans.*`
-NuGet packages**, eliminating the fork? Build a minimal prototype project that references official
-Orleans packages and exercises each required member through accessors; check TFM constraints
-(`UnsafeAccessorType` availability — likely net10.0) against our target frameworks. Deliverable:
-`granville/docs/FORK-EXIT-SPIKE.md` with a table (API → reachable? → mechanism → caveats), the
-prototype under `granville/test/`, and a go/no-go recommendation with migration outline and
-effort estimate. Web research is allowed and encouraged for runtime feature status.
+Research spike, ROADMAP 2.1 / D10 — no production code. Question: can Granville RPC's
+remaining Orleans-internal access (post-WP-A surface; enumerate it first by grepping
+`src/Rpc/` for the types listed in D10/the fork-machinery analysis:
+`GrainReferenceShared`, `GrainReferenceActivator`, `GrainReferenceRuntime`,
+`MessageFactory`, `CodecProvider`, `SerializerSessionPool`, `IRuntimeClient`,
+`GrainInterfaceTypeToGrainTypeResolver`, `Orleans.*.Internal` namespaces) be satisfied
+with `[UnsafeAccessor]` / `[UnsafeAccessorType]` against **stock `Microsoft.Orleans.*`
+NuGet packages**, eliminating the fork? Build a minimal prototype project that
+references official Orleans packages and exercises each required member through
+accessors; check TFM constraints (`UnsafeAccessorType` availability — likely net10.0)
+against our target frameworks. Deliverable: `granville/docs/FORK-EXIT-SPIKE.md` with a
+table (API → reachable? → mechanism → caveats), the prototype under `granville/test/`,
+and a go/no-go recommendation with migration outline and effort estimate. Web research
+is allowed and encouraged for runtime feature status.
 --
 
 ---
@@ -729,15 +824,16 @@ effort estimate. Web research is allowed and encouraged for runtime feature stat
 ## Stage 2 — Sanity-check (Opus 4.8, fast mode)
 
 --
-Read `granville/docs/FORK-EXIT-SPIKE.md` and skim the prototype under `granville/test/`. This is
-a sanity read, not an adversarial review: confirm the prototype actually compiles and runs as
-claimed, check the go/no-go recommendation isn't overclaiming (e.g. claiming a TFM or runtime
-capability that doesn't actually exist yet, or glossing over an API that turned out unreachable),
-and confirm the effort estimate for the migration outline is plausible given what WP-K (build
-machinery consolidation) and WP-H (Orleans 10 bump) will need to do with this result. Report
-plainly: does the doc's conclusion hold up? No file output needed — a direct response is fine
-unless you find something worth recording, in which case append it to
-`granville/docs/FORK-EXIT-SPIKE.md` under a "Sanity-check notes" section.
+Read `granville/docs/FORK-EXIT-SPIKE.md` and skim the prototype under `granville/test/`.
+This is a sanity read, not an adversarial review: confirm the prototype actually
+compiles and runs as claimed, check the go/no-go recommendation isn't overclaiming (e.g.
+claiming a TFM or runtime capability that doesn't actually exist yet, or glossing over
+an API that turned out unreachable), and confirm the effort estimate for the migration
+outline is plausible given what WP-K (build machinery consolidation) and WP-H (Orleans
+10 bump) will need to do with this result. Report plainly: does the doc's conclusion
+hold up? No file output needed — a direct response is fine unless you find something
+worth recording, in which case append it to `granville/docs/FORK-EXIT-SPIKE.md` under a
+"Sanity-check notes" section.
 --
 
 *(No fix/re-validate rounds for this package — it's a research deliverable, not shipped code. If
@@ -754,27 +850,28 @@ looping.)*
 ## Stage 1 — Implement (Opus 4.8, 1M context, extended thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Execute the Orleans 10 upgrade. An OpenSpec change `upgrade-orleans-10` already exists under
-`openspec/changes/` — read it first and reconcile it with current reality (it may predate the
-July 2026 assessment; update its tasks rather than starting a parallel plan). Steps: add the
-`upstream` remote (`https://github.com/dotnet/orleans.git`), fetch, and merge the v10.2.x tag onto
-a branch (`orleans-10-upgrade`); resolve conflicts favoring upstream for untouched files and
-preserving our documented modifications
-(`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md` — update it as you go); fix Granville
-RPC against Orleans 10's serialization changes (ArcBuffer, codec changes — this is the expected
-break zone; if a serialization issue resists two solid attempts, stop and write up the failure
-precisely instead of hacking around it, and flag it for escalation to a Fable 5 session); update
-`VersionPrefix` to 10.2.x and reset `GranvilleRevision`; get `Orleans.sln` building and upstream
-BVT tests passing, then `test/Rpc/` passing, then the shim generation working. Finally write
-`granville/scripts/sync-upstream.ps1` + a checklist doc capturing the routine (ROADMAP 2.3). Do
-NOT merge to main — leave the branch for review.
+Execute the Orleans 10 upgrade. An OpenSpec change `upgrade-orleans-10` already exists
+under `openspec/changes/` — read it first and reconcile it with current reality (it may
+predate the July 2026 assessment; update its tasks rather than starting a parallel
+plan). Steps: add the `upstream` remote (`https://github.com/dotnet/orleans.git`),
+fetch, and merge the v10.2.x tag onto a branch (`orleans-10-upgrade`); resolve conflicts
+favoring upstream for untouched files and preserving our documented modifications
+(`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md` — update it as you go); fix
+Granville RPC against Orleans 10's serialization changes (ArcBuffer, codec changes —
+this is the expected break zone; if a serialization issue resists two solid attempts,
+stop and write up the failure precisely instead of hacking around it, and flag it for
+escalation to a Fable 5 session); update `VersionPrefix` to 10.2.x and reset
+`GranvilleRevision`; get `Orleans.sln` building and upstream BVT tests passing, then
+`test/Rpc/` passing, then the shim generation working. Finally write
+`granville/scripts/sync-upstream.ps1` + a checklist doc capturing the routine (ROADMAP
+2.3). Do NOT merge to main — leave the branch for review.
 --
 
 ---
@@ -785,14 +882,14 @@ Report path: `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`
 
 --
 Read the OpenSpec change `openspec/changes/upgrade-orleans-10/` and
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`. This is a fast triage pass, not a deep
-adversarial review: build both `Orleans.sln` and the Granville build on branch
-`orleans-10-upgrade`, run the upstream BVT tests and `test/Rpc/`, diff the shim package contents
-old-vs-new (flag any unexpected type/member disappearance), and confirm
+`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`. This is a fast triage pass,
+not a deep adversarial review: build both `Orleans.sln` and the Granville build on
+branch `orleans-10-upgrade`, run the upstream BVT tests and `test/Rpc/`, diff the shim
+package contents old-vs-new (flag any unexpected type/member disappearance), and confirm
 `MODIFICATIONS-TO-UPSTREAM.md` matches `git diff` reality against the new merge base (no
-undocumented upstream file changes). Report anything broken, undocumented, or missing ranked by
-severity; do not fix anything unless I ask. Save your full findings verbatim to
-`openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
+undocumented upstream file changes). Report anything broken, undocumented, or missing
+ranked by severity; do not fix anything unless I ask. Save your full findings verbatim
+to `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
 --
 
 ---
@@ -800,24 +897,27 @@ severity; do not fix anything unless I ask. Save your full findings verbatim to
 ## Stage 3 — Fix pass, round 1 (Opus 4.8, 1M context, extended thinking) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
 Fix pass for WP-H (Orleans 10.2.x bump, branch `orleans-10-upgrade`). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-H entry and the fix loop), the OpenSpec change
-`openspec/changes/upgrade-orleans-10/`, and the validator report at
-`openspec/changes/upgrade-orleans-10/reviews/validation-1.md`. For each finding, in order of
-severity: independently verify it before changing anything; reproduce the failure (a failing
-build/test, or a genuine undocumented-modification gap) or, if you cannot, mark it disputed in
-the review file with your reasoning and move on. Fix confirmed findings; leave out-of-scope
-findings untouched but record them. Update
-`openspec/changes/upgrade-orleans-10/reviews/validation-1.md` in place with the disposition of
-every finding: fixed / rejected (why) / deferred (where tracked). Commit in logical chunks on the
-`orleans-10-upgrade` branch; do not merge to main.
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-H entry and the fix loop), the
+OpenSpec change `openspec/changes/upgrade-orleans-10/`, and the validator report at
+`openspec/changes/upgrade-orleans-10/reviews/validation-1.md`. For each finding, in
+order of severity: independently verify it before changing anything; reproduce the
+failure (a failing build/test, or a genuine undocumented-modification gap) or, if you
+cannot, mark it disputed in the review file with your reasoning and move on. Fix
+confirmed findings; leave out-of-scope findings untouched but record them. Update
+`openspec/changes/upgrade-orleans-10/reviews/validation-1.md` in place with the
+disposition of every finding: fixed / rejected (why) / deferred (where tracked). Commit
+in logical chunks on the `orleans-10-upgrade` branch (do not merge to main). Then
+prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs
+of the commits you just made) to the top of the review file you just edited, so the next
+stage can find them without being told.
 --
 
 ---
@@ -827,13 +927,17 @@ every finding: fixed / rejected (why) / deferred (where tracked). Commit in logi
 Report path: `openspec/changes/upgrade-orleans-10/reviews/validation-2.md`
 
 --
-Fresh review. Read `openspec/changes/upgrade-orleans-10/reviews/validation-1.md` (now annotated
-with dispositions) and the fix commits `{range}` on branch `orleans-10-upgrade`. For each
-original finding, verify the claimed disposition: fixed items build/test green now; rejected
-items' reasoning holds; deferred items are actually tracked. Rebuild both solutions and rerun the
-full test matrix once more as a final gate. Report anything that doesn't hold up; if all
-dispositions verify and both solutions build clean with tests green, say so plainly and state
-that the branch is ready for human review before merge. Save your full findings verbatim to
+Fresh review. Read `openspec/changes/upgrade-orleans-10/reviews/validation-1.md` (now
+annotated with dispositions) and the fix commits (identify them yourself via `git log
+--oneline` — look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix
+session should have prepended to the top of the review file; if that note is missing,
+they're the most recent commits made since the prior review) on branch
+`orleans-10-upgrade`. For each original finding, verify the claimed disposition: fixed
+items build/test green now; rejected items' reasoning holds; deferred items are actually
+tracked. Rebuild both solutions and rerun the full test matrix once more as a final
+gate. Report anything that doesn't hold up; if all dispositions verify and both
+solutions build clean with tests green, say so plainly and state that the branch is
+ready for human review before merge. Save your full findings verbatim to
 `openspec/changes/upgrade-orleans-10/reviews/validation-2.md`.
 --
 
@@ -842,19 +946,22 @@ that the branch is ready for human review before merge. Save your full findings 
 ## Stage 5 — Fix pass, round 2 (Opus 4.8, 1M context, extended thinking) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-H, round 2, branch `orleans-10-upgrade` — this is the last automated round before
-this goes to a human spec conversation, so be thorough. Read
-`openspec/changes/upgrade-orleans-10/reviews/validation-2.md` and the disposition history in
-`validation-1.md`. For each round-2 finding: independently verify before changing anything; fix
-confirmed findings; mark disputed with reasoning otherwise. Update `validation-2.md` in place
-with dispositions. Commit in logical chunks; do not merge to main.
+Fix pass for WP-H, round 2, branch `orleans-10-upgrade` — this is the last automated
+round before this goes to a human spec conversation, so be thorough. Read
+`openspec/changes/upgrade-orleans-10/reviews/validation-2.md` and the disposition
+history in `validation-1.md`. For each round-2 finding: independently verify before
+changing anything; fix confirmed findings; mark disputed with reasoning otherwise.
+Update `validation-2.md` in place with dispositions. Commit in logical chunks (do not
+merge to main). Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line
+(the actual short SHAs of the commits you just made) to the top of the review file you
+just edited, so the next stage can find them without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -871,25 +978,26 @@ branch regardless of automated-round outcome).**
 ## Stage 1 — Implement (Opus 4.8, extended thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 2.4 / D7. Today RPC registers services both keyed ("rpc") and unkeyed, and
-correctness depends on registration order relative to Orleans
+Implement ROADMAP 2.4 / D7. Today RPC registers services both keyed ("rpc") and unkeyed,
+and correctness depends on registration order relative to Orleans
 (`src/Rpc/docs/Differences-from-Orleans.md` documents the overwrite behavior;
-`src/Rpc/docs/reference/ORLEANS-COUPLING-FRAGILITY.md` documents the fragility). Change to:
-keyed-only registrations when Orleans is detected in the container; unkeyed convenience
-registrations only via an explicit standalone mode (`UseOrleansRpcStandalone()` or equivalent);
-typed accessors (`IRpcClientFactory` or extension methods) so consumers never resolve by magic
-string; a startup diagnostic that fails fast with a clear message when ambiguous registrations
-are detected. Mind constructor-injection vs post-construction `ConsumeServices()` patterns
-(CLAUDE.md note on circular dependencies). Update the Shooter sample and
-`Differences-from-Orleans.md`. Tests: Orleans-then-RPC, RPC-then-Orleans, and standalone
-registration orders all resolve the correct services.
+`src/Rpc/docs/reference/ORLEANS-COUPLING-FRAGILITY.md` documents the fragility). Change
+to: keyed-only registrations when Orleans is detected in the container; unkeyed
+convenience registrations only via an explicit standalone mode
+(`UseOrleansRpcStandalone()` or equivalent); typed accessors (`IRpcClientFactory` or
+extension methods) so consumers never resolve by magic string; a startup diagnostic that
+fails fast with a clear message when ambiguous registrations are detected. Mind
+constructor-injection vs post-construction `ConsumeServices()` patterns (CLAUDE.md note
+on circular dependencies). Update the Shooter sample and `Differences-from-Orleans.md`.
+Tests: Orleans-then-RPC, RPC-then-Orleans, and standalone registration orders all
+resolve the correct services.
 --
 
 ---
@@ -899,14 +1007,16 @@ registration orders all resolve the correct services.
 Report path: `granville/docs/reviews/WP-I-1.md`
 
 --
-Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D7. Adversarially review commits `{range}`.
-Add at least one test the implementer didn't write — try a registration order or DI shape not
-covered by the shipped tests (e.g. RPC registered twice, Orleans registered after a partial RPC
-setup, or standalone mode toggled mid-lifetime). Confirm the startup diagnostic actually fires on
-ambiguous registration and confirm it does NOT false-positive on the three documented supported
-orders. Build the solution, run the test suite under `test/Rpc/`. Report findings ranked by
-severity; do not fix anything unless I ask. Save your full findings verbatim to
-`granville/docs/reviews/WP-I-1.md`.
+Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D7. Adversarially review commits
+(identify them yourself via `git log --oneline` — they're the most recent commits on
+this branch touching the relevant paths for this stage). Add at least one test the
+implementer didn't write — try a registration order or DI shape not covered by the
+shipped tests (e.g. RPC registered twice, Orleans registered after a partial RPC setup,
+or standalone mode toggled mid-lifetime). Confirm the startup diagnostic actually fires
+on ambiguous registration and confirm it does NOT false-positive on the three documented
+supported orders. Build the solution, run the test suite under `test/Rpc/`. Report
+findings ranked by severity; do not fix anything unless I ask. Save your full findings
+verbatim to `granville/docs/reviews/WP-I-1.md`.
 --
 
 ---
@@ -914,19 +1024,23 @@ severity; do not fix anything unless I ask. Save your full findings verbatim to
 ## Stage 3 — Fix pass, round 1 (Opus 4.8, extended thinking) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-I (DI coexistence cleanup). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-I entry and the fix loop) and the validator report at `granville/docs/reviews/WP-I-1.md`. For
-each finding, in order of severity: independently verify it before changing anything; reproduce
-the failure (write the failing test) or mark it disputed in the review file with your reasoning.
-Fix confirmed findings with tests. Update `granville/docs/reviews/WP-I-1.md` in place with the
-disposition of every finding. Commit in logical chunks.
+Fix pass for WP-I (DI coexistence cleanup). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-I entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-I-1.md`. For each finding, in order of
+severity: independently verify it before changing anything; reproduce the failure (write
+the failing test) or mark it disputed in the review file with your reasoning. Fix
+confirmed findings with tests. Update `granville/docs/reviews/WP-I-1.md` in place with
+the disposition of every finding. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
@@ -936,11 +1050,15 @@ disposition of every finding. Commit in logical chunks.
 Report path: `granville/docs/reviews/WP-I-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-I-1.md` (now annotated with dispositions) and the
-fix commits `{range}`. For each original finding, verify the claimed disposition holds, check for
-regressions, and try one more DI registration-order combination of your own as if this were a
-first review. Report anything that doesn't hold up; if all dispositions verify and no new issues
-appear, say so plainly. Save your full findings verbatim to `granville/docs/reviews/WP-I-2.md`.
+Fresh review. Read `granville/docs/reviews/WP-I-1.md` (now annotated with dispositions)
+and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
+commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
+to the top of the review file; if that note is missing, they're the most recent commits
+made since the prior review). For each original finding, verify the claimed disposition
+holds, check for regressions, and try one more DI registration-order combination of your
+own as if this were a first review. Report anything that doesn't hold up; if all
+dispositions verify and no new issues appear, say so plainly. Save your full findings
+verbatim to `granville/docs/reviews/WP-I-2.md`.
 --
 
 ---
@@ -948,18 +1066,22 @@ appear, say so plainly. Save your full findings verbatim to `granville/docs/revi
 ## Stage 5 — Fix pass, round 2 (Opus 4.8, extended thinking) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-I, round 2 — this is the last automated round before this goes to a human spec
-conversation, so be thorough. Read `granville/docs/reviews/WP-I-2.md` and the disposition history
-in `WP-I-1.md`. For each round-2 finding: independently verify before changing anything; reproduce
-with a failing test or mark disputed with reasoning; fix confirmed findings with tests. Update
-`granville/docs/reviews/WP-I-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-I, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read `granville/docs/reviews/WP-I-2.md` and the
+disposition history in `WP-I-1.md`. For each round-2 finding: independently verify
+before changing anything; reproduce with a failing test or mark disputed with reasoning;
+fix confirmed findings with tests. Update `granville/docs/reviews/WP-I-2.md` in place
+with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-I-2.md` to a human
@@ -973,23 +1095,24 @@ conversation rather than running a third round.**
 ## Stage 1 — Implement (Sonnet 5, medium thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 3.1–3.2. (1) Create `granville/samples/HelloRpc/` — server + client console
-apps, under 300 LOC total, demonstrating: a reliable RPC call, an unreliable-attributed method, an
-observer callback, and clean shutdown; heavily commented as the project's front-door sample; wire
-it into the samples solution. (2) Create `granville/scripts/bootstrap.ps1`: from a clean clone,
-build Granville packages, set up the local feed, build and run HelloRpc — one command, no prior
-knowledge. (3) Change sample package pins from exact revisions (e.g. `9.1.2.203`) to tolerant
-ranges (`9.1.2.*`) so a fresh local build satisfies them. Acceptance test: simulate a stranger —
-in a pristine `git worktree`, run only `bootstrap.ps1` and confirm HelloRpc runs; fix everything
-that gets in the way; document any genuinely unavoidable prerequisite (e.g. Aspire workload) in
-the README it prints.
+Implement ROADMAP 3.1–3.2. (1) Create `granville/samples/HelloRpc/` — server + client
+console apps, under 300 LOC total, demonstrating: a reliable RPC call, an
+unreliable-attributed method, an observer callback, and clean shutdown; heavily
+commented as the project's front-door sample; wire it into the samples solution. (2)
+Create `granville/scripts/bootstrap.ps1`: from a clean clone, build Granville packages,
+set up the local feed, build and run HelloRpc — one command, no prior knowledge. (3)
+Change sample package pins from exact revisions (e.g. `9.1.2.203`) to tolerant ranges
+(`9.1.2.*`) so a fresh local build satisfies them. Acceptance test: simulate a stranger
+— in a pristine `git worktree`, run only `bootstrap.ps1` and confirm HelloRpc runs; fix
+everything that gets in the way; document any genuinely unavoidable prerequisite (e.g.
+Aspire workload) in the README it prints.
 --
 
 ---
@@ -999,14 +1122,16 @@ the README it prints.
 Report path: `granville/docs/reviews/WP-J-1.md`
 
 --
-Clean worktree of this repo. Follow `granville/README.md` quick start as a newcomer would — do
-not read any other Granville docs first, do not assume prior knowledge of this codebase. Run
-`granville/scripts/bootstrap.ps1` and attempt to get `HelloRpc` running. Report every point of
-friction in the order you hit it: confusing instructions, missing prerequisites, build failures,
-anything that wouldn't work on a machine that's never seen this repo. Then, having gotten it
-running, review `granville/samples/HelloRpc/` itself: is it genuinely under 300 LOC, genuinely
-instructive, free of debugging cruft? Report findings ranked by severity; do not fix anything
-unless I ask. Save your full findings verbatim to `granville/docs/reviews/WP-J-1.md`.
+Clean worktree of this repo. Follow `granville/README.md` quick start as a newcomer
+would — do not read any other Granville docs first, do not assume prior knowledge of
+this codebase. Run `granville/scripts/bootstrap.ps1` and attempt to get `HelloRpc`
+running. Report every point of friction in the order you hit it: confusing instructions,
+missing prerequisites, build failures, anything that wouldn't work on a machine that's
+never seen this repo. Then, having gotten it running, review
+`granville/samples/HelloRpc/` itself: is it genuinely under 300 LOC, genuinely
+instructive, free of debugging cruft? Report findings ranked by severity; do not fix
+anything unless I ask. Save your full findings verbatim to
+`granville/docs/reviews/WP-J-1.md`.
 --
 
 ---
@@ -1014,20 +1139,24 @@ unless I ask. Save your full findings verbatim to `granville/docs/reviews/WP-J-1
 ## Stage 3 — Fix pass, round 1 (Sonnet 5) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-J (HelloRpc + bootstrap). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-J entry and the fix loop) and the validator report at `granville/docs/reviews/WP-J-1.md`. For
-each friction point / finding, in order of severity: independently verify it (reproduce the same
-clean-worktree experience) before changing anything; fix confirmed issues; if something in the
-report doesn't reproduce, mark it disputed with your reasoning. Update
-`granville/docs/reviews/WP-J-1.md` in place with the disposition of every finding. Commit in
-logical chunks.
+Fix pass for WP-J (HelloRpc + bootstrap). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-J entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-J-1.md`. For each friction point /
+finding, in order of severity: independently verify it (reproduce the same
+clean-worktree experience) before changing anything; fix confirmed issues; if something
+in the report doesn't reproduce, mark it disputed with your reasoning. Update
+`granville/docs/reviews/WP-J-1.md` in place with the disposition of every finding.
+Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
@@ -1038,11 +1167,12 @@ Report path: `granville/docs/reviews/WP-J-2.md`
 
 --
 Clean worktree of this repo, fresh session, newcomer simulation again — do not read
-`granville/docs/reviews/WP-J-1.md` until *after* you've attempted the bootstrap yourself, so your
-first-contact experience is genuine. Run `granville/scripts/bootstrap.ps1` and get `HelloRpc`
-running. Then read `WP-J-1.md` and confirm each previously reported friction point is actually
-gone. Report any remaining or new friction. If the experience was smooth end-to-end and nothing
-from round 1 recurred, say so plainly. Save your full findings verbatim to
+`granville/docs/reviews/WP-J-1.md` until *after* you've attempted the bootstrap
+yourself, so your first-contact experience is genuine. Run
+`granville/scripts/bootstrap.ps1` and get `HelloRpc` running. Then read `WP-J-1.md` and
+confirm each previously reported friction point is actually gone. Report any remaining
+or new friction. If the experience was smooth end-to-end and nothing from round 1
+recurred, say so plainly. Save your full findings verbatim to
 `granville/docs/reviews/WP-J-2.md`.
 --
 
@@ -1051,17 +1181,20 @@ from round 1 recurred, say so plainly. Save your full findings verbatim to
 ## Stage 5 — Fix pass, round 2 (Sonnet 5) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-J, round 2 — this is the last automated round before this goes to a human
-conversation, so be thorough. Read `granville/docs/reviews/WP-J-2.md` and the disposition history
-in `WP-J-1.md`. Fix confirmed remaining friction points; update `granville/docs/reviews/WP-J-2.md`
-in place with dispositions. Commit in logical chunks.
+Fix pass for WP-J, round 2 — this is the last automated round before this goes to a
+human conversation, so be thorough. Read `granville/docs/reviews/WP-J-2.md` and the
+disposition history in `WP-J-1.md`. Fix confirmed remaining friction points; update
+`granville/docs/reviews/WP-J-2.md` in place with dispositions. Commit in logical chunks.
+Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
+SHAs of the commits you just made) to the top of the review file you just edited, so the
+next stage can find them without being told.
 --
 
 **If round 2 still surfaces real friction: stop. Bring `WP-J-2.md` to a human conversation — a
@@ -1078,22 +1211,23 @@ rethink, not another patch.**
 ## Stage 1 — Implement (Opus 4.8, 1M context, extended thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 3.3 / D11 — scope first: read `granville/docs/FORK-EXIT-SPIKE.md`; if the fork
-exit is a go, consolidate only what survives. Reduce `granville/scripts/` (~66 scripts) +
-`granville/compatibility-tools/` (~40) to ≤6 canonical entry points (build, pack,
-shims-if-still-needed, clean, bump-version, sync-upstream), moving the rest to `historical/`;
-replace regex-on-nuspec post-processing with MSBuild pack properties where feasible; build the
-type-forwarding generator from source in the pipeline (delete the committed `.exe`); reconcile the
-`Directory.Build.targets` variants story (`.original`/`.compatibility`/`.pack`) into documented,
-selectable configurations rather than file-swapping. Prove the consolidated pipeline by producing
-packages and running WP-J's `bootstrap.ps1` from clean.
+Implement ROADMAP 3.3 / D11 — scope first: read `granville/docs/FORK-EXIT-SPIKE.md`; if
+the fork exit is a go, consolidate only what survives. Reduce `granville/scripts/` (~66
+scripts) + `granville/compatibility-tools/` (~40) to ≤6 canonical entry points (build,
+pack, shims-if-still-needed, clean, bump-version, sync-upstream), moving the rest to
+`historical/`; replace regex-on-nuspec post-processing with MSBuild pack properties
+where feasible; build the type-forwarding generator from source in the pipeline (delete
+the committed `.exe`); reconcile the `Directory.Build.targets` variants story
+(`.original`/`.compatibility`/`.pack`) into documented, selectable configurations rather
+than file-swapping. Prove the consolidated pipeline by producing packages and running
+WP-J's `bootstrap.ps1` from clean.
 --
 
 ---
@@ -1103,13 +1237,16 @@ packages and running WP-J's `bootstrap.ps1` from clean.
 Report path: `granville/docs/reviews/WP-K-1.md`
 
 --
-Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D11 and `granville/docs/FORK-EXIT-SPIKE.md`.
-Adversarially review commits `{range}`. In a clean worktree, run every one of the ≤6 canonical
-scripts from scratch and confirm each succeeds; run `granville/scripts/bootstrap.ps1` end to end.
-Diff the produced package contents against what the pre-consolidation scripts produced (check a
-prior tag/commit if needed) — flag any missing files, types, or metadata. Confirm nothing under
-`historical/` is silently still depended on by a live script (grep for cross-references). Report
-findings ranked by severity; do not fix anything unless I ask. Save your full findings verbatim to
+Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D11 and
+`granville/docs/FORK-EXIT-SPIKE.md`. Adversarially review commits (identify them
+yourself via `git log --oneline` — they're the most recent commits on this branch
+touching the relevant paths for this stage). In a clean worktree, run every one of the
+≤6 canonical scripts from scratch and confirm each succeeds; run
+`granville/scripts/bootstrap.ps1` end to end. Diff the produced package contents against
+what the pre-consolidation scripts produced (check a prior tag/commit if needed) — flag
+any missing files, types, or metadata. Confirm nothing under `historical/` is silently
+still depended on by a live script (grep for cross-references). Report findings ranked
+by severity; do not fix anything unless I ask. Save your full findings verbatim to
 `granville/docs/reviews/WP-K-1.md`.
 --
 
@@ -1118,20 +1255,23 @@ findings ranked by severity; do not fix anything unless I ask. Save your full fi
 ## Stage 3 — Fix pass, round 1 (Opus 4.8, 1M context, extended thinking) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
 Fix pass for WP-K (build machinery consolidation). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-K entry and the fix loop) and the validator
-report at `granville/docs/reviews/WP-K-1.md`. For each finding, in order of severity:
-independently verify it before changing anything (reproduce the script failure or package diff);
-fix confirmed findings; mark disputed with reasoning otherwise. Update
-`granville/docs/reviews/WP-K-1.md` in place with the disposition of every finding. Commit in
-logical chunks.
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-K entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-K-1.md`. For each finding, in order of
+severity: independently verify it before changing anything (reproduce the script failure
+or package diff); fix confirmed findings; mark disputed with reasoning otherwise. Update
+`granville/docs/reviews/WP-K-1.md` in place with the disposition of every finding.
+Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
@@ -1141,11 +1281,15 @@ logical chunks.
 Report path: `granville/docs/reviews/WP-K-2.md`
 
 --
-Fresh review, clean worktree. Read `granville/docs/reviews/WP-K-1.md` (now annotated with
-dispositions) and the fix commits `{range}`. Re-run every canonical script and `bootstrap.ps1`
-from scratch. Verify each original finding's disposition holds, check for regressions, and diff
-package contents once more. Report anything that doesn't hold up; if everything verifies clean,
-say so plainly. Save your full findings verbatim to `granville/docs/reviews/WP-K-2.md`.
+Fresh review, clean worktree. Read `granville/docs/reviews/WP-K-1.md` (now annotated
+with dispositions) and the fix commits (identify them yourself via `git log --oneline` —
+look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix session
+should have prepended to the top of the review file; if that note is missing, they're
+the most recent commits made since the prior review). Re-run every canonical script and
+`bootstrap.ps1` from scratch. Verify each original finding's disposition holds, check
+for regressions, and diff package contents once more. Report anything that doesn't hold
+up; if everything verifies clean, say so plainly. Save your full findings verbatim to
+`granville/docs/reviews/WP-K-2.md`.
 --
 
 ---
@@ -1153,17 +1297,20 @@ say so plainly. Save your full findings verbatim to `granville/docs/reviews/WP-K
 ## Stage 5 — Fix pass, round 2 (Opus 4.8, 1M context, extended thinking) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-K, round 2 — this is the last automated round before this goes to a human
-conversation, so be thorough. Read `granville/docs/reviews/WP-K-2.md` and the disposition history
-in `WP-K-1.md`. Fix confirmed remaining findings; update `granville/docs/reviews/WP-K-2.md` in
-place with dispositions. Commit in logical chunks.
+Fix pass for WP-K, round 2 — this is the last automated round before this goes to a
+human conversation, so be thorough. Read `granville/docs/reviews/WP-K-2.md` and the
+disposition history in `WP-K-1.md`. Fix confirmed remaining findings; update
+`granville/docs/reviews/WP-K-2.md` in place with dispositions. Commit in logical chunks.
+Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
+SHAs of the commits you just made) to the top of the review file you just edited, so the
+next stage can find them without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-K-2.md` to a human
@@ -1179,22 +1326,22 @@ conversation rather than running a third round.**
 ## Stage 1 — Implement (Sonnet 5, medium thinking)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 3.4–3.5. (1) Prepare nuget.org publication of `Granville.Rpc.*`: package
-metadata (description, tags, repo URL, license, README embedding), a `publish.ps1` that pushes
-with an API key I will supply — stop before actually pushing. (2) Docs curation: promote
-`src/Rpc/docs/Differences-from-Orleans.md` to a first-class, current, user-facing document
-(verify each claim against the post-Phase-1 code); move bug-diary/historical docs under
-`historical/`; refresh `src/Rpc/README.md` (stale July-2025 benchmark framing, Quick Start code
-accuracy) and sample READMEs; ensure `granville/README.md` status section reflects Phase 1–2
-outcomes. Alpha honesty: every user-facing doc states what is and isn't Orleans semantics and
-current limitations.
+Implement ROADMAP 3.4–3.5. (1) Prepare nuget.org publication of `Granville.Rpc.*`:
+package metadata (description, tags, repo URL, license, README embedding), a
+`publish.ps1` that pushes with an API key I will supply — stop before actually pushing.
+(2) Docs curation: promote `src/Rpc/docs/Differences-from-Orleans.md` to a first-class,
+current, user-facing document (verify each claim against the post-Phase-1 code); move
+bug-diary/historical docs under `historical/`; refresh `src/Rpc/README.md` (stale
+July-2025 benchmark framing, Quick Start code accuracy) and sample READMEs; ensure
+`granville/README.md` status section reflects Phase 1–2 outcomes. Alpha honesty: every
+user-facing doc states what is and isn't Orleans semantics and current limitations.
 --
 
 ---
@@ -1204,15 +1351,18 @@ current limitations.
 Report path: `granville/docs/reviews/WP-L-1.md`
 
 --
-Fact-check pass over every user-facing doc touched or referenced by commits `{range}`
-(`granville/README.md`, `src/Rpc/README.md`, `src/Rpc/docs/Differences-from-Orleans.md`, sample
-READMEs, package metadata/README embedding). Every capability claim must be traceable to code or
-a passing test — for each claim, either cite the file/test that backs it or list it as
-unverifiable. Check specifically for claims that were true before Phase 1 but are now stale
-(e.g. anything about dispatch, delivery modes, reconnection, activation semantics that Phase 1
-changed). Confirm the alpha-honesty requirement: limitations and Orleans-semantics differences
-are stated plainly, not buried. Report findings ranked by severity; do not fix anything unless I
-ask. Save your full findings verbatim to `granville/docs/reviews/WP-L-1.md`.
+Fact-check pass over every user-facing doc touched or referenced by commits (identify
+them yourself via `git log --oneline` — they're the most recent commits on this branch
+touching the relevant paths for this stage) (`granville/README.md`, `src/Rpc/README.md`,
+`src/Rpc/docs/Differences-from-Orleans.md`, sample READMEs, package metadata/README
+embedding). Every capability claim must be traceable to code or a passing test — for
+each claim, either cite the file/test that backs it or list it as unverifiable. Check
+specifically for claims that were true before Phase 1 but are now stale (e.g. anything
+about dispatch, delivery modes, reconnection, activation semantics that Phase 1
+changed). Confirm the alpha-honesty requirement: limitations and Orleans-semantics
+differences are stated plainly, not buried. Report findings ranked by severity; do not
+fix anything unless I ask. Save your full findings verbatim to
+`granville/docs/reviews/WP-L-1.md`.
 --
 
 ---
@@ -1220,19 +1370,23 @@ ask. Save your full findings verbatim to `granville/docs/reviews/WP-L-1.md`.
 ## Stage 3 — Fix pass, round 1 (Sonnet 5) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-L (publish + docs curation). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-L entry and the fix loop) and the validator report at `granville/docs/reviews/WP-L-1.md`. For
-each unverifiable or stale claim: either find the code/test that backs it and cite it, or correct
-the doc to match reality, or mark it disputed with reasoning if you believe the validator missed
-the supporting evidence. Update `granville/docs/reviews/WP-L-1.md` in place with the disposition
-of every finding. Commit in logical chunks.
+Fix pass for WP-L (publish + docs curation). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-L entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-L-1.md`. For each unverifiable or stale
+claim: either find the code/test that backs it and cite it, or correct the doc to match
+reality, or mark it disputed with reasoning if you believe the validator missed the
+supporting evidence. Update `granville/docs/reviews/WP-L-1.md` in place with the
+disposition of every finding. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
@@ -1242,10 +1396,14 @@ of every finding. Commit in logical chunks.
 Report path: `granville/docs/reviews/WP-L-2.md`
 
 --
-Fresh fact-check pass. Read `granville/docs/reviews/WP-L-1.md` (now annotated with dispositions)
-and the fix commits `{range}`. Re-verify every claim in the touched docs against code/tests once
-more, independent of the round-1 list. Report anything still unverifiable or stale; if everything
-checks out, say so plainly. Save your full findings verbatim to `granville/docs/reviews/WP-L-2.md`.
+Fresh fact-check pass. Read `granville/docs/reviews/WP-L-1.md` (now annotated with
+dispositions) and the fix commits (identify them yourself via `git log --oneline` — look
+for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix session should
+have prepended to the top of the review file; if that note is missing, they're the most
+recent commits made since the prior review). Re-verify every claim in the touched docs
+against code/tests once more, independent of the round-1 list. Report anything still
+unverifiable or stale; if everything checks out, say so plainly. Save your full findings
+verbatim to `granville/docs/reviews/WP-L-2.md`.
 --
 
 ---
@@ -1253,16 +1411,20 @@ checks out, say so plainly. Save your full findings verbatim to `granville/docs/
 ## Stage 5 — Fix pass, round 2 (Sonnet 5) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-L, round 2 — last automated round. Read `granville/docs/reviews/WP-L-2.md` and
-the disposition history in `WP-L-1.md`. Correct remaining stale/unverifiable claims; update
-`granville/docs/reviews/WP-L-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-L, round 2 — last automated round. Read
+`granville/docs/reviews/WP-L-2.md` and the disposition history in `WP-L-1.md`. Correct
+remaining stale/unverifiable claims; update `granville/docs/reviews/WP-L-2.md` in place
+with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real issues: stop. Bring `WP-L-2.md` to a human conversation. Remember:
@@ -1277,22 +1439,23 @@ it — no automated stage in this package is authorized to actually push to nuge
 ## Stage 1 — Implement (Opus 4.8, 1M context, extended thinking; delegate zone-specific debugging to the `shooter-zone-debugger` agent as needed)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-ROADMAP Phase 4. Framework Phase 1 has landed; now stabilize the Shooter. (1) Re-test each issue
-in `granville/samples/Rpc/issues/` and `KNOWN-ISSUES.md` against current bits — close what
-WP-C/WP-D fixed, with evidence. (2) Decompose
+ROADMAP Phase 4. Framework Phase 1 has landed; now stabilize the Shooter. (1) Re-test
+each issue in `granville/samples/Rpc/issues/` and `KNOWN-ISSUES.md` against current bits
+— close what WP-C/WP-D fixed, with evidence. (2) Decompose
 `Shooter.Client.Common/GranvilleRpcGameClientService.cs` (4,285 LOC): delete hand-rolled
-reconnect/health logic superseded by the framework (see the WP-D proposal's deletability notes),
-extract zone-transition UX logic into focused classes, remove `[CHAT_DEBUG]`-era logging and
-reflection probes. (3) Chase remaining criticals (client hang 42–45s, zone-transition deadlock)
-using `granville/samples/Rpc/docs/` debugging guides; use the `sh:*` skills to run and analyze.
-Goal: `run-tests.sh --simple` green + a 15-minute 3-bot soak with zero deadlocks/hangs in logs.
+reconnect/health logic superseded by the framework (see the WP-D proposal's deletability
+notes), extract zone-transition UX logic into focused classes, remove `[CHAT_DEBUG]`-era
+logging and reflection probes. (3) Chase remaining criticals (client hang 42–45s,
+zone-transition deadlock) using `granville/samples/Rpc/docs/` debugging guides; use the
+`sh:*` skills to run and analyze. Goal: `run-tests.sh --simple` green + a 15-minute
+3-bot soak with zero deadlocks/hangs in logs.
 --
 
 ---
@@ -1302,14 +1465,16 @@ Goal: `run-tests.sh --simple` green + a 15-minute 3-bot soak with zero deadlocks
 Report path: `granville/docs/reviews/WP-M-1.md`
 
 --
-Read `granville/samples/Rpc/issues/` and `KNOWN-ISSUES.md` as they now stand after commits
-`{range}`. Re-run the 15-minute 3-bot soak yourself (fresh instance) and grep logs for the
-failure signatures previously listed in each issue file. For every issue marked closed/resolved
-in this change, confirm the evidence is real and reproducible, not just asserted. Confirm
-`run-tests.sh --simple` is actually green. Spot-check that
-`GranvilleRpcGameClientService.cs`'s decomposition didn't silently drop functionality (compare
-behavior, not just line count). Report findings ranked by severity, including any issue that was
-marked closed but isn't; do not fix anything unless I ask. Save your full findings verbatim to
+Read `granville/samples/Rpc/issues/` and `KNOWN-ISSUES.md` as they now stand after
+commits (identify them yourself via `git log --oneline` — they're the most recent
+commits on this branch touching the relevant paths for this stage). Re-run the 15-minute
+3-bot soak yourself (fresh instance) and grep logs for the failure signatures previously
+listed in each issue file. For every issue marked closed/resolved in this change,
+confirm the evidence is real and reproducible, not just asserted. Confirm `run-tests.sh
+--simple` is actually green. Spot-check that `GranvilleRpcGameClientService.cs`'s
+decomposition didn't silently drop functionality (compare behavior, not just line
+count). Report findings ranked by severity, including any issue that was marked closed
+but isn't; do not fix anything unless I ask. Save your full findings verbatim to
 `granville/docs/reviews/WP-M-1.md`.
 --
 
@@ -1318,19 +1483,23 @@ marked closed but isn't; do not fix anything unless I ask. Save your full findin
 ## Stage 3 — Fix pass, round 1 (Opus 4.8, 1M context, extended thinking) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-M (Shooter stabilization). Read `granville/docs/AI-PROMPTING-PLAN-2026-07.md`
-(WP-M entry and the fix loop) and the validator report at `granville/docs/reviews/WP-M-1.md`. For
-each finding, in order of severity: independently verify it (re-run the soak, re-check the issue)
-before changing anything; fix confirmed findings; mark disputed with reasoning otherwise, and be
-honest if an issue you thought was closed isn't. Update `granville/docs/reviews/WP-M-1.md` in
-place with the disposition of every finding. Commit in logical chunks.
+Fix pass for WP-M (Shooter stabilization). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-M entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP-M-1.md`. For each finding, in order of
+severity: independently verify it (re-run the soak, re-check the issue) before changing
+anything; fix confirmed findings; mark disputed with reasoning otherwise, and be honest
+if an issue you thought was closed isn't. Update `granville/docs/reviews/WP-M-1.md` in
+place with the disposition of every finding. Commit in logical chunks. Then prepend a
+`Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the
+commits you just made) to the top of the review file you just edited, so the next stage
+can find them without being told.
 --
 
 ---
@@ -1340,11 +1509,14 @@ place with the disposition of every finding. Commit in logical chunks.
 Report path: `granville/docs/reviews/WP-M-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-M-1.md` (now annotated with dispositions) and the
-fix commits `{range}`. Re-run the 15-minute 3-bot soak once more and `run-tests.sh --simple`.
-Verify each original finding's disposition holds. Report anything that doesn't hold up; if
-everything verifies clean, say so plainly. Save your full findings verbatim to
-`granville/docs/reviews/WP-M-2.md`.
+Fresh review. Read `granville/docs/reviews/WP-M-1.md` (now annotated with dispositions)
+and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
+commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
+to the top of the review file; if that note is missing, they're the most recent commits
+made since the prior review). Re-run the 15-minute 3-bot soak once more and
+`run-tests.sh --simple`. Verify each original finding's disposition holds. Report
+anything that doesn't hold up; if everything verifies clean, say so plainly. Save your
+full findings verbatim to `granville/docs/reviews/WP-M-2.md`.
 --
 
 ---
@@ -1352,16 +1524,20 @@ everything verifies clean, say so plainly. Save your full findings verbatim to
 ## Stage 5 — Fix pass, round 2 (Opus 4.8, 1M context, extended thinking) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-M, round 2 — last automated round. Read `granville/docs/reviews/WP-M-2.md` and
-the disposition history in `WP-M-1.md`. Fix confirmed remaining findings; update
-`granville/docs/reviews/WP-M-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP-M, round 2 — last automated round. Read
+`granville/docs/reviews/WP-M-2.md` and the disposition history in `WP-M-1.md`. Fix
+confirmed remaining findings; update `granville/docs/reviews/WP-M-2.md` in place with
+dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings (especially a still-open critical): stop.
@@ -1377,22 +1553,23 @@ Bring `WP-M-2.md` to a human conversation rather than running a third round.**
 ## Stage 1 — Implement (Fable 5, high effort)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
 Implement ROADMAP Phase 5 security item / D9. In `src/Rpc/Orleans.Rpc.Security/`
-(`PskEncryptedTransport`): when PSK is configured, reject unauthenticated/non-handshake traffic
-outright — the current pass-through-unencrypted fallback is a downgrade vulnerability;
-pass-through becomes an explicit `AllowUnencrypted` opt-in flagged as insecure in docs. Add server
-authentication to the handshake (mutual proof, not just client-proves-to-server); review the
-single `_clientHandshakeCompletion` field for multi-connection correctness; check nonce/replay
-handling in the AES-GCM usage. OpenSpec proposal first (`change-id: enforce-psk-encryption`) since
-this changes security behavior. Tests: unauthenticated client is rejected; downgrade attempt
-fails; wrong-PSK fails cleanly; replayed handshake fails.
+(`PskEncryptedTransport`): when PSK is configured, reject unauthenticated/non-handshake
+traffic outright — the current pass-through-unencrypted fallback is a downgrade
+vulnerability; pass-through becomes an explicit `AllowUnencrypted` opt-in flagged as
+insecure in docs. Add server authentication to the handshake (mutual proof, not just
+client-proves-to-server); review the single `_clientHandshakeCompletion` field for
+multi-connection correctness; check nonce/replay handling in the AES-GCM usage. OpenSpec
+proposal first (`change-id: enforce-psk-encryption`) since this changes security
+behavior. Tests: unauthenticated client is rejected; downgrade attempt fails; wrong-PSK
+fails cleanly; replayed handshake fails.
 --
 
 ---
@@ -1402,16 +1579,19 @@ fails; wrong-PSK fails cleanly; replayed handshake fails.
 Report path: `openspec/changes/enforce-psk-encryption/reviews/validation-1.md`
 
 --
-Adversarially attack the PSK transport in `src/Rpc/Orleans.Rpc.Security/` at commits `{range}`:
-attempt downgrade, replay, reflection, wrong-key, and connection-confusion attacks in test form.
-Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D9 and the OpenSpec change
-`openspec/changes/enforce-psk-encryption/` first for the intended threat model. Also run the
-repo's `/security-review` skill over the diff. Your job is to break this, not admire it: try
-every angle — multi-connection races on handshake state, nonce reuse, timing side-channels in the
-comparison logic, and whether `AllowUnencrypted` can be tricked on when it shouldn't be. Build the
-solution, run the test suite under `test/Rpc/`, and write at least two new attack-simulation tests.
-Report findings ranked by severity; do not fix anything unless I ask. Save your full findings
-verbatim to `openspec/changes/enforce-psk-encryption/reviews/validation-1.md`.
+Adversarially attack the PSK transport in `src/Rpc/Orleans.Rpc.Security/` at commits
+(identify them yourself via `git log --oneline` — they're the most recent commits on
+this branch touching the relevant paths for this stage): attempt downgrade, replay,
+reflection, wrong-key, and connection-confusion attacks in test form. Read
+`granville/docs/CRITICAL-REVIEW-2026-07.md` item D9 and the OpenSpec change
+`openspec/changes/enforce-psk-encryption/` first for the intended threat model. Also run
+the repo's `/security-review` skill over the diff. Your job is to break this, not admire
+it: try every angle — multi-connection races on handshake state, nonce reuse, timing
+side-channels in the comparison logic, and whether `AllowUnencrypted` can be tricked on
+when it shouldn't be. Build the solution, run the test suite under `test/Rpc/`, and
+write at least two new attack-simulation tests. Report findings ranked by severity; do
+not fix anything unless I ask. Save your full findings verbatim to
+`openspec/changes/enforce-psk-encryption/reviews/validation-1.md`.
 --
 
 ---
@@ -1419,22 +1599,26 @@ verbatim to `openspec/changes/enforce-psk-encryption/reviews/validation-1.md`.
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-N (`enforce-psk-encryption`). Security findings get zero benefit of the doubt:
-read `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-N entry and the fix loop), the OpenSpec
-change `openspec/changes/enforce-psk-encryption/`, and the validator report at
-`openspec/changes/enforce-psk-encryption/reviews/validation-1.md`. For each finding, in order of
-severity: independently verify it (reproduce the attack) before changing anything; if you believe
-a finding is not exploitable, you must demonstrate why with a test proving the attack fails against
-current code, not just assert it. Fix confirmed findings with tests. Update
-`openspec/changes/enforce-psk-encryption/reviews/validation-1.md` in place with the disposition of
-every finding. Commit in logical chunks.
+Fix pass for WP-N (`enforce-psk-encryption`). Security findings get zero benefit of the
+doubt: read `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-N entry and the fix loop),
+the OpenSpec change `openspec/changes/enforce-psk-encryption/`, and the validator report
+at `openspec/changes/enforce-psk-encryption/reviews/validation-1.md`. For each finding,
+in order of severity: independently verify it (reproduce the attack) before changing
+anything; if you believe a finding is not exploitable, you must demonstrate why with a
+test proving the attack fails against current code, not just assert it. Fix confirmed
+findings with tests. Update
+`openspec/changes/enforce-psk-encryption/reviews/validation-1.md` in place with the
+disposition of every finding. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
@@ -1446,12 +1630,16 @@ Report path: `openspec/changes/enforce-psk-encryption/reviews/validation-2.md`
 --
 Fresh adversarial security review. Read
 `openspec/changes/enforce-psk-encryption/reviews/validation-1.md` (now annotated with
-dispositions) and the fix commits `{range}`. For each original finding, verify the claimed
-disposition: fixed items have a test proving the attack now fails and that it succeeded pre-fix;
-rejected items' proof-of-non-exploitability holds up to your own scrutiny. Then run a full fresh
-attack pass of your own against the PSK transport, independent of the round-1 list, plus the
-`/security-review` skill again. Report anything that doesn't hold up; if all dispositions verify
-and no new attack surface appears, say so plainly. Save your full findings verbatim to
+dispositions) and the fix commits (identify them yourself via `git log --oneline` — look
+for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix session should
+have prepended to the top of the review file; if that note is missing, they're the most
+recent commits made since the prior review). For each original finding, verify the
+claimed disposition: fixed items have a test proving the attack now fails and that it
+succeeded pre-fix; rejected items' proof-of-non-exploitability holds up to your own
+scrutiny. Then run a full fresh attack pass of your own against the PSK transport,
+independent of the round-1 list, plus the `/security-review` skill again. Report
+anything that doesn't hold up; if all dispositions verify and no new attack surface
+appears, say so plainly. Save your full findings verbatim to
 `openspec/changes/enforce-psk-encryption/reviews/validation-2.md`.
 --
 
@@ -1460,19 +1648,22 @@ and no new attack surface appears, say so plainly. Save your full findings verba
 ## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
-Constraints: keep upstream Orleans files untouched unless unavoidable (document any change in
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`); Granville RPC uses keyed DI ("rpc")
-to coexist with Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical
-chunks with conventional messages. Definition of done: code + tests passing + a short summary of
-what changed and what you verified.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-N, round 2 — this is the last automated round before this goes to a human
-conversation. Given this is security-critical, treat any surviving disputed finding as fixed
-unless you can prove otherwise with a test. Read
-`openspec/changes/enforce-psk-encryption/reviews/validation-2.md` and the disposition history in
-`validation-1.md`. Fix confirmed remaining findings; update `validation-2.md` in place with
-dispositions. Commit in logical chunks.
+Fix pass for WP-N, round 2 — this is the last automated round before this goes to a
+human conversation. Given this is security-critical, treat any surviving disputed
+finding as fixed unless you can prove otherwise with a test. Read
+`openspec/changes/enforce-psk-encryption/reviews/validation-2.md` and the disposition
+history in `validation-1.md`. Fix confirmed remaining findings; update `validation-2.md`
+in place with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop — do not consider this package's
@@ -1489,18 +1680,20 @@ to WP-O (the upstream pitch) while this is open.**
 ## Stage 1 — Draft (Fable 5, high effort)
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first.
 
 Draft the dotnet/orleans pitch (ROADMAP Phase 5, critical-review D10 path 2). Read
-`granville/docs/FORK-EXIT-SPIKE.md` and the fork-machinery internal-API inventory (assessment §3
-/ critical review D10). Produce `granville/docs/upstream-pitch/DRAFT-ISSUE.md`: a GitHub
-discussion/issue proposing a supported extensibility surface for alternate transports/dispatchers
-— transport-neutral framing, concrete API list with per-API justification, published
-Granville.Rpc as the motivating case, offer to contribute and maintain. Tone: humble, concrete,
-zero entitlement; acknowledge maintainer support-cost concerns and propose the smallest viable
-surface (if the UnsafeAccessor spike succeeded, frame as "bless/stabilize this surface"). Include
-a short appendix mapping each requested API to what breaks without it. I will edit before posting
-— do not post anything.
+`granville/docs/FORK-EXIT-SPIKE.md` and the fork-machinery internal-API inventory
+(assessment §3 / critical review D10). Produce
+`granville/docs/upstream-pitch/DRAFT-ISSUE.md`: a GitHub discussion/issue proposing a
+supported extensibility surface for alternate transports/dispatchers — transport-neutral
+framing, concrete API list with per-API justification, published Granville.Rpc as the
+motivating case, offer to contribute and maintain. Tone: humble, concrete, zero
+entitlement; acknowledge maintainer support-cost concerns and propose the smallest
+viable surface (if the UnsafeAccessor spike succeeded, frame as "bless/stabilize this
+surface"). Include a short appendix mapping each requested API to what breaks without
+it. I will edit before posting — do not post anything.
 --
 
 ---
@@ -1511,13 +1704,14 @@ Report path: `granville/docs/upstream-pitch/red-team-1.md`
 
 --
 You are a skeptical dotnet/orleans maintainer encountering
-`granville/docs/upstream-pitch/DRAFT-ISSUE.md` for the first time. What's your first objection?
-Your second? Where does the draft fail to preempt them — vague API justifications, missing
-maintenance-burden answer, unclear scope creep risk, insufficient evidence the requester will
-actually maintain this? Also check factual grounding: does every claim in the draft trace back to
-`granville/docs/FORK-EXIT-SPIKE.md` or the critical review, or does it overreach? Be genuinely
-hard to convince — this is the audience the real draft has to survive. Save your full findings
-verbatim to `granville/docs/upstream-pitch/red-team-1.md`.
+`granville/docs/upstream-pitch/DRAFT-ISSUE.md` for the first time. What's your first
+objection? Your second? Where does the draft fail to preempt them — vague API
+justifications, missing maintenance-burden answer, unclear scope creep risk,
+insufficient evidence the requester will actually maintain this? Also check factual
+grounding: does every claim in the draft trace back to
+`granville/docs/FORK-EXIT-SPIKE.md` or the critical review, or does it overreach? Be
+genuinely hard to convince — this is the audience the real draft has to survive. Save
+your full findings verbatim to `granville/docs/upstream-pitch/red-team-1.md`.
 --
 
 ---
@@ -1525,14 +1719,16 @@ verbatim to `granville/docs/upstream-pitch/red-team-1.md`.
 ## Stage 3 — Revise (Fable 5, high effort) — only if Stage 2 found real objections
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first.
 
 Revise `granville/docs/upstream-pitch/DRAFT-ISSUE.md` against the red-team read at
-`granville/docs/upstream-pitch/red-team-1.md`. For each objection: address it directly in the
-draft (strengthen the justification, add the missing answer, narrow the scope) or, if you believe
-the objection is off-base for this audience, leave a note in `red-team-1.md` explaining why and
-leave the draft as-is on that point — do not silently ignore an objection. Update
-`red-team-1.md` in place with a disposition per objection. Do not post anything.
+`granville/docs/upstream-pitch/red-team-1.md`. For each objection: address it directly
+in the draft (strengthen the justification, add the missing answer, narrow the scope)
+or, if you believe the objection is off-base for this audience, leave a note in
+`red-team-1.md` explaining why and leave the draft as-is on that point — do not silently
+ignore an objection. Update `red-team-1.md` in place with a disposition per objection.
+Do not post anything.
 --
 
 ---
@@ -1542,11 +1738,13 @@ leave the draft as-is on that point — do not silently ignore an objection. Upd
 Report path: `granville/docs/upstream-pitch/red-team-2.md`
 
 --
-Fresh skeptical-maintainer read of the revised `granville/docs/upstream-pitch/DRAFT-ISSUE.md`.
-Read `granville/docs/upstream-pitch/red-team-1.md` (now annotated with dispositions) first, then
-react to the current draft as if seeing it for the first time. Are the round-1 objections
-genuinely addressed, or just reworded around? Raise any new objections a first-time reader would
-have. Save your full findings verbatim to `granville/docs/upstream-pitch/red-team-2.md`.
+Fresh skeptical-maintainer read of the revised
+`granville/docs/upstream-pitch/DRAFT-ISSUE.md`. Read
+`granville/docs/upstream-pitch/red-team-1.md` (now annotated with dispositions) first,
+then react to the current draft as if seeing it for the first time. Are the round-1
+objections genuinely addressed, or just reworded around? Raise any new objections a
+first-time reader would have. Save your full findings verbatim to
+`granville/docs/upstream-pitch/red-team-2.md`.
 --
 
 ---
@@ -1554,12 +1752,13 @@ have. Save your full findings verbatim to `granville/docs/upstream-pitch/red-tea
 ## Stage 5 — Final revise (Fable 5, high effort) — only if Stage 4 found real objections
 
 --
-Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and `CLAUDE.md` first.
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first.
 
 Final revision pass — this is the last automated round. Read
-`granville/docs/upstream-pitch/red-team-2.md` and the disposition history in `red-team-1.md`.
-Address remaining objections in `DRAFT-ISSUE.md` or record why you're leaving them, updating
-`red-team-2.md` in place. Do not post anything.
+`granville/docs/upstream-pitch/red-team-2.md` and the disposition history in
+`red-team-1.md`. Address remaining objections in `DRAFT-ISSUE.md` or record why you're
+leaving them, updating `red-team-2.md` in place. Do not post anything.
 --
 
 **After this: the draft is yours. Read it yourself regardless of how clean the red-team rounds
