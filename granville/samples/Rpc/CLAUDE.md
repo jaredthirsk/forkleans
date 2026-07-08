@@ -78,13 +78,15 @@ pwsh ./build-shooter-workaround.ps1
 - UDP game port: Dynamically assigned
 
 ### Current Limitations
-- Client uses HTTP polling instead of UDP RPC
 - Single-node Orleans cluster only
 - Basic physics and enemy AI
 - No persistence beyond session
 
+Note: the client communicates with ActionServers via UDP RPC (LiteNetLib/Ruffles), calling
+`GetWorldState()` on a 30 Hz timer and sending input via `UpdatePlayerInput*`. HTTP is used only
+for silo discovery/registration and health endpoints.
+
 ### Extension Points
-- Implement direct UDP client connection
 - Add more game mechanics
 - Enhance world simulation
 - Add multiplayer features
