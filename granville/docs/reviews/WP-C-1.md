@@ -1,3 +1,5 @@
+Fix commits: ad5e0f236..8f2958447
+
 # WP-C-1 — Adversarial review of the D8 transport-hardening commits
 
 ## Fix-pass dispositions (2026-07-09, Sonnet 5)
