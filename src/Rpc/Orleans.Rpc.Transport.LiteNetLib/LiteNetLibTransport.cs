@@ -1,5 +1,6 @@
 using System;
-using System.Collections.Generic;
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -30,8 +31,16 @@ namespace Granville.Rpc.Transport.LiteNetLib
         private bool _isServer;
         private bool _disposed;
         private int _serverPort;
-        private readonly Dictionary<int, IPEndPoint> _peerEndpoints = new();
-        private readonly Dictionary<int, NetPeer> _peers = new();
+
+        // Peer state is mutated from LiteNetLib's internal receive thread (events are
+        // dispatched unsynced - see StartAsync/ConnectAsync) and read from arbitrary
+        // caller threads issuing sends, so these must be safe for concurrent access.
+        // Keyed by both connection id (for SendToConnectionAsync, the primary path) and
+        // by the peer's full remote endpoint - address AND port - so two different
+        // clients behind the same NAT/public IP are never confused with one another
+        // (D8 NAT-collision bug).
+        private readonly ConcurrentDictionary<int, NetPeer> _peers = new();
+        private readonly ConcurrentDictionary<IPEndPoint, NetPeer> _peersByEndpoint = new();
 
         public event EventHandler<RpcDataReceivedEventArgs> DataReceived;
         public event EventHandler<RpcConnectionEventArgs> ConnectionEstablished;
@@ -61,7 +70,14 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 AutoRecycle = true,
                 EnableStatistics = true,
                 UnconnectedMessagesEnabled = false,
-                NatPunchEnabled = false
+                NatPunchEnabled = false,
+                // Dispatch Connect/Disconnect/Receive/etc. directly from LiteNetLib's own
+                // receive/logic threads instead of queuing them for a polling loop to drain.
+                // This removes the up-to-15ms latency a fixed poll interval injects on every
+                // receive (ROADMAP 1.4 / D8) - LiteNetLib already runs its own background
+                // threads for socket I/O once Start() is called, so there is nothing left for
+                // an external poll loop to do except add latency.
+                UnsyncedEvents = true
             };
 
             if (!_netManager.Start(endpoint.Port))
@@ -70,9 +86,6 @@ namespace Granville.Rpc.Transport.LiteNetLib
             }
 
             _logger.LogInformation("LiteNetLib transport started on {Endpoint}", endpoint);
-
-            // Start polling thread
-            _ = Task.Run(() => PollEvents(cancellationToken), cancellationToken);
 
             return Task.CompletedTask;
         }
@@ -93,7 +106,9 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 AutoRecycle = true,
                 EnableStatistics = true,
                 UnconnectedMessagesEnabled = false,
-                NatPunchEnabled = false
+                NatPunchEnabled = false,
+                // See StartAsync for why: event-driven dispatch instead of a poll loop.
+                UnsyncedEvents = true
             };
 
             _logger.LogTrace("Starting NetManager in client mode");
@@ -103,10 +118,6 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 throw new InvalidOperationException("Failed to start LiteNetLib in client mode");
             }
             _logger.LogTrace("NetManager started successfully in client mode");
-
-            // Start polling thread
-            _logger.LogTrace("Starting event polling thread");
-            _ = Task.Run(() => PollEvents(cancellationToken), cancellationToken);
 
             // Connect to the server
             _logger.LogTrace("Initiating connection to {Address}:{Port}", remoteEndpoint.Address, remoteEndpoint.Port);
@@ -172,22 +183,13 @@ namespace Granville.Rpc.Transport.LiteNetLib
                     $"Outbound RPC message of {data.Length} bytes exceeds the configured MaxPacketSize of {_options.MaxPacketSize} bytes.");
             }
 
-            // For server mode, find the peer by endpoint
+            // For server mode, find the peer by its full remote endpoint (address AND port -
+            // never address alone, which would confuse two clients behind the same NAT/public
+            // IP, see D8). O(1) dictionary lookup instead of a per-send linear scan.
             NetPeer peer = null;
             if (_isServer)
             {
-                // Use the stored peers dictionary instead of relying on endpoint matching
-                // Since we don't know the client port, we'll use the most recently connected peer
-                // or find by partial matching (address only)
-                foreach (var kvp in _peers)
-                {
-                    var p = kvp.Value;
-                    if (p.ConnectionState == ConnectionState.Connected && p.Address.Equals(remoteEndpoint.Address))
-                    {
-                        peer = p;
-                        break;
-                    }
-                }
+                _peersByEndpoint.TryGetValue(remoteEndpoint, out peer);
             }
             else
             {
@@ -203,11 +205,12 @@ namespace Granville.Rpc.Transport.LiteNetLib
             }
 
             var deliveryMethod = LiteNetLibDeliveryMethodMapper.ToDeliveryMethod(deliveryMode);
-            var dataArray = data.ToArray();
-            peer.Send(dataArray, deliveryMethod);
+            // LiteNetLib's Span overload copies the payload into its own pooled packet buffer
+            // synchronously before returning, so no intermediate array is needed here.
+            peer.Send(data.Span, deliveryMethod);
 
             // Track statistics
-            _networkStatisticsTracker?.RecordPacketSent(dataArray.Length);
+            _networkStatisticsTracker?.RecordPacketSent(data.Length);
 
             return Task.CompletedTask;
         }
@@ -233,7 +236,7 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 throw new ArgumentException($"Invalid connection ID: {connectionId}");
             }
 
-            var peer = _peers.GetValueOrDefault(peerId);
+            _peers.TryGetValue(peerId, out var peer);
             if (peer == null || peer.ConnectionState != ConnectionState.Connected)
             {
                 _logger.LogWarning("No connected peer available for connection ID {ConnectionId}. Connection state: {State}",
@@ -242,28 +245,21 @@ namespace Granville.Rpc.Transport.LiteNetLib
             }
 
             var deliveryMethod = LiteNetLibDeliveryMethodMapper.ToDeliveryMethod(deliveryMode);
-            var dataArray = data.ToArray();
 
-            _logger.LogTrace("SendToConnectionAsync: Sending {ByteCount} bytes to peer {PeerId} (connectionId: {ConnectionId}) via {DeliveryMethod}, peer state: {State}",
-                dataArray.Length, peerId, connectionId, deliveryMethod, peer.ConnectionState);
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                _logger.LogTrace("SendToConnectionAsync: Sending {ByteCount} bytes to peer {PeerId} (connectionId: {ConnectionId}) via {DeliveryMethod}, peer state: {State}",
+                    data.Length, peerId, connectionId, deliveryMethod, peer.ConnectionState);
+            }
 
-            peer.Send(dataArray, deliveryMethod);
-
-            _logger.LogTrace("SendToConnectionAsync: Send completed to peer {PeerId}", peerId);
+            // LiteNetLib's Span overload copies the payload into its own pooled packet buffer
+            // synchronously before returning, so no intermediate array is needed here.
+            peer.Send(data.Span, deliveryMethod);
 
             // Track statistics
-            _networkStatisticsTracker?.RecordPacketSent(dataArray.Length);
+            _networkStatisticsTracker?.RecordPacketSent(data.Length);
 
             return Task.CompletedTask;
-        }
-
-        private async void PollEvents(CancellationToken cancellationToken)
-        {
-            while (!cancellationToken.IsCancellationRequested && _netManager != null)
-            {
-                _netManager.PollEvents();
-                await Task.Delay(15, cancellationToken);
-            }
         }
 
         #region INetEventListener Implementation
@@ -271,22 +267,25 @@ namespace Granville.Rpc.Transport.LiteNetLib
         public void OnPeerConnected(NetPeer peer)
         {
             var connectionId = peer.Id.ToString();
-            // LiteNetLib doesn't expose the client's actual port, so we use Address with port 0
-            var endpoint = new IPEndPoint(peer.Address, 0);
-            _peerEndpoints[peer.Id] = endpoint;
+            // NetPeer derives from IPEndPoint and carries the real remote address AND port -
+            // using anything less than the full endpoint here is exactly the NAT-collision bug
+            // D8 calls out (two clients behind the same public IP would otherwise be
+            // indistinguishable).
+            var endpoint = new IPEndPoint(peer.Address, peer.Port);
             _peers[peer.Id] = peer;
-            _logger.LogInformation("Peer connected: {PeerId} from {Address} (using peer ID for connection tracking)", connectionId, peer.Address);
+            _peersByEndpoint[endpoint] = peer;
+            _logger.LogInformation("Peer connected: {PeerId} from {Endpoint}", connectionId, endpoint);
             ConnectionEstablished?.Invoke(this, new RpcConnectionEventArgs(endpoint, connectionId));
         }
 
         public void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo)
         {
             var connectionId = peer.Id.ToString();
-            var endpoint = _peerEndpoints.GetValueOrDefault(peer.Id, new IPEndPoint(peer.Address, 0));
-            _peerEndpoints.Remove(peer.Id);
-            _peers.Remove(peer.Id);
-            _logger.LogInformation("Peer disconnected: {PeerId} from {Address}, Reason: {Reason}", 
-                connectionId, peer.Address, disconnectInfo.Reason);
+            var endpoint = new IPEndPoint(peer.Address, peer.Port);
+            _peers.TryRemove(peer.Id, out _);
+            _peersByEndpoint.TryRemove(endpoint, out _);
+            _logger.LogInformation("Peer disconnected: {PeerId} from {Endpoint}, Reason: {Reason}",
+                connectionId, endpoint, disconnectInfo.Reason);
             ConnectionClosed?.Invoke(this, new RpcConnectionEventArgs(endpoint, connectionId));
         }
 
@@ -297,25 +296,32 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
         public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channelNumber, DeliveryMethod deliveryMethod)
         {
+            var length = reader.AvailableBytes;
+            // Rent instead of allocating a fresh byte[] per receive (D8). Safe to return the
+            // buffer as soon as this method returns: every current DataReceived subscriber in
+            // this codebase (RpcServer, RpcConnection, PskEncryptedTransport) either forwards
+            // the event synchronously or fully copies/deserializes the payload before its first
+            // await, so nothing observes the memory past this synchronous dispatch.
+            var rented = ArrayPool<byte>.Shared.Rent(length);
             try
             {
-                var data = new byte[reader.AvailableBytes];
-                reader.GetBytes(data, reader.AvailableBytes);
-                var endpoint = _peerEndpoints.GetValueOrDefault(peer.Id, new IPEndPoint(peer.Address, 0));
-                
+                reader.GetBytes(rented, length);
+                var endpoint = new IPEndPoint(peer.Address, peer.Port);
+
                 // Track statistics
-                _networkStatisticsTracker?.RecordPacketReceived(data.Length);
-                
-                var eventArgs = new RpcDataReceivedEventArgs(endpoint, data)
+                _networkStatisticsTracker?.RecordPacketReceived(length);
+
+                var eventArgs = new RpcDataReceivedEventArgs(endpoint, new ReadOnlyMemory<byte>(rented, 0, length))
                 {
                     ConnectionId = peer.Id.ToString()
                 };
-                
+
                 DataReceived?.Invoke(this, eventArgs);
             }
             finally
             {
                 reader.Recycle();
+                ArrayPool<byte>.Shared.Return(rented);
             }
         }
 
@@ -327,8 +333,11 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
         public void OnNetworkLatencyUpdate(NetPeer peer, int latency)
         {
-            _logger.LogTrace("Latency update for peer {PeerId}: {Latency}ms", peer.Id, latency);
-            
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                _logger.LogTrace("Latency update for peer {PeerId}: {Latency}ms", peer.Id, latency);
+            }
+
             // Track statistics
             _networkStatisticsTracker?.RecordLatency(latency);
         }

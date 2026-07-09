@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,7 +28,12 @@ namespace Granville.Rpc.Transport.LiteNetLib
         private readonly LiteNetLibOptions _liteNetLibOptions;
         private readonly INetworkStatisticsTracker _networkStatisticsTracker;
         private NetManager _netManager;
-        private NetPeer _serverPeer;
+
+        // Written from OnPeerConnected/OnPeerDisconnected, which fire on LiteNetLib's internal
+        // receive thread once UnsyncedEvents is set (see ConnectAsync), and read from arbitrary
+        // caller threads issuing sends - volatile so a send on another thread observes an
+        // up-to-date value instead of a stale cached read.
+        private volatile NetPeer _serverPeer;
         private bool _disposed;
         private TaskCompletionSource<bool> _connectionTcs;
         private IPEndPoint _serverEndpoint;
@@ -68,7 +74,11 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 AutoRecycle = true,
                 EnableStatistics = _liteNetLibOptions.EnableStatistics,
                 UnconnectedMessagesEnabled = false,
-                NatPunchEnabled = _liteNetLibOptions.EnableNatPunchthrough
+                NatPunchEnabled = _liteNetLibOptions.EnableNatPunchthrough,
+                // Dispatch Connect/Disconnect/Receive/etc. directly from LiteNetLib's own
+                // receive/logic threads instead of queuing them for a polling loop to drain.
+                // Removes the fixed polling-interval latency on every receive (ROADMAP 1.4 / D8).
+                UnsyncedEvents = true
             };
 
             if (!_netManager.Start())
@@ -77,9 +87,6 @@ namespace Granville.Rpc.Transport.LiteNetLib
             }
 
             _logger.LogInformation("LiteNetLib client transport started, connecting to {Endpoint}", remoteEndpoint);
-
-            // Start polling thread
-            var pollingTask = Task.Run(() => PollEvents(cancellationToken), cancellationToken);
 
             // Connect to server
             _serverEndpoint = remoteEndpoint;
@@ -134,11 +141,12 @@ namespace Granville.Rpc.Transport.LiteNetLib
             }
 
             var deliveryMethod = LiteNetLibDeliveryMethodMapper.ToDeliveryMethod(deliveryMode);
-            var dataArray = data.ToArray();
-            _serverPeer.Send(dataArray, deliveryMethod);
+            // LiteNetLib's Span overload copies the payload into its own pooled packet buffer
+            // synchronously before returning, so no intermediate array is needed here.
+            _serverPeer.Send(data.Span, deliveryMethod);
 
             // Track statistics
-            _networkStatisticsTracker?.RecordPacketSent(dataArray.Length);
+            _networkStatisticsTracker?.RecordPacketSent(data.Length);
 
             return Task.CompletedTask;
         }
@@ -148,36 +156,6 @@ namespace Granville.Rpc.Transport.LiteNetLib
             // For client transport, we only have one connection to the server
             // so we ignore the connectionId and send to the server
             return SendAsync(_serverEndpoint, data, deliveryMode, cancellationToken);
-        }
-
-        private async void PollEvents(CancellationToken cancellationToken)
-        {
-            _logger.LogDebug("Starting LiteNetLib polling loop with interval {IntervalMs}ms", _liteNetLibOptions.PollingIntervalMs);
-            var pollCount = 0;
-            
-            try
-            {
-                while (!cancellationToken.IsCancellationRequested && _netManager != null)
-                {
-                    pollCount++;
-                    if (pollCount % 1000 == 0) // Log every 1000 polls
-                    {
-                        _logger.LogDebug("LiteNetLib polling active, poll count: {PollCount}", pollCount);
-                    }
-                    
-                    _netManager.PollEvents();
-                    await Task.Delay(_liteNetLibOptions.PollingIntervalMs, cancellationToken);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error in LiteNetLib polling loop");
-                throw;
-            }
-            finally
-            {
-                _logger.LogDebug("LiteNetLib polling loop stopped after {PollCount} polls", pollCount);
-            }
         }
 
         #region INetEventListener Implementation
@@ -216,23 +194,27 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
         public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channelNumber, DeliveryMethod deliveryMethod)
         {
+            var length = reader.AvailableBytes;
+            // Rent instead of allocating a fresh byte[] per receive (D8). Safe to return the
+            // buffer as soon as this method returns: every current DataReceived subscriber in
+            // this codebase (RpcConnection, PskEncryptedTransport) either forwards the event
+            // synchronously or fully copies/deserializes the payload before its first await, so
+            // nothing observes the memory past this synchronous dispatch.
+            var rented = ArrayPool<byte>.Shared.Rent(length);
             try
             {
-                var data = new byte[reader.AvailableBytes];
-                reader.GetBytes(data, reader.AvailableBytes);
-                
-                _logger.LogDebug("LiteNetLib client received {ByteCount} bytes from server on channel {Channel} via {DeliveryMethod}", 
-                    data.Length, channelNumber, deliveryMethod);
-                
+                reader.GetBytes(rented, length);
+
+                if (_logger.IsEnabled(LogLevel.Trace))
+                {
+                    _logger.LogTrace("LiteNetLib client received {ByteCount} bytes from server on channel {Channel} via {DeliveryMethod}",
+                        length, channelNumber, deliveryMethod);
+                }
+
                 // Track statistics
-                _networkStatisticsTracker?.RecordPacketReceived(data.Length);
-                
-                var hasSubscribers = DataReceived != null;
-                _logger.LogDebug("DataReceived event has {SubscriberCount} subscribers", DataReceived?.GetInvocationList()?.Length ?? 0);
-                
-                DataReceived?.Invoke(this, new RpcDataReceivedEventArgs(_serverEndpoint, data));
-                
-                _logger.LogDebug("DataReceived event invoked successfully");
+                _networkStatisticsTracker?.RecordPacketReceived(length);
+
+                DataReceived?.Invoke(this, new RpcDataReceivedEventArgs(_serverEndpoint, new ReadOnlyMemory<byte>(rented, 0, length)));
             }
             catch (Exception ex)
             {
@@ -242,6 +224,7 @@ namespace Granville.Rpc.Transport.LiteNetLib
             finally
             {
                 reader.Recycle();
+                ArrayPool<byte>.Shared.Return(rented);
             }
         }
 
@@ -253,8 +236,11 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
         public void OnNetworkLatencyUpdate(NetPeer peer, int latency)
         {
-            _logger.LogTrace("Latency update for server: {Latency}ms", latency);
-            
+            if (_logger.IsEnabled(LogLevel.Trace))
+            {
+                _logger.LogTrace("Latency update for server: {Latency}ms", latency);
+            }
+
             // Track statistics
             _networkStatisticsTracker?.RecordLatency(latency);
         }
