@@ -109,14 +109,13 @@ namespace Granville.Rpc
                 request.MessageId);
 
             IInvokable? invokable = null;
-            // Transport-level failures (payload deserialization, authorization denial) have no
-            // resolved method to derive a delivery mode from; they default to ReliableOrdered so
-            // the client reliably learns about the failure.
-            var deliveryMode = RpcDeliveryMode.ReliableOrdered;
             try
             {
                 invokable = DeserializeInvokable(request);
-                deliveryMode = RpcDeliveryModeResolver.Resolve(invokable.GetMethod());
+                // Resolved mode is used only for the success-path response; every failure
+                // response (authorization denial, transport-level error) is hard-coded to
+                // ReliableOrdered below so the client reliably learns about the failure.
+                var deliveryMode = RpcDeliveryModeResolver.Resolve(invokable.GetMethod());
 
                 // Authorization check, resolved from the invokable's method metadata
                 if (_authorizationFilter != null)

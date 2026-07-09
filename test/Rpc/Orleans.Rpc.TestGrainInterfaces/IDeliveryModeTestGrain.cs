@@ -20,10 +20,10 @@ namespace Granville.Rpc.TestGrainInterfaces
         Task<string> UnattributedPing();
 
         // Decorated with RpcMethodAttribute for an unrelated property, DeliveryMode left at
-        // its default. Probes whether this behaves like UnattributedPing (both "no explicit
-        // choice made") or silently differs because RpcMethodAttribute.DeliveryMode's own
-        // property initializer (RpcDeliveryMode.Reliable) disagrees with
-        // RpcDeliveryModeResolver's no-attribute fallback (RpcDeliveryMode.ReliableOrdered).
+        // its default. Guards that this behaves like UnattributedPing (both "no explicit
+        // choice made"): RpcMethodAttribute.DeliveryMode's property initializer must stay in
+        // agreement with RpcDeliveryModeResolver's no-attribute fallback (both
+        // RpcDeliveryMode.ReliableOrdered) - they diverged once (WP-B-1 finding #2).
         [RpcMethod(MaxMessageSize = 32768)]
         Task<string> PartiallyAttributedPing();
     }
