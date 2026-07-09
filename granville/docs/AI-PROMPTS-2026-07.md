@@ -23,8 +23,10 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
 Status as of 2026-07-09: **WP-A is complete and archived** — all five stages ran; round-2 findings
 were fixed with tests and none disputed, so no human spec conversation was needed. The change lives
 at `openspec/changes/archive/2026-07-09-replace-method-dispatch-with-invokables/` (validation
-reports under its `reviews/`; promoted specs in `openspec/specs/`). Next per the calendar: WP-B,
-WP-C, or WP-F.
+reports under its `reviews/`; promoted specs in `openspec/specs/`). **WP-B is complete** (all five
+stages; round-2 dispositions recorded in `granville/docs/reviews/WP-B-2.md`). **WP-C is complete**
+(stages 1–4; round-2 re-validation came back clean so Stage 5 was not needed — see
+`granville/docs/reviews/WP-C-2.md`). Next per the calendar: WP-D or WP-F.
 
 ---
 ---
@@ -328,6 +330,11 @@ concurrent clients exchanging messages while connections churn, run under the ex
 test tree.
 --
 
+**Status: done.** Commits `4d280237d`..`779b56c92`. LiteNetLib is event-driven
+(`UnsyncedEvents`), pooled, endpoint-keyed; Ruffles mirrored as far as its API allows, but a
+defect inside Ruffles v11.1.9 (`ReliableOrderedChannel` resend throws on large messages) blocks
+the RPC handshake — documented, stress test skipped for Ruffles.
+
 ---
 
 ## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
@@ -349,6 +356,9 @@ connection churn under load, peer identity collision from the same IP different 
 Report findings ranked by severity; do not fix anything unless I ask. Save your full
 findings verbatim to `granville/docs/reviews/WP-C-1.md`.
 --
+
+**Status: done.** Five findings (one real LOW-MEDIUM concurrency defect: torn read of
+`_serverPeer` in the client send path; the rest latent/informational). Findings at the path above.
 
 ---
 
@@ -376,6 +386,10 @@ commits you just made) to the top of the review file you just edited, so the nex
 can find them without being told.
 --
 
+**Status: done.** Fix commits `ad5e0f236`..`8f2958447`; all five findings confirmed and fixed
+with tests (Finding 2's suggested fix was itself corrected — `NetPeer` inherits endpoint-only
+`Equals`, so removal uses `ReferenceEquals`). Dispositions in WP-C-1.md.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
@@ -395,6 +409,12 @@ concurrency pass of your own as if this were a first review. Report anything tha
 doesn't hold up; if all dispositions verify and no new issues appear, say so plainly.
 Save your full findings verbatim to `granville/docs/reviews/WP-C-2.md`.
 --
+
+**Status: done — clean.** All five round-1 dispositions verified (including pre-fix repro of
+Finding 1 and empirical confirmation that the `ReferenceEquals` correction was necessary). No
+new real issues; two non-blocking notes recorded in WP-C-2.md (pre-existing torn read of
+`_netManager` in the client-mode send path, and two wording imprecisions in dispositions).
+**Stage 5 skipped — not needed. WP-C closed.**
 
 ---
 
