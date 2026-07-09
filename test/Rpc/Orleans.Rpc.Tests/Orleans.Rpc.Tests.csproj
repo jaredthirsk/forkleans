@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\..\src\Rpc\Orleans.Rpc.Server\Orleans.Rpc.Server.csproj" />
     <ProjectReference Include="..\..\..\src\Rpc\Orleans.Rpc.Client\Orleans.Rpc.Client.csproj" />
     <ProjectReference Include="..\..\..\src\Rpc\Orleans.Rpc.Transport.LiteNetLib\Orleans.Rpc.Transport.LiteNetLib.csproj" />
+    <ProjectReference Include="..\..\..\src\Rpc\Orleans.Rpc.Transport.Ruffles\Orleans.Rpc.Transport.Ruffles.csproj" />
     <ProjectReference Include="..\Orleans.Rpc.TestGrainInterfaces\Orleans.Rpc.TestGrainInterfaces.csproj" />
     <ProjectReference Include="..\Orleans.Rpc.TestGrains\Orleans.Rpc.TestGrains.csproj" />
   </ItemGroup>
