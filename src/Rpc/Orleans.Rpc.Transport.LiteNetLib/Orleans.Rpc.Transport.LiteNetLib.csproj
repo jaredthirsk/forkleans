@@ -19,4 +19,11 @@
     <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Exposes internal helpers (e.g. LiteNetLibTransport.TryRemoveIfCurrent, WP-C-1 Finding 2)
+         to test/Rpc/Orleans.Rpc.Tests for direct, deterministic unit coverage of dictionary-level
+         concurrency invariants that are impractical to reproduce via real LiteNetLib event timing. -->
+    <InternalsVisibleTo Include="Granville.Rpc.Tests" />
+  </ItemGroup>
+
 </Project>

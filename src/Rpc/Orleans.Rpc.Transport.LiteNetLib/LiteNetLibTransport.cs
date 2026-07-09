@@ -282,11 +282,54 @@ namespace Granville.Rpc.Transport.LiteNetLib
         {
             var connectionId = peer.Id.ToString();
             var endpoint = new IPEndPoint(peer.Address, peer.Port);
-            _peers.TryRemove(peer.Id, out _);
-            _peersByEndpoint.TryRemove(endpoint, out _);
+            // Value-checked removal (WP-C-1 Finding 2): both NetPeer.Id and a client's source
+            // IPEndPoint can be reused by a subsequent reconnection. OnPeerConnected overwrites
+            // both dictionaries unconditionally, so if this disconnect event (for a now-stale
+            // peer) is ever processed after a newer connect event already overwrote the mapping,
+            // an unconditional TryRemove(key) would evict the newer, live peer instead of the
+            // stale one. Removing only if the current value is still this exact peer instance
+            // makes a stale disconnect a safe no-op instead.
+            TryRemoveIfCurrent(_peers, peer.Id, peer);
+            TryRemoveIfCurrent(_peersByEndpoint, endpoint, peer);
             _logger.LogInformation("Peer disconnected: {PeerId} from {Endpoint}, Reason: {Reason}",
                 connectionId, endpoint, disconnectInfo.Reason);
             ConnectionClosed?.Invoke(this, new RpcConnectionEventArgs(endpoint, connectionId));
+        }
+
+        /// <summary>
+        /// Removes <paramref name="key"/> from <paramref name="dictionary"/> only if it currently
+        /// still maps to <paramref name="expectedValue"/>, so a stale/reordered removal can never
+        /// evict a mapping a newer event has since overwritten (WP-C-1 Finding 2).
+        /// </summary>
+        /// <remarks>
+        /// Deliberately does <b>not</b> use <see cref="ConcurrentDictionary{TKey,TValue}"/>'s
+        /// built-in KeyValuePair-based conditional removal (<c>((ICollection&lt;...&gt;)dictionary).Remove(kvp)</c>
+        /// / <c>TryRemove(KeyValuePair)</c>): those compare the value via
+        /// <c>EqualityComparer&lt;NetPeer&gt;.Default</c>, and <see cref="NetPeer"/> inherits
+        /// <see cref="IPEndPoint"/>'s <c>Equals</c>/<c>GetHashCode</c>, which compare only address
+        /// and port - not identity. Two different <see cref="NetPeer"/> instances bound to the same
+        /// reused endpoint (exactly the scenario this method guards against for
+        /// <c>_peersByEndpoint</c>) would then compare as "equal", silently defeating the guard.
+        /// Discovered via <c>LiteNetLibPeerDictionaryEvictionTests</c> while verifying WP-C-1
+        /// Finding 2 - the validator's own suggested fix has this same gap. Comparing by reference
+        /// explicitly avoids it.
+        /// </remarks>
+        internal static bool TryRemoveIfCurrent<TKey>(ConcurrentDictionary<TKey, NetPeer> dictionary, TKey key, NetPeer expectedValue)
+            where TKey : notnull
+        {
+            if (dictionary.TryGetValue(key, out var current) && ReferenceEquals(current, expectedValue))
+            {
+                // A newer connect event could in principle overwrite this exact key between the
+                // check above and this removal; that residual window is a handful of machine
+                // instructions inside a single method call, versus the original bug's window
+                // spanning two independent, asynchronously-delivered network events - vanishingly
+                // narrow by comparison, and removing unconditionally by key here (rather than via
+                // the content-equality-based conditional remove) avoids re-introducing the same
+                // address/port aliasing hole this method exists to close.
+                return dictionary.TryRemove(key, out _);
+            }
+
+            return false;
         }
 
         public void OnNetworkError(IPEndPoint endPoint, SocketError socketError)
