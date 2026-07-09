@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -11,10 +12,50 @@ namespace Granville.Rpc.Transport.Ruffles
     /// </summary>
     public static class RufflesExtensions
     {
+        // WP-C-1 Finding 3: with the D8 MTU workaround, the RPC handshake (sent ReliableOrdered)
+        // hits a Ruffles 11.1.9 library defect in ReliableOrderedChannel's resend path
+        // (ArgumentException: Offset and length were out of bounds) for any handshake payload of
+        // realistic size - i.e. every real RPC connection attempt over Ruffles hangs until it times
+        // out. Rather than let a consumer discover that via a silent hung handshake, fail loudly and
+        // immediately at registration time. Remove this guard once the upstream Ruffles defect is
+        // fixed (see RufflesTransport.StartAsync/ConnectAsync comments and
+        // TransportStressTests.Ruffles_Many_Concurrent_Clients_Exchange_Messages_While_Connections_Churn's
+        // skip reason).
+        internal const string NotUsableMessage =
+            "The Ruffles RPC transport cannot currently complete a handshake for real traffic: " +
+            "it depends on a Ruffles 11.1.9 library defect fix (ReliableOrderedChannel's resend " +
+            "path throws for handshake-sized payloads - see src/Rpc/Orleans.Rpc.Transport.Ruffles/" +
+            "RufflesTransport.cs and granville/docs/reviews/WP-C-1.md, Finding 3). Use " +
+            "UseLiteNetLib() instead until that is resolved.";
+
         /// <summary>
         /// Configures the RPC server to use Ruffles transport.
         /// </summary>
+        /// <exception cref="NotSupportedException">
+        /// Always thrown today - see <see cref="NotUsableMessage"/>.
+        /// </exception>
         public static IRpcServerBuilder UseRuffles(this IRpcServerBuilder builder)
+        {
+            throw new NotSupportedException(NotUsableMessage);
+        }
+
+        /// <summary>
+        /// Configures the RPC client to use Ruffles transport.
+        /// </summary>
+        /// <exception cref="NotSupportedException">
+        /// Always thrown today - see <see cref="NotUsableMessage"/>.
+        /// </exception>
+        public static IRpcClientBuilder UseRuffles(this IRpcClientBuilder builder)
+        {
+            throw new NotSupportedException(NotUsableMessage);
+        }
+
+        /// <summary>
+        /// The registration logic <see cref="UseRuffles(IRpcServerBuilder)"/> ran before the guard
+        /// above was added. Restore this (and the client equivalent) once the underlying Ruffles
+        /// defect is fixed - see <see cref="NotUsableMessage"/>.
+        /// </summary>
+        private static IRpcServerBuilder RegisterServer(IRpcServerBuilder builder)
         {
             builder.Services.Configure<RpcTransportOptions>(options =>
             {
@@ -33,9 +74,11 @@ namespace Granville.Rpc.Transport.Ruffles
         }
 
         /// <summary>
-        /// Configures the RPC client to use Ruffles transport.
+        /// The registration logic <see cref="UseRuffles(IRpcClientBuilder)"/> ran before the guard
+        /// above was added. Restore this (and the server equivalent) once the underlying Ruffles
+        /// defect is fixed - see <see cref="NotUsableMessage"/>.
         /// </summary>
-        public static IRpcClientBuilder UseRuffles(this IRpcClientBuilder builder)
+        private static IRpcClientBuilder RegisterClient(IRpcClientBuilder builder)
         {
             builder.Services.Configure<RpcTransportOptions>(options =>
             {
