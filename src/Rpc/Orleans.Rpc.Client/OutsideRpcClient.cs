@@ -668,6 +668,16 @@ namespace Granville.Rpc
             var maxAttempts = 1 + Math.Max(0, _clientOptions.MaxRetryAttempts);
             for (var attempt = 1; ; attempt++)
             {
+                if (attempt > 1)
+                {
+                    // Mint a fresh correlation ID per physical attempt. The server echoes
+                    // RpcRequest.MessageId back as RpcResponse.RequestId, so reusing the original
+                    // attempt's ID here would let a late response to the abandoned attempt (which
+                    // was merely slow, not lost) be misattributed to this attempt's wait once its
+                    // TaskCompletionSource re-occupies the same dictionary slot.
+                    request.MessageId = Guid.NewGuid();
+                }
+
                 try
                 {
                     return await SendRequestAttemptAsync(request, deliveryMode, methodName);
