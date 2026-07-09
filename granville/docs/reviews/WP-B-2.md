@@ -1,3 +1,5 @@
+Fix commits: a78ae3da1..da25eb628
+
 # WP-B validation-2: verification of the WP-B-1 fix pass (ROADMAP 1.2 / D3)
 
 Fresh-session adversarial re-review. Scope: the three fix commits named in `WP-B-1.md`'s
