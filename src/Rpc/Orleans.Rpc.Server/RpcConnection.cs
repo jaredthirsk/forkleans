@@ -134,7 +134,13 @@ namespace Granville.Rpc
                             Success = false,
                             ErrorMessage = $"Authorization denied: {authResult.FailureReason}"
                         };
-                        await SendResponseAsync(errorResponse, deliveryMode);
+                        // Control-plane failure: always ReliableOrdered, regardless of the
+                        // invoked method's own delivery mode. If the method is Unreliable and
+                        // this denial were sent on the same unreliable channel, a dropped packet
+                        // would leave the client unaware of the denial - it would just time out
+                        // and (per the retry path) may retry into the same denial repeatedly
+                        // rather than failing fast with the actual reason.
+                        await SendResponseAsync(errorResponse, RpcDeliveryMode.ReliableOrdered);
                         return;
                     }
                 }
@@ -183,7 +189,9 @@ namespace Granville.Rpc
                 _logger.LogError(ex, "Error processing request {MessageId} for grain {GrainId}: {ErrorMessage}",
                     request.MessageId, request.GrainId, ex.Message);
 
-                // Transport-level error: no grain Response object exists for this failure
+                // Transport-level error: no grain Response object exists for this failure.
+                // Always ReliableOrdered - see the authorization-denial path above for why
+                // control-plane failures must not ride the invoked method's own delivery mode.
                 var errorResponse = new Protocol.RpcResponse
                 {
                     RequestId = request.MessageId,
@@ -191,7 +199,7 @@ namespace Granville.Rpc
                     ErrorMessage = ex.Message
                 };
 
-                await SendResponseAsync(errorResponse, deliveryMode);
+                await SendResponseAsync(errorResponse, RpcDeliveryMode.ReliableOrdered);
             }
             finally
             {
