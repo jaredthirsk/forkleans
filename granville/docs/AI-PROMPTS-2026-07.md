@@ -20,9 +20,11 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
   `Fix commits: <first>..<last>` line to the top of the review file it edits, so the next
   stage can locate the right commits without you doing anything.
 
-Status as of 2026-07-08: **WP-A is implemented and round-1 validation is complete** — findings are
-at `openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-1.md`. Start there
-(WP-A / Stage 3).
+Status as of 2026-07-09: **WP-A is complete and archived** — all five stages ran; round-2 findings
+were fixed with tests and none disputed, so no human spec conversation was needed. The change lives
+at `openspec/changes/archive/2026-07-09-replace-method-dispatch-with-invokables/` (validation
+reports under its `reviews/`; promoted specs in `openspec/specs/`). Next per the calendar: WP-B,
+WP-C, or WP-F.
 
 ---
 ---
@@ -111,6 +113,9 @@ made) to the top of the review file you just edited, so the next stage can find 
 without being told.
 --
 
+**Status: done.** Fix commits `d73d04297`..`926f3fe41`; dispositions in validation-1.md
+(findings 1–5 fixed, 6 deferred to ROADMAP 1.8, 7 rejected).
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking)
@@ -133,6 +138,9 @@ up; if all dispositions verify and no new issues appear, say so plainly. Save yo
 findings verbatim to
 `openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-2.md`.
 --
+
+**Status: done.** All round-1 dispositions verified; two new findings (N1 handshake fail-open
+regression, N2 spec/streaming-path inconsistency) at the path above.
 
 ---
 
@@ -159,6 +167,9 @@ without being told. If you find yourself disputing a finding for reasons similar
 round-1 dispute, flag that explicitly in your summary — it may mean the spec itself
 needs the human's input, not another fix.
 --
+
+**Status: done.** Fix commits `983527e90`..`69ff55f75`; both findings confirmed and fixed with
+tests, none disputed. Change archived 2026-07-09 (`openspec archive`) — WP-A closed.
 
 **If Stage 4's re-validation (round 2) still surfaces real, undisputed findings after Stage 5: stop.
 Do not run a third automated round. Bring `validation-2.md` to a human conversation to resolve the
