@@ -129,7 +129,14 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
         public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
-            if (_serverPeer == null || _serverPeer.ConnectionState != ConnectionState.Connected)
+            // Snapshot the volatile field into a local once (WP-C-1 Finding 1). _serverPeer is
+            // written to null concurrently by OnPeerDisconnected on LiteNetLib's own thread
+            // (UnsyncedEvents = true). Re-reading the field across the null-check, the
+            // ConnectionState check, and the Send call below would let a disconnect landing
+            // between any two of those reads turn the intended InvalidOperationException into a
+            // NullReferenceException instead - see LiteNetLibClientTransportRaceTests.
+            var peer = _serverPeer;
+            if (peer == null || peer.ConnectionState != ConnectionState.Connected)
             {
                 throw new InvalidOperationException("Not connected to server.");
             }
@@ -143,7 +150,7 @@ namespace Granville.Rpc.Transport.LiteNetLib
             var deliveryMethod = LiteNetLibDeliveryMethodMapper.ToDeliveryMethod(deliveryMode);
             // LiteNetLib's Span overload copies the payload into its own pooled packet buffer
             // synchronously before returning, so no intermediate array is needed here.
-            _serverPeer.Send(data.Span, deliveryMethod);
+            peer.Send(data.Span, deliveryMethod);
 
             // Track statistics
             _networkStatisticsTracker?.RecordPacketSent(data.Length);
