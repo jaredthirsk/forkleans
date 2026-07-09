@@ -213,6 +213,17 @@ something transport-appropriate, and never retry a method whose resolved deliver
 the default change deserves a `!` breaking-change marker and a release note. Neither `a8999cf58`'s
 option audit nor `WP-B-1.md` surfaced this.
 
+**Disposition: FIXED** (commit `a78ae3da1`, marked `!` as a breaking change). `MaxRetryAttempts`
+now defaults to `0`, so retries are opt-in and the shipped default restores at-most-once dispatch
+and a single-`RequestTimeoutMs` failure latency. `SendRequestAsync` short-circuits `maxAttempts` to
+1 when the resolved delivery mode is `Unreliable` (`OutsideRpcClient.cs:672`), so an
+`[RpcMethod(Unreliable)]` method is never replayed regardless of configuration. Covered by
+`RetryPolicyTests`. The suggestion to lower `RetryDelayMs` was **not** taken: with retries now
+opt-in, a consumer who sets `MaxRetryAttempts > 0` is choosing the retry semantics deliberately,
+and 1000ms remains a defensible starting point for them to tune; changing it would alter behavior
+for that opt-in caller without evidence about what value is right. Left at 1000ms with the
+XML comment documenting that it only applies when `MaxRetryAttempts` is above 0.
+
 ### N2. [MEDIUM] `RetryCorrelationTests` silently depends on a known defect (D5) and will fail — looking like a retry regression — the moment that defect is fixed
 
 **Where:** `test/Rpc/Orleans.Rpc.Tests/RetryCorrelationTests.cs` +
@@ -243,6 +254,14 @@ deadline — a ~40–50ms budget on a machine under load. Five consecutive local
 first call and the fast retry do not need to overlap on one activation, or widen the retry's timeout
 so the margin isn't ~7%.
 
+**Disposition: DEFERRED, and tracked** (commit `da25eb628`). Tracked in `granville/ROADMAP.md` row
+**1.2b**, which names the rework explicitly and ties it to 1.5's per-activation gate. The test's own
+doc comment (`RetryCorrelationTests.cs:26-36`) now carries the D5 dependency, so whoever lands 1.5
+and sees the `TimeoutException` is told, at the failure site, that this is a stale test rather than
+a regression in `240101086`. Not restructured now, on purpose: the correct restructuring depends on
+what 1.5 chooses for the opt-out-reentrancy attribute, which does not exist yet. The thin ~40–50ms
+CI margin is accepted for the interval — five consecutive local runs passed at 773–785ms.
+
 ### N3. [LOW] The server-side half of D3 is correct but has no permanent test
 
 D3's central claim is that both sides map the attribute to a transport channel. `test/Rpc` asserts
@@ -257,6 +276,11 @@ really does use the method's own mode in both cases. So this is a coverage gap, 
 about ten lines to make permanent, and it directly guards the half of D3 that regressing would be
 hardest to notice (a silent downgrade of every response to `ReliableOrdered` would break nothing
 functionally, only performance).
+
+**Disposition: FIXED** (commit `5540002e8`). The probe was made permanent as
+`test/Rpc/Orleans.Rpc.Tests/ServerResponseDeliveryModeTests.cs`, asserting that a server's *success*
+response for `[RpcMethod(Unreliable)]` goes out `Unreliable` and that a `ReliableOrdered` method's
+does not. This closes the server-side half of D3 against silent downgrade.
 
 ### N4. [LOW] Doc rot introduced by the fixes, at exactly the two places a reader looks
 
@@ -275,6 +299,14 @@ functionally, only performance).
   differs because ... property initializer (RpcDeliveryMode.Reliable)"*). That initializer is now
   `ReliableOrdered`.
 
+**Disposition: FIXED** (commits `a78ae3da1`, `da25eb628`). All three sites corrected.
+`SendRequestAsync`'s XML comment no longer claims a retry re-sends the request verbatim; it now
+states that each attempt carries a fresh `MessageId`, and documents the retry-policy defaults
+introduced by N1's fix. `RpcConnection`'s delivery-mode local is declared where it is resolved and
+its comment no longer describes failure paths as deriving from it (they hard-code `ReliableOrdered`),
+which also removes the dead initializer. `IDeliveryModeTestGrain`'s probe comment no longer asserts
+the fixed bug in the present tense.
+
 ### N5. [LOW — pre-existing, not a regression] The outer catch can emit a second response for the same request
 
 If the success-path `SendResponseAsync(response, deliveryMode)` (`RpcConnection.cs:185`) throws —
@@ -289,6 +321,13 @@ Flagging it because `e0b853f14` moved this path onto `ReliableOrdered`, making t
 *guaranteed* to arrive rather than best-effort, and because the `MaxPacketSize` guard — one of the
 four untested behaviors in the deferred list above — is what makes it reachable. Not asserted as
 broken; no test written.
+
+**Disposition: DEFERRED, and tracked** in `granville/ROADMAP.md` row **1.2b**, under *Behavior*.
+Not fixed here: the finding is pre-existing rather than a regression from WP-B, and it poses a
+design question (is the second response a bug or a diagnostic?) that this fix pass has no mandate to
+settle. It stays with 1.2b rather than 1.5 because what makes it reachable is the `MaxPacketSize`
+outbound guard — already the first item in that row — not turn-based execution. Whichever way it is
+resolved, it needs a test, and today it has none.
 
 ---
 
@@ -310,3 +349,19 @@ sites, and a pre-existing double-response path).
 
 All temporary probe tests written during this review were removed; the working tree is clean and the
 suite is back to 50/50.
+
+---
+
+## Round-2 dispositions (fix pass, commits `a78ae3da1..da25eb628`)
+
+| Finding | Severity | Disposition |
+|---|---|---|
+| **N1** — retries on by default; `Unreliable` methods replayed | HIGH | **FIXED** — `a78ae3da1` (breaking, `!`): `MaxRetryAttempts` defaults to `0`; `Unreliable` never retried. `RetryPolicyTests` covers both. `RetryDelayMs` deliberately left at 1000ms. |
+| **N2** — `RetryCorrelationTests` depends on D5's concurrent dispatch | MEDIUM | **DEFERRED, tracked** — ROADMAP 1.2b; the D5 dependency is documented at the test's own doc comment so the future failure reads as a stale test, not a retry regression. |
+| **N3** — server-side success-response mode had no permanent test | LOW | **FIXED** — `5540002e8` promotes the probe to `ServerResponseDeliveryModeTests`. |
+| **N4** — doc rot at three sites | LOW | **FIXED** — `a78ae3da1`, `da25eb628`; all three comments corrected, dead initializer removed. |
+| **N5** — outer catch can emit a second response | LOW, pre-existing | **DEFERRED, tracked** — ROADMAP 1.2b (*Behavior*). A design question, not a WP-B regression; needs a test whichever way it resolves. |
+
+No round-2 finding was rejected or disputed. With N1's fix landed and N2/N5 tracked outside this
+document, **WP-B is closed**; the plan's stop rule (bring surviving undisputed findings to a human)
+is not triggered.
