@@ -7,7 +7,6 @@ namespace Granville.Rpc.TestGrainInterfaces
     /// <summary>
     /// Test grain interface for RPC communication.
     /// </summary>
-    [RpcConnection(PersistentConnection = true)]
     public interface IHelloGrain : IRpcGrainInterfaceWithStringKey
     {
         /// <summary>

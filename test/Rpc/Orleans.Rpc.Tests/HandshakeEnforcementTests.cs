@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 using Orleans.Configuration;
 using Orleans.Runtime;
 using Orleans.Serialization;
+using Granville.Rpc;
 using Granville.Rpc.Protocol;
 using Granville.Rpc.TestGrainInterfaces;
 using Granville.Rpc.TestGrains;
@@ -203,7 +204,7 @@ namespace Granville.Rpc.Tests
                 InvokablePayload = new byte[] { 0x01, 0x02, 0x03 },
                 TimeoutMs = 5000,
             };
-            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(request), CancellationToken.None);
+            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(request), RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
 
             var response = await responseTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -303,7 +304,7 @@ namespace Granville.Rpc.Tests
                 ClientId = "failed-handshake-probe",
                 ProtocolVersion = RpcProtocolVersion.Current,
             };
-            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(handshake), CancellationToken.None);
+            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(handshake), RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
 
             // The failed handshake produces no ack, so there is nothing to await; give the
             // server ample time to finish processing it before probing with a request (the
@@ -318,7 +319,7 @@ namespace Granville.Rpc.Tests
                 InvokablePayload = new byte[] { 0x01, 0x02, 0x03 },
                 TimeoutMs = 5000,
             };
-            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(request), CancellationToken.None);
+            await transport.SendAsync(endpoint, messageSerializer.SerializeMessage(request), RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
 
             var refusal = await responseTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
