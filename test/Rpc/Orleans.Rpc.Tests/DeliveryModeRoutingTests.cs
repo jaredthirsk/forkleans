@@ -178,5 +178,28 @@ namespace Granville.Rpc.Tests
             Assert.True(_recordedSends.TryDequeue(out var send));
             Assert.Equal(RpcDeliveryMode.ReliableOrdered, send);
         }
+
+        /// <summary>
+        /// Adversarial: a method decorated with <c>[RpcMethod]</c> for an unrelated property
+        /// (here <c>MaxMessageSize</c>), without ever setting <c>DeliveryMode</c>, has made no
+        /// more of an explicit delivery-mode choice than <see cref="UnattributedPing"/> above -
+        /// which the resolver defaults to ReliableOrdered. But <c>RpcDeliveryModeResolver</c>
+        /// only applies that default when the attribute is entirely absent; when the attribute
+        /// is present, it reads <c>RpcMethodAttribute.DeliveryMode</c>'s own property
+        /// initializer, which is <c>RpcDeliveryMode.Reliable</c> (unordered), not
+        /// ReliableOrdered. This asserts the documented "unattributed defaults to
+        /// ReliableOrdered" behavior should hold for any method that didn't explicitly choose a
+        /// mode - not just methods with no attribute at all.
+        /// </summary>
+        [Fact]
+        public async Task Method_Attributed_Without_Explicit_DeliveryMode_Also_Defaults_To_ReliableOrdered()
+        {
+            var grain = _client.GetGrain<IDeliveryModeTestGrain>("delivery-mode-partial-attr-probe");
+
+            await grain.PartiallyAttributedPing();
+
+            Assert.True(_recordedSends.TryDequeue(out var send));
+            Assert.Equal(RpcDeliveryMode.ReliableOrdered, send);
+        }
     }
 }

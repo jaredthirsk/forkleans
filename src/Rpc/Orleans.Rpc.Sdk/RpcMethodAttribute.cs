@@ -9,9 +9,13 @@ namespace Granville.Rpc
     public class RpcMethodAttribute : Attribute
     {
         /// <summary>
-        /// Gets or sets the delivery mode for this RPC method.
+        /// Gets or sets the delivery mode for this RPC method. Defaults to
+        /// <see cref="RpcDeliveryMode.ReliableOrdered"/> so that attributing a method for an
+        /// unrelated property (e.g. <see cref="MaxMessageSize"/>) without an explicit
+        /// <see cref="DeliveryMode"/> choice agrees with <see cref="RpcDeliveryModeResolver"/>'s
+        /// no-attribute default rather than silently downgrading ordering guarantees.
         /// </summary>
-        public RpcDeliveryMode DeliveryMode { get; set; } = RpcDeliveryMode.Reliable;
+        public RpcDeliveryMode DeliveryMode { get; set; } = RpcDeliveryMode.ReliableOrdered;
 
         /// <summary>
         /// Gets or sets whether this method supports IAsyncEnumerable responses.

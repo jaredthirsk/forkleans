@@ -14,5 +14,7 @@ namespace Granville.Rpc.TestGrains
         public Task<string> ReliableOrderedPing() => Task.FromResult("reliable-ordered-pong");
 
         public Task<string> UnattributedPing() => Task.FromResult("unattributed-pong");
+
+        public Task<string> PartiallyAttributedPing() => Task.FromResult("partially-attributed-pong");
     }
 }
