@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
+using Granville.Rpc;
 using Granville.Rpc.Security;
 using Granville.Rpc.Security.Configuration;
 using Granville.Rpc.Transport;
@@ -99,16 +100,16 @@ public class TokenAuthenticatedTransport : IRpcTransport, IConnectionUserAccesso
         return _innerTransport.StopAsync(cancellationToken);
     }
 
-    public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+    public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
     {
         // No encryption - pass through directly
-        return _innerTransport.SendAsync(remoteEndpoint, data, cancellationToken);
+        return _innerTransport.SendAsync(remoteEndpoint, data, deliveryMode, cancellationToken);
     }
 
-    public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+    public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
     {
         // No encryption - pass through directly
-        return _innerTransport.SendToConnectionAsync(connectionId, data, cancellationToken);
+        return _innerTransport.SendToConnectionAsync(connectionId, data, deliveryMode, cancellationToken);
     }
 
     private async void OnInnerDataReceived(object? sender, RpcDataReceivedEventArgs e)
@@ -238,7 +239,7 @@ public class TokenAuthenticatedTransport : IRpcTransport, IConnectionUserAccesso
         response[0] = MSG_TOKEN_CHALLENGE;
         session.Challenge.CopyTo(response.AsSpan(1));
 
-        await _innerTransport.SendAsync(e.RemoteEndPoint, response, CancellationToken.None);
+        await _innerTransport.SendAsync(e.RemoteEndPoint, response, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
         _logger.LogDebug("[TokenAuth] Sent CHALLENGE to {Endpoint}", e.RemoteEndPoint);
     }
 
@@ -285,7 +286,7 @@ public class TokenAuthenticatedTransport : IRpcTransport, IConnectionUserAccesso
         response[0] = MSG_TOKEN_RESPONSE;
         responseHash.CopyTo(response.AsSpan(1));
 
-        await _innerTransport.SendAsync(e.RemoteEndPoint, response, CancellationToken.None);
+        await _innerTransport.SendAsync(e.RemoteEndPoint, response, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
         _logger.LogDebug("[TokenAuth] Sent RESPONSE to {Endpoint}", e.RemoteEndPoint);
 
         // Wait for ACK (don't mark as authenticated until ACK received)
@@ -333,7 +334,7 @@ public class TokenAuthenticatedTransport : IRpcTransport, IConnectionUserAccesso
 
         // Send ACK
         var ack = new byte[] { MSG_TOKEN_ACK };
-        await _innerTransport.SendAsync(e.RemoteEndPoint, ack, CancellationToken.None);
+        await _innerTransport.SendAsync(e.RemoteEndPoint, ack, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
 
         // Notify connection established
         ConnectionEstablished?.Invoke(this, new RpcConnectionEventArgs(e.RemoteEndPoint)
@@ -378,7 +379,7 @@ public class TokenAuthenticatedTransport : IRpcTransport, IConnectionUserAccesso
         packet[0] = MSG_TOKEN_REJECT;
         msgBytes.CopyTo(packet.AsSpan(1));
 
-        await _innerTransport.SendAsync(endpoint, packet, CancellationToken.None);
+        await _innerTransport.SendAsync(endpoint, packet, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
     }
 
     private async Task PerformClientHandshakeAsync(IPEndPoint remoteEndpoint, CancellationToken cancellationToken)
@@ -393,7 +394,7 @@ public class TokenAuthenticatedTransport : IRpcTransport, IConnectionUserAccesso
         BinaryPrimitives.WriteInt32LittleEndian(hello.AsSpan(1, 4), identityBytes.Length);
         identityBytes.CopyTo(hello.AsSpan(5));
 
-        await _innerTransport.SendAsync(remoteEndpoint, hello, cancellationToken);
+        await _innerTransport.SendAsync(remoteEndpoint, hello, RpcDeliveryMode.ReliableOrdered, cancellationToken);
         _logger.LogDebug("[TokenAuth] Sent HELLO to {Endpoint}", remoteEndpoint);
 
         // Wait for authentication to complete

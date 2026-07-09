@@ -296,7 +296,19 @@ namespace Granville.Rpc
             {
                 // Connect to the server - now all event handlers are ready
                 _logger.LogTrace("RPC Client: About to call transport.ConnectAsync for {ServerId} at {Endpoint}", serverId, endpoint);
-                await transport.ConnectAsync(endpoint, cancellationToken);
+                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    connectCts.CancelAfter(_clientOptions.ConnectionTimeoutMs);
+                    try
+                    {
+                        await transport.ConnectAsync(endpoint, connectCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        throw new TimeoutException(
+                            $"Timed out connecting to RPC server {serverId} at {endpoint} after {_clientOptions.ConnectionTimeoutMs}ms");
+                    }
+                }
                 _logger.LogTrace("RPC Client: transport.ConnectAsync completed successfully for {ServerId}", serverId);
 
                 // Send handshake
@@ -595,7 +607,7 @@ namespace Granville.Rpc
             
             _logger.LogInformation("Sent handshake to server {ServerId}", connection.ServerId);
             _logger.LogTrace("RPC Client SendHandshake: About to call connection.SendAsync");
-            var sendTask = connection.SendAsync(data, CancellationToken.None);
+            var sendTask = connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             _logger.LogTrace("RPC Client SendHandshake: connection.SendAsync call initiated");
             return sendTask;
         }
@@ -643,7 +655,34 @@ namespace Granville.Rpc
             // TODO: Implement reconnection logic if needed
         }
 
-        internal async Task<Protocol.RpcResponse> SendRequestAsync(Protocol.RpcRequest request, string methodName = "unknown")
+        /// <summary>
+        /// Sends a request, retrying on timeout up to <see cref="RpcClientOptions.MaxRetryAttempts"/>
+        /// additional times with <see cref="RpcClientOptions.RetryDelayMs"/> between attempts. Only
+        /// timeouts are retried (not e.g. serialization or authorization failures, which would fail
+        /// identically on every attempt). Note: a retry re-sends the request verbatim, so a grain
+        /// method whose original response was merely lost or slow (rather than never processed) may
+        /// be invoked more than once - non-idempotent methods should account for this.
+        /// </summary>
+        internal async Task<Protocol.RpcResponse> SendRequestAsync(Protocol.RpcRequest request, RpcDeliveryMode deliveryMode, string methodName = "unknown")
+        {
+            var maxAttempts = 1 + Math.Max(0, _clientOptions.MaxRetryAttempts);
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await SendRequestAttemptAsync(request, deliveryMode, methodName);
+                }
+                catch (TimeoutException) when (attempt < maxAttempts)
+                {
+                    _logger.LogWarning(
+                        "Request {MessageId} ({MethodName}) timed out on attempt {Attempt}/{MaxAttempts}; retrying after {DelayMs}ms",
+                        request.MessageId, methodName, attempt, maxAttempts, _clientOptions.RetryDelayMs);
+                    await Task.Delay(_clientOptions.RetryDelayMs);
+                }
+            }
+        }
+
+        private async Task<Protocol.RpcResponse> SendRequestAttemptAsync(Protocol.RpcRequest request, RpcDeliveryMode deliveryMode, string methodName)
         {
             EnsureConnected();
 
@@ -687,7 +726,7 @@ namespace Granville.Rpc
                     new KeyValuePair<string, object?>("method.name", methodName),
                     new KeyValuePair<string, object?>("server.id", connection.ServerId));
                     
-                await connection.SendAsync(data, CancellationToken.None);
+                await connection.SendAsync(data, deliveryMode, CancellationToken.None);
 
                 // Wait for response with timeout
                 using (var cts = new CancellationTokenSource(request.TimeoutMs))
@@ -740,7 +779,7 @@ namespace Granville.Rpc
             // Determine which connection to use based on message type
             if (message is Protocol.RpcRequest request)
             {
-                return await SendRequestAsync(request);
+                return await SendRequestAsync(request, RpcDeliveryMode.ReliableOrdered);
             }
             else if (message is Protocol.RpcAsyncEnumerableRequest asyncEnumReq)
             {
@@ -785,7 +824,7 @@ namespace Granville.Rpc
                 // Serialize and send the message
                 var messageSerializer = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>();
                 var messageData = messageSerializer.SerializeMessage(message);
-                await connection.SendAsync(messageData, CancellationToken.None);
+                await connection.SendAsync(messageData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
                 
                 // Wait for response with timeout
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -859,11 +898,12 @@ namespace Granville.Rpc
         internal async Task<Response> InvokeAsync(GrainId grainId, GrainInterfaceType interfaceType, IInvokable invokable, int? targetZoneId)
         {
             var methodName = invokable.GetMethodName();
+            var deliveryMode = RpcDeliveryModeResolver.Resolve(invokable.GetMethod());
 
             // One isolated session per message: value-oriented serialization across
             // independent client/server runtimes.
             var payload = _sessionFactory.SerializeWithIsolatedSession<object>(_serializer, invokable);
-            var timeout = invokable.GetDefaultResponseTimeout() ?? TimeSpan.FromSeconds(30);
+            var timeout = invokable.GetDefaultResponseTimeout() ?? TimeSpan.FromMilliseconds(_clientOptions.RequestTimeoutMs);
 
             var request = new Protocol.RpcRequest
             {
@@ -875,10 +915,10 @@ namespace Granville.Rpc
                 TargetZoneId = targetZoneId
             };
 
-            _logger.LogTrace("Sending RPC request {MessageId} for grain {GrainId} method {MethodName}, payload {PayloadSize} bytes",
-                request.MessageId, grainId, methodName, payload.Length);
+            _logger.LogTrace("Sending RPC request {MessageId} for grain {GrainId} method {MethodName}, payload {PayloadSize} bytes, delivery mode {DeliveryMode}",
+                request.MessageId, grainId, methodName, payload.Length, deliveryMode);
 
-            var response = await SendRequestAsync(request, methodName);
+            var response = await SendRequestAsync(request, deliveryMode, methodName);
 
             if (!response.Success)
             {

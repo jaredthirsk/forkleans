@@ -11,32 +11,21 @@ namespace Granville.Rpc.Configuration
         public string TransportType { get; set; } = "LiteNetLib";
 
         /// <summary>
-        /// Gets or sets the maximum packet size in bytes.
+        /// Gets or sets the maximum packet size in bytes. Outbound sends exceeding this size
+        /// are rejected by the transport rather than silently fragmented or dropped.
         /// </summary>
         public int MaxPacketSize { get; set; } = 1024 * 64; // 64KB
 
         /// <summary>
-        /// Gets or sets the send buffer size.
-        /// </summary>
-        public int SendBufferSize { get; set; } = 1024 * 1024; // 1MB
-
-        /// <summary>
-        /// Gets or sets the receive buffer size.
-        /// </summary>
-        public int ReceiveBufferSize { get; set; } = 1024 * 1024; // 1MB
-
-        /// <summary>
-        /// Gets or sets whether to enable reliable delivery.
-        /// </summary>
-        public bool EnableReliableDelivery { get; set; } = true;
-
-        /// <summary>
-        /// Gets or sets the retry count for reliable messages.
+        /// Gets or sets the retry count for reliable messages. Honored by the Ruffles transport
+        /// (maps to its per-channel resend attempt limit); LiteNetLib has no equivalent knob
+        /// (it resends until acknowledged or the peer disconnect timeout elapses).
         /// </summary>
         public int ReliableRetryCount { get; set; } = 3;
 
         /// <summary>
-        /// Gets or sets the retry timeout in milliseconds.
+        /// Gets or sets the minimum delay between reliable packet resend attempts, in
+        /// milliseconds. Honored by the Ruffles transport only (see <see cref="ReliableRetryCount"/>).
         /// </summary>
         public int ReliableRetryTimeoutMs { get; set; } = 1000;
     }

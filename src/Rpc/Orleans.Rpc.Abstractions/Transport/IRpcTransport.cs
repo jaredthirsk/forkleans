@@ -2,6 +2,7 @@ using System;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Granville.Rpc;
 
 namespace Granville.Rpc.Transport
 {
@@ -26,14 +27,14 @@ namespace Granville.Rpc.Transport
         Task StopAsync(CancellationToken cancellationToken);
 
         /// <summary>
-        /// Sends data to a remote endpoint.
+        /// Sends data to a remote endpoint using the given delivery mode.
         /// </summary>
-        Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
+        Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken);
 
         /// <summary>
-        /// Sends data to a specific connection ID (used by server).
+        /// Sends data to a specific connection ID (used by server) using the given delivery mode.
         /// </summary>
-        Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
+        Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken);
 
         /// <summary>
         /// Event raised when data is received.

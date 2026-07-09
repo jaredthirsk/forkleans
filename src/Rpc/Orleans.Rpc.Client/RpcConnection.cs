@@ -38,12 +38,12 @@ namespace Granville.Rpc
             _transport.ConnectionClosed += OnTransportConnectionClosed;
         }
 
-        public Task SendAsync(byte[] data, CancellationToken cancellationToken)
+        public Task SendAsync(byte[] data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             if (_disposed)
                 throw new ObjectDisposedException(nameof(RpcConnection));
 
-            return _transport.SendAsync(Endpoint, data, cancellationToken);
+            return _transport.SendAsync(Endpoint, data, deliveryMode, cancellationToken);
         }
 
         private void OnTransportDataReceived(object sender, RpcDataReceivedEventArgs e)

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Granville.Rpc.Configuration;
+using Granville.Rpc;
 using Ruffles;
 using Ruffles.Configuration;
 using Ruffles.Connections;
@@ -20,6 +21,20 @@ namespace Granville.Rpc.Transport.Ruffles
     /// </summary>
     public class RufflesTransport : IRpcTransport
     {
+        // Channel indices into SocketConfig.ChannelTypes, shared by StartAsync and ConnectAsync
+        // (both sides must agree on the mapping) and by the RpcDeliveryMode -> channel mapping below.
+        private const byte ReliableChannel = 0;
+        private const byte UnreliableChannel = 1;
+        private const byte ReliableOrderedChannel = 2;
+
+        private static byte ToChannelId(RpcDeliveryMode deliveryMode) => deliveryMode switch
+        {
+            RpcDeliveryMode.Unreliable => UnreliableChannel,
+            RpcDeliveryMode.Reliable => ReliableChannel,
+            RpcDeliveryMode.ReliableOrdered => ReliableOrderedChannel,
+            _ => throw new ArgumentOutOfRangeException(nameof(deliveryMode), deliveryMode, null)
+        };
+
         private readonly ILogger<RufflesTransport> _logger;
         private readonly RpcTransportOptions _options;
         private RuffleSocket _socket;
@@ -51,11 +66,12 @@ namespace Granville.Rpc.Transport.Ruffles
                 DualListenPort = endpoint.Port,
                 IPv4ListenAddress = endpoint.Address,
                 ChallengeDifficulty = 0, // Disable challenge for simplicity
+                // Indices must match ReliableChannel/UnreliableChannel/ReliableOrderedChannel above.
                 ChannelTypes = new ChannelType[]
                 {
                     ChannelType.Reliable,
-                    ChannelType.ReliableSequenced,
-                    ChannelType.Unreliable
+                    ChannelType.Unreliable,
+                    ChannelType.ReliableOrdered
                 },
                 UseSimulator = false,
                 AllowUnconnectedMessages = false,
@@ -71,9 +87,9 @@ namespace Granville.Rpc.Transport.Ruffles
                 MaximumMTU = 4096,
                 ReliabilityWindowSize = 512,
                 ReliableAckFlowWindowSize = 1024,
-                ReliabilityMaxResendAttempts = 30,
+                ReliabilityMaxResendAttempts = _options.ReliableRetryCount,
                 ReliabilityResendRoundtripMultiplier = 1.2,
-                ReliabilityMinPacketResendDelay = 100,
+                ReliabilityMinPacketResendDelay = _options.ReliableRetryTimeoutMs,
                 ReliabilityMinAckResendDelay = 100,
                 EnableChannelUpdates = true,
                 LogicDelay = 0,
@@ -103,11 +119,13 @@ namespace Granville.Rpc.Transport.Ruffles
             var config = new SocketConfig
             {
                 ChallengeDifficulty = 0,
+                // Indices must match ReliableChannel/UnreliableChannel/ReliableOrderedChannel above,
+                // and must be identical to the server's StartAsync config.
                 ChannelTypes = new ChannelType[]
                 {
                     ChannelType.Reliable,
-                    ChannelType.ReliableSequenced,
-                    ChannelType.Unreliable
+                    ChannelType.Unreliable,
+                    ChannelType.ReliableOrdered
                 },
                 UseSimulator = false,
                 AllowUnconnectedMessages = false,
@@ -123,9 +141,9 @@ namespace Granville.Rpc.Transport.Ruffles
                 MaximumMTU = 4096,
                 ReliabilityWindowSize = 512,
                 ReliableAckFlowWindowSize = 1024,
-                ReliabilityMaxResendAttempts = 30,
+                ReliabilityMaxResendAttempts = _options.ReliableRetryCount,
                 ReliabilityResendRoundtripMultiplier = 1.2,
-                ReliabilityMinPacketResendDelay = 100,
+                ReliabilityMinPacketResendDelay = _options.ReliableRetryTimeoutMs,
                 ReliabilityMinAckResendDelay = 100,
                 EnableChannelUpdates = true,
                 LogicDelay = 0,
@@ -136,7 +154,7 @@ namespace Granville.Rpc.Transport.Ruffles
             };
 
             _socket = new RuffleSocket(config);
-            
+
             // Start polling thread
             _pollCancellation = new CancellationTokenSource();
             _ = Task.Run(() => PollEvents(_pollCancellation.Token), _pollCancellation.Token);
@@ -192,38 +210,49 @@ namespace Granville.Rpc.Transport.Ruffles
             return Task.CompletedTask;
         }
 
-        public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             if (_socket == null)
             {
                 throw new InvalidOperationException("Transport is not started.");
             }
 
+            if (data.Length > _options.MaxPacketSize)
+            {
+                throw new InvalidOperationException(
+                    $"Outbound RPC message of {data.Length} bytes exceeds the configured MaxPacketSize of {_options.MaxPacketSize} bytes.");
+            }
+
             Connection connection = null;
-            
+
             // Find connection by endpoint
             if (_endpointToConnection.TryGetValue(remoteEndpoint, out var connectionId))
             {
                 _connections.TryGetValue(connectionId, out connection);
             }
-            
+
             if (connection == null || connection.State != ConnectionState.Connected)
             {
                 throw new InvalidOperationException($"No active connection to {remoteEndpoint}");
             }
 
-            // Send data using reliable channel
             var dataArray = data.ToArray();
-            connection.Send(new ArraySegment<byte>(dataArray), 0, false, 0); // Channel 0 = Reliable, notificationKey = 0
+            connection.Send(new ArraySegment<byte>(dataArray), ToChannelId(deliveryMode), false, 0);
 
             return Task.CompletedTask;
         }
 
-        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             if (_socket == null)
             {
                 throw new InvalidOperationException("Transport is not started.");
+            }
+
+            if (data.Length > _options.MaxPacketSize)
+            {
+                throw new InvalidOperationException(
+                    $"Outbound RPC message of {data.Length} bytes exceeds the configured MaxPacketSize of {_options.MaxPacketSize} bytes.");
             }
 
             if (!_connectionIdMap.TryGetValue(connectionId, out var connId))
@@ -241,9 +270,8 @@ namespace Granville.Rpc.Transport.Ruffles
                 throw new InvalidOperationException($"Connection {connectionId} is not connected");
             }
 
-            // Send data using reliable channel
             var dataArray = data.ToArray();
-            connection.Send(new ArraySegment<byte>(dataArray), 0, false, 0); // Channel 0 = Reliable, notificationKey = 0
+            connection.Send(new ArraySegment<byte>(dataArray), ToChannelId(deliveryMode), false, 0);
 
             return Task.CompletedTask;
         }

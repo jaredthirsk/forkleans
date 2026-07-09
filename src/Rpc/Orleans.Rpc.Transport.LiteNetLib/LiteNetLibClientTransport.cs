@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Granville.Rpc.Configuration;
 using Granville.Rpc.Telemetry;
 using System.Net.Sockets;
+using Granville.Rpc;
 
 namespace Granville.Rpc.Transport.LiteNetLib
 {
@@ -119,28 +120,34 @@ namespace Granville.Rpc.Transport.LiteNetLib
             return Task.CompletedTask;
         }
 
-        public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             if (_serverPeer == null || _serverPeer.ConnectionState != ConnectionState.Connected)
             {
                 throw new InvalidOperationException("Not connected to server.");
             }
 
-            var deliveryMethod = _transportOptions.EnableReliableDelivery ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable;
+            if (data.Length > _transportOptions.MaxPacketSize)
+            {
+                throw new InvalidOperationException(
+                    $"Outbound RPC message of {data.Length} bytes exceeds the configured MaxPacketSize of {_transportOptions.MaxPacketSize} bytes.");
+            }
+
+            var deliveryMethod = LiteNetLibDeliveryMethodMapper.ToDeliveryMethod(deliveryMode);
             var dataArray = data.ToArray();
             _serverPeer.Send(dataArray, deliveryMethod);
-            
+
             // Track statistics
             _networkStatisticsTracker?.RecordPacketSent(dataArray.Length);
 
             return Task.CompletedTask;
         }
 
-        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             // For client transport, we only have one connection to the server
             // so we ignore the connectionId and send to the server
-            return SendAsync(_serverEndpoint, data, cancellationToken);
+            return SendAsync(_serverEndpoint, data, deliveryMode, cancellationToken);
         }
 
         private async void PollEvents(CancellationToken cancellationToken)

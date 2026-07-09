@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
+using Granville.Rpc;
 using Granville.Rpc.Security.Configuration;
 using Granville.Rpc.Transport;
 using Microsoft.Extensions.Logging;
@@ -117,7 +118,7 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         return _innerTransport.StopAsync(cancellationToken);
     }
 
-    public async Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+    public async Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
     {
         // Find session for this endpoint
         if (_endpointToConnection.TryGetValue(remoteEndpoint, out var connectionId) &&
@@ -126,27 +127,27 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         {
             // Encrypt and send
             var encrypted = session.Encrypt(data.Span);
-            await _innerTransport.SendAsync(remoteEndpoint, encrypted, cancellationToken);
+            await _innerTransport.SendAsync(remoteEndpoint, encrypted, deliveryMode, cancellationToken);
         }
         else
         {
             // No session or not established - send plaintext (for handshake messages)
-            await _innerTransport.SendAsync(remoteEndpoint, data, cancellationToken);
+            await _innerTransport.SendAsync(remoteEndpoint, data, deliveryMode, cancellationToken);
         }
     }
 
-    public async Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+    public async Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
     {
         if (_sessions.TryGetValue(connectionId, out var session) && session.IsEstablished)
         {
             // Encrypt and send
             var encrypted = session.Encrypt(data.Span);
-            await _innerTransport.SendToConnectionAsync(connectionId, encrypted, cancellationToken);
+            await _innerTransport.SendToConnectionAsync(connectionId, encrypted, deliveryMode, cancellationToken);
         }
         else
         {
             // No session - send plaintext
-            await _innerTransport.SendToConnectionAsync(connectionId, data, cancellationToken);
+            await _innerTransport.SendToConnectionAsync(connectionId, data, deliveryMode, cancellationToken);
         }
     }
 
@@ -332,7 +333,7 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         response[0] = MSG_CHALLENGE;
         session.Challenge.CopyTo(response.AsSpan(1));
 
-        await _innerTransport.SendAsync(e.RemoteEndPoint, response, CancellationToken.None);
+        await _innerTransport.SendAsync(e.RemoteEndPoint, response, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
         _logger.LogDebug("[PSK] Sent CHALLENGE to {Endpoint}", e.RemoteEndPoint);
     }
 
@@ -379,7 +380,7 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         response[0] = MSG_RESPONSE;
         responseHash.CopyTo(response.AsSpan(1));
 
-        await _innerTransport.SendAsync(e.RemoteEndPoint, response, CancellationToken.None);
+        await _innerTransport.SendAsync(e.RemoteEndPoint, response, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
         _logger.LogDebug("[PSK] Sent RESPONSE to {Endpoint}", e.RemoteEndPoint);
 
         // Derive session keys and mark as established (client side)
@@ -483,7 +484,7 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         packet[0] = MSG_HANDSHAKE_ERROR;
         msgBytes.CopyTo(packet.AsSpan(1));
 
-        await _innerTransport.SendAsync(endpoint, packet, CancellationToken.None);
+        await _innerTransport.SendAsync(endpoint, packet, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
     }
 
     private async Task PerformClientHandshakeAsync(IPEndPoint remoteEndpoint, CancellationToken cancellationToken)
@@ -502,7 +503,7 @@ public class PskEncryptedTransport : IRpcTransport, IConnectionUserAccessor
         BinaryPrimitives.WriteInt32LittleEndian(hello.AsSpan(1, 4), identityBytes.Length);
         identityBytes.CopyTo(hello.AsSpan(5));
 
-        await _innerTransport.SendAsync(remoteEndpoint, hello, cancellationToken);
+        await _innerTransport.SendAsync(remoteEndpoint, hello, RpcDeliveryMode.ReliableOrdered, cancellationToken);
         _logger.LogDebug("[PSK] Sent HELLO to {Endpoint}", remoteEndpoint);
 
         // Wait for handshake completion via HandleChallengeAsync callback

@@ -308,13 +308,13 @@ namespace Granville.Rpc
             // Use SendToConnectionAsync when we have a connection ID
             if (!string.IsNullOrEmpty(connectionId))
             {
-                await _transport.SendToConnectionAsync(connectionId, responseData, CancellationToken.None);
+                await _transport.SendToConnectionAsync(connectionId, responseData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
             else
             {
-                await _transport.SendAsync(remoteEndpoint, responseData, CancellationToken.None);
+                await _transport.SendAsync(remoteEndpoint, responseData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
-            
+
             stopwatch.Stop();
             RpcServerTelemetry.RecordHandshake(true, stopwatch.Elapsed.TotalMilliseconds, handshake.ClientId);
             
@@ -498,11 +498,11 @@ namespace Granville.Rpc
             // Use SendToConnectionAsync when we have a connection ID
             if (!string.IsNullOrEmpty(connectionId))
             {
-                await _transport.SendToConnectionAsync(connectionId, responseData, CancellationToken.None);
+                await _transport.SendToConnectionAsync(connectionId, responseData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
             else
             {
-                await _transport.SendAsync(remoteEndpoint, responseData, CancellationToken.None);
+                await _transport.SendAsync(remoteEndpoint, responseData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
         }
 

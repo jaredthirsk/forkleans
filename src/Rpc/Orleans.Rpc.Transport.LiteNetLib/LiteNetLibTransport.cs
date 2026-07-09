@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Granville.Rpc.Configuration;
 using Granville.Rpc.Telemetry;
+using Granville.Rpc;
 
 namespace Granville.Rpc.Transport.LiteNetLib
 {
@@ -158,11 +159,17 @@ namespace Granville.Rpc.Transport.LiteNetLib
             return Task.CompletedTask;
         }
 
-        public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        public Task SendAsync(IPEndPoint remoteEndpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             if (_netManager == null)
             {
                 throw new InvalidOperationException("Transport is not started.");
+            }
+
+            if (data.Length > _options.MaxPacketSize)
+            {
+                throw new InvalidOperationException(
+                    $"Outbound RPC message of {data.Length} bytes exceeds the configured MaxPacketSize of {_options.MaxPacketSize} bytes.");
             }
 
             // For server mode, find the peer by endpoint
@@ -190,15 +197,15 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
             if (peer == null || peer.ConnectionState != ConnectionState.Connected)
             {
-                _logger.LogWarning("No connected peer available for endpoint {Endpoint}. Connection state: {State}", 
+                _logger.LogWarning("No connected peer available for endpoint {Endpoint}. Connection state: {State}",
                     remoteEndpoint, peer?.ConnectionState.ToString() ?? "null");
                 throw new InvalidOperationException("No connected peer available.");
             }
 
-            var deliveryMethod = _options.EnableReliableDelivery ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable;
+            var deliveryMethod = LiteNetLibDeliveryMethodMapper.ToDeliveryMethod(deliveryMode);
             var dataArray = data.ToArray();
             peer.Send(dataArray, deliveryMethod);
-            
+
             // Track statistics
             _networkStatisticsTracker?.RecordPacketSent(dataArray.Length);
 
@@ -208,11 +215,17 @@ namespace Granville.Rpc.Transport.LiteNetLib
         /// <summary>
         /// Sends data to a specific connection ID (used by server).
         /// </summary>
-        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             if (_netManager == null)
             {
                 throw new InvalidOperationException("Transport is not started.");
+            }
+
+            if (data.Length > _options.MaxPacketSize)
+            {
+                throw new InvalidOperationException(
+                    $"Outbound RPC message of {data.Length} bytes exceeds the configured MaxPacketSize of {_options.MaxPacketSize} bytes.");
             }
 
             if (!int.TryParse(connectionId, out var peerId))
@@ -223,21 +236,21 @@ namespace Granville.Rpc.Transport.LiteNetLib
             var peer = _peers.GetValueOrDefault(peerId);
             if (peer == null || peer.ConnectionState != ConnectionState.Connected)
             {
-                _logger.LogWarning("No connected peer available for connection ID {ConnectionId}. Connection state: {State}", 
+                _logger.LogWarning("No connected peer available for connection ID {ConnectionId}. Connection state: {State}",
                     connectionId, peer?.ConnectionState.ToString() ?? "null");
                 throw new InvalidOperationException($"No connected peer available for connection ID {connectionId}.");
             }
 
-            var deliveryMethod = _options.EnableReliableDelivery ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Unreliable;
+            var deliveryMethod = LiteNetLibDeliveryMethodMapper.ToDeliveryMethod(deliveryMode);
             var dataArray = data.ToArray();
-            
-            _logger.LogTrace("SendToConnectionAsync: Sending {ByteCount} bytes to peer {PeerId} (connectionId: {ConnectionId}) via {DeliveryMethod}, peer state: {State}", 
+
+            _logger.LogTrace("SendToConnectionAsync: Sending {ByteCount} bytes to peer {PeerId} (connectionId: {ConnectionId}) via {DeliveryMethod}, peer state: {State}",
                 dataArray.Length, peerId, connectionId, deliveryMethod, peer.ConnectionState);
-            
+
             peer.Send(dataArray, deliveryMethod);
-            
+
             _logger.LogTrace("SendToConnectionAsync: Send completed to peer {PeerId}", peerId);
-            
+
             // Track statistics
             _networkStatisticsTracker?.RecordPacketSent(dataArray.Length);
 

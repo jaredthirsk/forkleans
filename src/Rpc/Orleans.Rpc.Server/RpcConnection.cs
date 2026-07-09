@@ -109,9 +109,14 @@ namespace Granville.Rpc
                 request.MessageId);
 
             IInvokable? invokable = null;
+            // Transport-level failures (payload deserialization, authorization denial) have no
+            // resolved method to derive a delivery mode from; they default to ReliableOrdered so
+            // the client reliably learns about the failure.
+            var deliveryMode = RpcDeliveryMode.ReliableOrdered;
             try
             {
                 invokable = DeserializeInvokable(request);
+                deliveryMode = RpcDeliveryModeResolver.Resolve(invokable.GetMethod());
 
                 // Authorization check, resolved from the invokable's method metadata
                 if (_authorizationFilter != null)
@@ -129,7 +134,7 @@ namespace Granville.Rpc
                             Success = false,
                             ErrorMessage = $"Authorization denied: {authResult.FailureReason}"
                         };
-                        await SendResponseAsync(errorResponse);
+                        await SendResponseAsync(errorResponse, deliveryMode);
                         return;
                     }
                 }
@@ -171,7 +176,7 @@ namespace Granville.Rpc
                     Payload = payload
                 };
 
-                await SendResponseAsync(response);
+                await SendResponseAsync(response, deliveryMode);
             }
             catch (Exception ex)
             {
@@ -186,7 +191,7 @@ namespace Granville.Rpc
                     ErrorMessage = ex.Message
                 };
 
-                await SendResponseAsync(errorResponse);
+                await SendResponseAsync(errorResponse, deliveryMode);
             }
             finally
             {
@@ -219,15 +224,15 @@ namespace Granville.Rpc
         }
 
         /// <summary>
-        /// Sends a response message to the remote endpoint.
+        /// Sends a response message to the remote endpoint using the given delivery mode.
         /// </summary>
-        public async Task SendResponseAsync(Protocol.RpcResponse response)
+        public async Task SendResponseAsync(Protocol.RpcResponse response, RpcDeliveryMode deliveryMode = RpcDeliveryMode.ReliableOrdered)
         {
             try
             {
                 var messageSerializer = _catalog.ServiceProvider.GetRequiredService<Protocol.RpcMessageSerializer>();
                 var responseData = messageSerializer.SerializeMessage(response);
-                await _transport.SendToConnectionAsync(_connectionId, responseData, CancellationToken.None);
+                await _transport.SendToConnectionAsync(_connectionId, responseData, deliveryMode, CancellationToken.None);
             }
             catch (InvalidOperationException ex) when (ex.Message.Contains("No connected peer"))
             {
@@ -591,11 +596,11 @@ namespace Granville.Rpc
             // Use SendToConnectionAsync when we have a connection ID
             if (!string.IsNullOrEmpty(_connectionId))
             {
-                await _transport.SendToConnectionAsync(_connectionId, messageData, CancellationToken.None);
+                await _transport.SendToConnectionAsync(_connectionId, messageData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
             else
             {
-                await _transport.SendAsync(_remoteEndPoint, messageData, CancellationToken.None);
+                await _transport.SendAsync(_remoteEndPoint, messageData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
         }
 
