@@ -338,10 +338,13 @@ namespace Granville.Rpc.Transport.Ruffles
 
         /// <summary>
         /// Sends <paramref name="data"/> via a rented buffer instead of <c>ReadOnlyMemory.ToArray()</c>
-        /// (ROADMAP 1.4 / D8). Safe to return the buffer immediately: every Ruffles channel
-        /// implementation (Reliable/Unreliable/ReliableOrdered - see ChannelRouter.CreateOutgoingMessage)
-        /// synchronously <c>Buffer.BlockCopy</c>s the payload into its own pooled <c>HeapMemory</c>
-        /// before <see cref="Connection.Send"/> returns, so nothing retains a reference to the
+        /// (ROADMAP 1.4 / D8). Safe to return the buffer immediately: every Ruffles channel type
+        /// configured above (ReliableFragmented/Unreliable/ReliableOrdered - see
+        /// ChannelRouter.CreateOutgoingMessage, and specifically
+        /// <c>ReliableFragmentedChannel.CreateOutgoingMessage</c> for the fragmented channel used by
+        /// <see cref="RpcDeliveryMode.Reliable"/>, confirmed by decompilation) synchronously
+        /// <c>Buffer.BlockCopy</c>s the payload into its own pooled <c>HeapMemory</c> before
+        /// <see cref="Connection.Send"/> returns, so nothing retains a reference to the
         /// caller-supplied array past this call.
         /// </summary>
         private static void SendViaPooledBuffer(Connection connection, ReadOnlyMemory<byte> data, RpcDeliveryMode deliveryMode)

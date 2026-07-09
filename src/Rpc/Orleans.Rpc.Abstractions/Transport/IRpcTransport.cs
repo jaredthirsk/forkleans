@@ -58,6 +58,21 @@ namespace Granville.Rpc.Transport
     public class RpcDataReceivedEventArgs : EventArgs
     {
         public IPEndPoint RemoteEndPoint { get; }
+
+        /// <summary>
+        /// The received payload.
+        /// </summary>
+        /// <remarks>
+        /// WP-C-1 Finding 4: transport implementations (<c>LiteNetLibTransport</c>,
+        /// <c>LiteNetLibClientTransport</c>, <c>RufflesTransport</c>) rent this buffer from
+        /// <see cref="System.Buffers.ArrayPool{T}.Shared"/> and return it as soon as the
+        /// <c>DataReceived</c> event handler returns - i.e. <b>this memory is only valid for the
+        /// synchronous duration of the event dispatch</b>. A subscriber that stashes this
+        /// <see cref="Data"/> (or reads it after its first real <c>await</c>) risks observing
+        /// corrupted data once the buffer is returned to the pool and re-rented elsewhere. If you
+        /// need the payload beyond the synchronous handler, copy it out first
+        /// (e.g. <c>Data.ToArray()</c> or deserialize it) before awaiting anything.
+        /// </remarks>
         public ReadOnlyMemory<byte> Data { get; }
         public string ConnectionId { get; set; } = string.Empty;
 
