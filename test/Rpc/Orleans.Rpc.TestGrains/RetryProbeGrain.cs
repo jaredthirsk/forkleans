@@ -21,7 +21,13 @@ namespace Granville.Rpc.TestGrains
 
         private int _callCount;
 
-        public async Task<string> SlowPing()
+        public Task<string> SlowPing() => SlowPingCore();
+
+        public Task<string> SlowUnreliablePing() => SlowPingCore();
+
+        public Task<int> GetCallCount() => Task.FromResult(Volatile.Read(ref _callCount));
+
+        private async Task<string> SlowPingCore()
         {
             var callNumber = Interlocked.Increment(ref _callCount);
             await Task.Delay(callNumber == 1 ? FirstCallDelayMs : LaterCallDelayMs);

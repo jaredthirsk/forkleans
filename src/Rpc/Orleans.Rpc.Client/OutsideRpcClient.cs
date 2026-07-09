@@ -657,15 +657,21 @@ namespace Granville.Rpc
 
         /// <summary>
         /// Sends a request, retrying on timeout up to <see cref="RpcClientOptions.MaxRetryAttempts"/>
-        /// additional times with <see cref="RpcClientOptions.RetryDelayMs"/> between attempts. Only
-        /// timeouts are retried (not e.g. serialization or authorization failures, which would fail
-        /// identically on every attempt). Note: a retry re-sends the request verbatim, so a grain
-        /// method whose original response was merely lost or slow (rather than never processed) may
-        /// be invoked more than once - non-idempotent methods should account for this.
+        /// additional times with <see cref="RpcClientOptions.RetryDelayMs"/> between attempts
+        /// (retries are disabled by default). Only timeouts are retried (not e.g. serialization or
+        /// authorization failures, which would fail identically on every attempt), and methods
+        /// resolved to <see cref="RpcDeliveryMode.Unreliable"/> are never retried - their callers
+        /// have accepted response loss, and replaying a stale unreliable message (e.g. a position
+        /// update) is worse than dropping it. Each retry re-invokes the grain method under a fresh
+        /// MessageId, so a grain method whose original response was merely lost or slow (rather
+        /// than never processed) may be invoked more than once - non-idempotent methods should
+        /// account for this before opting into retries.
         /// </summary>
         internal async Task<Protocol.RpcResponse> SendRequestAsync(Protocol.RpcRequest request, RpcDeliveryMode deliveryMode, string methodName = "unknown")
         {
-            var maxAttempts = 1 + Math.Max(0, _clientOptions.MaxRetryAttempts);
+            var maxAttempts = deliveryMode == RpcDeliveryMode.Unreliable
+                ? 1
+                : 1 + Math.Max(0, _clientOptions.MaxRetryAttempts);
             for (var attempt = 1; ; attempt++)
             {
                 if (attempt > 1)

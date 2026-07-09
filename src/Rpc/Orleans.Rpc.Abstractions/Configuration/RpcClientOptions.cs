@@ -25,12 +25,18 @@ namespace Granville.Rpc.Configuration
         public int RequestTimeoutMs { get; set; } = 30000;
 
         /// <summary>
-        /// Gets or sets the maximum retry attempts.
+        /// Gets or sets how many additional times a timed-out request is retried. Defaults to 0
+        /// (retries disabled): a retry re-invokes the grain method, so any value above 0 opts the
+        /// client into at-least-once dispatch for non-idempotent methods and multiplies worst-case
+        /// failure latency by (1 + MaxRetryAttempts). Methods whose resolved delivery mode is
+        /// <see cref="RpcDeliveryMode.Unreliable"/> are never retried regardless of this setting —
+        /// callers of unreliable methods have accepted response loss.
         /// </summary>
-        public int MaxRetryAttempts { get; set; } = 3;
+        public int MaxRetryAttempts { get; set; } = 0;
 
         /// <summary>
-        /// Gets or sets the retry delay in milliseconds.
+        /// Gets or sets the delay in milliseconds between retry attempts. Only used when
+        /// <see cref="MaxRetryAttempts"/> is above 0.
         /// </summary>
         public int RetryDelayMs { get; set; } = 1000;
 
