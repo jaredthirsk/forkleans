@@ -24,6 +24,13 @@ Orleans RPC provides a lightweight one-to-one client-server communication model 
 - **Orleans**: `IClusterManifestProvider` manages grain type metadata across cluster
 - **Orleans RPC**: Custom `IClusterManifestProvider` implementation that works without clustering
 
+### 5. Activation Semantics
+- **Orleans**: Single-threaded turn-based execution on a custom scheduler, full lifecycle, idle collection
+- **Orleans RPC**: Same core guarantees — per-activation serial turns (`[Reentrant]`/`[AlwaysInterleave]`
+  opt out), `OnActivateAsync`/`OnDeactivateAsync` lifecycle hooks, and configurable idle activation
+  collection — but no scheduler port, so opted-out calls run genuinely concurrently.
+  See [ACTIVATION-SEMANTICS.md](ACTIVATION-SEMANTICS.md) for the full contract and divergences.
+
 ## Service Categories
 
 ### 1. Services That Need Keyed Registration
