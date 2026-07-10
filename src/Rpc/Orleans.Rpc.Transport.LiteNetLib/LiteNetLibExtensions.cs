@@ -114,5 +114,15 @@ namespace Granville.Rpc.Transport.LiteNetLib
 #else
             = 5_000;
 #endif
+
+        /// <summary>
+        /// Gets or sets how long a peer may be silent (no packets, keepalive pings included)
+        /// before LiteNetLib declares the connection lost, in milliseconds. Applied to
+        /// <c>NetManager.DisconnectTimeout</c> on both client and server transports. This is
+        /// the detection latency for silent UDP loss (cable pull, NAT expiry, blackholed
+        /// traffic) and therefore bounds how quickly the client's reconnection engine reacts.
+        /// Default 5000 (LiteNetLib's own default).
+        /// </summary>
+        public int DisconnectTimeoutMs { get; set; } = 5_000;
     }
 }

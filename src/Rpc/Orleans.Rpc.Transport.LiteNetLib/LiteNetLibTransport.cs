@@ -27,6 +27,7 @@ namespace Granville.Rpc.Transport.LiteNetLib
         private readonly ILogger<LiteNetLibTransport> _logger;
         private readonly RpcTransportOptions _options;
         private readonly INetworkStatisticsTracker _networkStatisticsTracker;
+        private readonly LiteNetLibOptions _liteNetLibOptions;
         private NetManager _netManager;
         private bool _isServer;
         private bool _disposed;
@@ -47,13 +48,15 @@ namespace Granville.Rpc.Transport.LiteNetLib
         public event EventHandler<RpcConnectionEventArgs> ConnectionClosed;
 
         public LiteNetLibTransport(
-            ILogger<LiteNetLibTransport> logger, 
+            ILogger<LiteNetLibTransport> logger,
             IOptions<RpcTransportOptions> options,
-            INetworkStatisticsTracker networkStatisticsTracker = null)
+            INetworkStatisticsTracker networkStatisticsTracker = null,
+            IOptions<LiteNetLibOptions> liteNetLibOptions = null)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
             _networkStatisticsTracker = networkStatisticsTracker;
+            _liteNetLibOptions = liteNetLibOptions?.Value ?? new LiteNetLibOptions();
         }
 
         public Task StartAsync(IPEndPoint endpoint, CancellationToken cancellationToken)
@@ -77,7 +80,8 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 // receive (ROADMAP 1.4 / D8) - LiteNetLib already runs its own background
                 // threads for socket I/O once Start() is called, so there is nothing left for
                 // an external poll loop to do except add latency.
-                UnsyncedEvents = true
+                UnsyncedEvents = true,
+                DisconnectTimeout = _liteNetLibOptions.DisconnectTimeoutMs
             };
 
             if (!_netManager.Start(endpoint.Port))
@@ -108,7 +112,8 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 UnconnectedMessagesEnabled = false,
                 NatPunchEnabled = false,
                 // See StartAsync for why: event-driven dispatch instead of a poll loop.
-                UnsyncedEvents = true
+                UnsyncedEvents = true,
+                DisconnectTimeout = _liteNetLibOptions.DisconnectTimeoutMs
             };
 
             _logger.LogTrace("Starting NetManager in client mode");

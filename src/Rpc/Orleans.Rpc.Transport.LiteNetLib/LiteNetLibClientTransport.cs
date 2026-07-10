@@ -78,7 +78,8 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 // Dispatch Connect/Disconnect/Receive/etc. directly from LiteNetLib's own
                 // receive/logic threads instead of queuing them for a polling loop to drain.
                 // Removes the fixed polling-interval latency on every receive (ROADMAP 1.4 / D8).
-                UnsyncedEvents = true
+                UnsyncedEvents = true,
+                DisconnectTimeout = _liteNetLibOptions.DisconnectTimeoutMs
             };
 
             if (!_netManager.Start())
