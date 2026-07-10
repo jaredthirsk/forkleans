@@ -84,9 +84,9 @@ namespace Granville.Rpc.Hosting
             services.TryAddSingleton<ITimerRegistry, TimerRegistry>();
             services.TryAddSingleton<IAsyncTimerFactory, AsyncTimerFactory>();
 
-            // Grain runtime (simplified for RPC)
-            services.TryAddSingleton<GrainRuntime>();
-            services.TryAddSingleton<IGrainRuntime, GrainRuntime>();
+            // Grain runtime (simplified for RPC; no thread-static RuntimeContext checks, since
+            // RPC mode has no Orleans scheduler to maintain them across await points)
+            services.TryAddSingleton<IGrainRuntime, RpcGrainRuntime>();
             // Note: IGrainCancellationTokenRuntime and ICancellationSourcesExtension are internal types
             // We'll need to handle cancellation differently in RPC mode
             services.AddTransient<CancellationSourcesExtension>();

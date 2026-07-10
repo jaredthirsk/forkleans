@@ -144,25 +144,10 @@ namespace Granville.Rpc
                     }
                 }
 
-                var grainContext = await _catalog.GetOrCreateActivationAsync(request.GrainId);
-                if (grainContext == null)
-                {
-                    throw new InvalidOperationException($"Grain context not found for {request.GrainId}");
-                }
-
-                invokable.SetTarget(grainContext);
-
-                // Generated invokables catch grain exceptions and return an ExceptionResponse,
+                // The catalog binds the invokable to the activation and executes it under the
+                // per-activation turn gate; grain exceptions come back as an ExceptionResponse,
                 // so grain failures propagate to the client as typed exceptions.
-                Response invokeResponse;
-                try
-                {
-                    invokeResponse = await invokable.Invoke();
-                }
-                catch (Exception ex)
-                {
-                    invokeResponse = Response.FromException(ex);
-                }
+                var invokeResponse = await _catalog.InvokeAsync(request.GrainId, invokable);
 
                 byte[] payload;
                 try

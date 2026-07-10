@@ -3,32 +3,43 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime;
+using Orleans.Serialization.Invocation;
+using Granville.Rpc.Configuration;
 
 namespace Granville.Rpc
 {
     /// <summary>
     /// Simplified catalog for managing grain activations in RPC server.
-    /// Unlike Orleans Catalog, this doesn't handle distributed activations.
+    /// Unlike Orleans Catalog, this doesn't handle distributed activations, but it does provide
+    /// the local activation guarantees: at most one live activation per grain id, lifecycle
+    /// hooks (<see cref="IGrainBase.OnActivateAsync"/> / <see cref="IGrainBase.OnDeactivateAsync"/>),
+    /// and idle activation collection driven by <see cref="RpcServerOptions.ActivationCollectionAge"/>.
     /// </summary>
-    internal sealed class RpcCatalog : ILifecycleParticipant<IRpcServerLifecycle>
+    internal sealed class RpcCatalog : ILifecycleParticipant<IRpcServerLifecycle>, IDisposable
     {
         private readonly ILogger<RpcCatalog> _logger;
-        private readonly ConcurrentDictionary<GrainId, IGrainContext> _activations;
+        private readonly ConcurrentDictionary<GrainId, Lazy<SimpleRpcGrainContext>> _activations;
         private readonly IServiceProvider _serviceProvider;
+        private readonly RpcServerOptions _options;
+        private readonly CancellationTokenSource _collectorCts = new();
+        private Task? _collectorTask;
+        private int _disposed;
 
         public IServiceProvider ServiceProvider => _serviceProvider;
 
         public RpcCatalog(
             ILogger<RpcCatalog> logger,
-            IServiceProvider serviceProvider)
+            IServiceProvider serviceProvider,
+            IOptions<RpcServerOptions> options)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
-            _activations = new ConcurrentDictionary<GrainId, IGrainContext>();
+            _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+            _activations = new ConcurrentDictionary<GrainId, Lazy<SimpleRpcGrainContext>>();
         }
 
         public void Participate(IRpcServerLifecycle lifecycle)
@@ -42,51 +53,124 @@ namespace Granville.Rpc
         private Task OnInit(CancellationToken cancellationToken)
         {
             _logger.LogInformation("Initializing RPC catalog");
+
+            var age = _options.ActivationCollectionAge;
+            if (age > TimeSpan.Zero && age != Timeout.InfiniteTimeSpan)
+            {
+                _collectorTask = Task.Run(() => RunActivationCollectorAsync(_collectorCts.Token), CancellationToken.None);
+            }
+            else
+            {
+                _logger.LogInformation("Idle activation collection is disabled (ActivationCollectionAge={Age})", age);
+            }
+
             return Task.CompletedTask;
         }
 
-        private Task OnStop(CancellationToken cancellationToken)
+        private async Task OnStop(CancellationToken cancellationToken)
         {
             _logger.LogInformation("Stopping RPC catalog");
-            
-            // Deactivate all grains
-            var tasks = new List<Task>();
-            foreach (var activation in _activations.Values)
+
+            _collectorCts.Cancel();
+            if (_collectorTask is not null)
             {
-                tasks.Add(DeactivateGrainAsync(activation));
+                try
+                {
+                    await _collectorTask.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
             }
 
-            return Task.WhenAll(tasks);
+            // Deactivate all grains and wait for their OnDeactivateAsync to complete.
+            var reason = new DeactivationReason(DeactivationReasonCode.ShuttingDown, "RPC server stopping");
+            var deactivated = new List<Task>();
+            foreach (var entry in _activations.Values)
+            {
+                if (!entry.IsValueCreated)
+                {
+                    continue;
+                }
+
+                var context = entry.Value;
+                context.Deactivate(reason, cancellationToken);
+                deactivated.Add(context.Deactivated);
+            }
+
+            try
+            {
+                await Task.WhenAll(deactivated).WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogWarning("Shutdown was cancelled before all grain activations finished deactivating");
+            }
         }
 
         /// <summary>
-        /// Gets or creates a grain activation for RPC.
+        /// Executes the invokable against the activation for <paramref name="grainId"/> under the
+        /// per-activation execution gate, creating (and activating) the activation if needed.
+        /// If the activation is deactivating, waits for it to finish and retries on a fresh one.
         /// </summary>
-        public async Task<IGrainContext> GetOrCreateActivationAsync(GrainId grainId)
+        public async Task<Response> InvokeAsync(GrainId grainId, IInvokable invokable, CancellationToken cancellationToken = default)
         {
-            if (_activations.TryGetValue(grainId, out var existing))
+            while (true)
             {
-                return existing;
-            }
+                var context = await GetOrCreateActivationAsync(grainId, cancellationToken).ConfigureAwait(false);
+                invokable.SetTarget(context);
+                if (context.TryBeginInvoke(invokable, out var responseTask))
+                {
+                    return await responseTask.ConfigureAwait(false);
+                }
 
-            // Create new activation
-            var grainContext = await CreateActivationAsync(grainId);
-            
-            if (_activations.TryAdd(grainId, grainContext))
-            {
-                return grainContext;
+                // Lost a race with deactivation: wait for the predecessor to fully deactivate,
+                // drop it, and retry on a successor activation. This preserves "at most one live
+                // activation per grain id" with no overlap between OnDeactivateAsync and the
+                // successor's OnActivateAsync.
+                await context.Deactivated.ConfigureAwait(false);
+                TryRemoveActivation(grainId, context);
             }
-
-            // Another thread created it first
-            await DeactivateGrainAsync(grainContext);
-            return _activations[grainId];
         }
 
-        private Task<IGrainContext> CreateActivationAsync(GrainId grainId)
+        /// <summary>
+        /// Gets or creates a grain activation for RPC. The returned context has completed
+        /// <see cref="IGrainBase.OnActivateAsync"/>. Activation is single-flight per grain id;
+        /// a failed activation is removed so the next request attempts a fresh one.
+        /// </summary>
+        public async Task<SimpleRpcGrainContext> GetOrCreateActivationAsync(GrainId grainId, CancellationToken cancellationToken = default)
         {
-            
-            // Bypass the Orleans activation system entirely for RPC mode
-            // Create a simple grain instance directly using dependency injection
+            while (true)
+            {
+                var entry = _activations.GetOrAdd(
+                    grainId,
+                    static (id, catalog) => new Lazy<SimpleRpcGrainContext>(() => catalog.CreateActivation(id)),
+                    this);
+
+                SimpleRpcGrainContext context;
+                try
+                {
+                    context = entry.Value;
+                    await context.EnsureActivatedAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    _activations.TryRemove(new KeyValuePair<GrainId, Lazy<SimpleRpcGrainContext>>(grainId, entry));
+                    throw;
+                }
+
+                if (!context.IsTerminated)
+                {
+                    return context;
+                }
+
+                await context.Deactivated.ConfigureAwait(false);
+                _activations.TryRemove(new KeyValuePair<GrainId, Lazy<SimpleRpcGrainContext>>(grainId, entry));
+            }
+        }
+
+        private SimpleRpcGrainContext CreateActivation(GrainId grainId)
+        {
             var grainType = grainId.Type;
             var activationId = ActivationId.NewId();
             var address = new GrainAddress
@@ -96,13 +180,15 @@ namespace Granville.Rpc
                 SiloAddress = null // No silo for RPC mode
             };
 
-            
             try
             {
-                // Instead of using the complex Orleans activator, create a simple wrapper
-                var grainContext = new SimpleRpcGrainContext(address, grainType, _serviceProvider, _logger);
-                    
-                return Task.FromResult<IGrainContext>(grainContext);
+                return new SimpleRpcGrainContext(
+                    address,
+                    grainType,
+                    _serviceProvider,
+                    _logger,
+                    _options.DeactivationTimeout,
+                    onDeactivated: context => TryRemoveActivation(context.GrainId, context));
             }
             catch (Exception ex)
             {
@@ -111,33 +197,81 @@ namespace Granville.Rpc
             }
         }
 
-        private async Task DeactivateGrainAsync(IGrainContext grainContext)
+        /// <summary>
+        /// Removes the catalog entry for <paramref name="grainId"/> if it still maps to
+        /// <paramref name="context"/> (never removes a successor activation).
+        /// </summary>
+        private void TryRemoveActivation(GrainId grainId, SimpleRpcGrainContext context)
         {
-            try
+            if (_activations.TryGetValue(grainId, out var entry)
+                && entry.IsValueCreated
+                && ReferenceEquals(entry.Value, context))
             {
-                // Use the Deactivate method instead of DeactivateAsync
-                grainContext.Deactivate(new(DeactivationReasonCode.ShuttingDown, "RPC server stopping"));
-                _activations.TryRemove(grainContext.GrainId, out _);
-                
-                // Give the grain some time to complete deactivation
-                await Task.Delay(100);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error deactivating grain {GrainId}", grainContext.GrainId);
+                _activations.TryRemove(new KeyValuePair<GrainId, Lazy<SimpleRpcGrainContext>>(grainId, entry));
             }
         }
 
-        /// <summary>
-        /// Dispatches a message to a grain activation.
-        /// </summary>
-        public async Task DispatchMessage(Message message)
+        private async Task RunActivationCollectorAsync(CancellationToken cancellationToken)
         {
-            var grainId = message.TargetGrain;
-            var grainContext = await GetOrCreateActivationAsync(grainId);
-            
-            // Dispatch the message to the grain
-            grainContext.ReceiveMessage(message);
+            var quantum = _options.ActivationCollectionQuantum;
+            if (quantum <= TimeSpan.Zero)
+            {
+                quantum = RpcServerOptions.DEFAULT_ACTIVATION_COLLECTION_QUANTUM;
+            }
+
+            _logger.LogInformation(
+                "Idle activation collection enabled (ActivationCollectionAge={Age}, ActivationCollectionQuantum={Quantum})",
+                _options.ActivationCollectionAge, quantum);
+
+            using var timer = new PeriodicTimer(quantum);
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    CollectIdleActivations();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Idle activation collection scan failed");
+                }
+            }
+        }
+
+        private void CollectIdleActivations()
+        {
+            var age = _options.ActivationCollectionAge;
+            var reason = new DeactivationReason(DeactivationReasonCode.ActivationIdle, "Idle activation collection");
+            var collected = 0;
+            foreach (var entry in _activations.Values)
+            {
+                if (!entry.IsValueCreated)
+                {
+                    continue;
+                }
+
+                var context = entry.Value;
+                if (context.TryDeactivateIfIdle(age, reason))
+                {
+                    collected++;
+                    _logger.LogDebug("Collecting idle activation for grain {GrainId}", context.GrainId);
+                }
+            }
+
+            if (collected > 0)
+            {
+                _logger.LogInformation("Collected {Count} idle grain activations", collected);
+            }
+        }
+
+        public void Dispose()
+        {
+            // The catalog is registered under multiple service types (RpcCatalog and
+            // ILifecycleParticipant), so the container may dispose it more than once.
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                _collectorCts.Cancel();
+                _collectorCts.Dispose();
+            }
         }
     }
 }

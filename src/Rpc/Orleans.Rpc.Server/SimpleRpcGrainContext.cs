@@ -1,28 +1,74 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orleans;
+using Orleans.Concurrency;
 using Orleans.Metadata;
 using Orleans.Runtime;
+using Orleans.Serialization.Invocation;
 
 namespace Granville.Rpc
 {
     /// <summary>
-    /// Ultra-simplified grain context for RPC mode that only provides the minimum needed functionality.
+    /// Simplified grain context for RPC mode. Provides the Orleans activation semantics that
+    /// matter for correctness — per-activation turn-based execution, lifecycle hooks and
+    /// deactivation — without porting the Orleans scheduler:
+    /// <list type="bullet">
+    /// <item>Requests execute one turn at a time (a turn is the whole request, until its
+    /// returned task completes). Grain classes marked <see cref="ReentrantAttribute"/> and
+    /// interface methods marked <see cref="AlwaysInterleaveAttribute"/> bypass the gate; unlike
+    /// Orleans, such calls run genuinely concurrently (no single-threaded interleaving).</item>
+    /// <item><see cref="IGrainBase.OnActivateAsync"/> completes before the first turn;
+    /// <see cref="IGrainBase.OnDeactivateAsync"/> runs after in-flight turns drain.</item>
+    /// </list>
     /// </summary>
     internal class SimpleRpcGrainContext : IGrainContext
     {
+        private enum ActivationState
+        {
+            Activating,
+            Active,
+            Deactivating,
+            Deactivated,
+            Invalid,
+        }
+
+        private static readonly ConcurrentDictionary<MethodInfo, bool> AlwaysInterleaveCache = new();
+
         private readonly ILogger _logger;
         private readonly GrainClassMap _grainClassMap;
+        private readonly bool _isReentrant;
+        private readonly TimeSpan _deactivationTimeout;
+        private readonly Action<SimpleRpcGrainContext>? _onDeactivated;
+        private readonly TaskCompletionSource _deactivatedTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public SimpleRpcGrainContext(GrainAddress address, GrainType grainType, IServiceProvider serviceProvider, ILogger logger)
+        private readonly object _lock = new();
+        private ActivationState _state = ActivationState.Activating;
+        private Task _tail = Task.CompletedTask;
+        private int _inFlightTurns;
+        private long _lastActivityTimestamp = Environment.TickCount64;
+        private TaskCompletionSource? _drainedTcs;
+        private Task? _activationTask;
+        private bool _activated;
+
+        public SimpleRpcGrainContext(
+            GrainAddress address,
+            GrainType grainType,
+            IServiceProvider serviceProvider,
+            ILogger logger,
+            TimeSpan deactivationTimeout,
+            Action<SimpleRpcGrainContext>? onDeactivated = null)
         {
             Address = address;
             ActivationServices = serviceProvider;
             _logger = logger;
+            _deactivationTimeout = deactivationTimeout > TimeSpan.Zero ? deactivationTimeout : Timeout.InfiniteTimeSpan;
+            _onDeactivated = onDeactivated;
             _grainClassMap = serviceProvider.GetRequiredService<GrainClassMap>();
 
             _logger.LogDebug("[SimpleRpcGrainContext] Creating grain context for GrainType: {GrainType}", grainType);
@@ -34,37 +80,26 @@ namespace Granville.Rpc
                 throw new InvalidOperationException($"Could not find grain class for grain type {grainType}");
             }
 
-            _logger.LogDebug("[SimpleRpcGrainContext] Found grain class: {GrainClass}", grainClass.Name);
+            _isReentrant = grainClass.IsDefined(typeof(ReentrantAttribute), inherit: true);
 
-            // Create the grain instance using dependency injection
+            // Create the grain instance using dependency injection, with this context installed
+            // as the ambient RuntimeContext so the Grain base constructor picks up its
+            // GrainContext and IGrainRuntime the same way it does under Orleans.
             try
             {
-                _logger.LogDebug("[SimpleRpcGrainContext] Creating instance of grain class {GrainClass}", grainClass.Name);
-                GrainInstance = ActivatorUtilities.CreateInstance(serviceProvider, grainClass);
-                
-                if (GrainInstance == null)
+                RuntimeContext.SetExecutionContext(this, out var originalContext);
+                try
                 {
-                    _logger.LogError("[SimpleRpcGrainContext] ActivatorUtilities.CreateInstance returned null for {GrainClass}", grainClass.Name);
-                    throw new InvalidOperationException($"Failed to create grain instance - ActivatorUtilities returned null for {grainClass.Name}");
+                    GrainInstance = ActivatorUtilities.CreateInstance(serviceProvider, grainClass);
+                }
+                finally
+                {
+                    RuntimeContext.ResetExecutionContext(originalContext);
                 }
 
-                _logger.LogDebug("[SimpleRpcGrainContext] Successfully created grain instance of type: {InstanceType}", GrainInstance.GetType().Name);
-                
-                // If the grain derives from Grain, we need to set its GrainContext property
-                if (GrainInstance is Orleans.Grain grain)
+                if (GrainInstance == null)
                 {
-                    _logger.LogDebug("[SimpleRpcGrainContext] Setting GrainContext property on Orleans.Grain");
-                    // Use reflection to set the GrainContext property since it has a private setter
-                    var grainContextProperty = typeof(Orleans.Grain).GetProperty("GrainContext", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                    if (grainContextProperty != null)
-                    {
-                        grainContextProperty.SetValue(grain, this);
-                        _logger.LogDebug("[SimpleRpcGrainContext] Successfully set GrainContext property");
-                    }
-                    else
-                    {
-                        _logger.LogError("[SimpleRpcGrainContext] Could not find GrainContext property on Grain type");
-                    }
+                    throw new InvalidOperationException($"Failed to create grain instance - ActivatorUtilities returned null for {grainClass.Name}");
                 }
             }
             catch (Exception ex)
@@ -82,7 +117,16 @@ namespace Granville.Rpc
 
         public ActivationId ActivationId => Address.ActivationId;
 
-        public bool IsValid => true;
+        public bool IsValid
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _state is ActivationState.Activating or ActivationState.Active;
+                }
+            }
+        }
 
         public IServiceProvider ActivationServices { get; }
 
@@ -92,16 +136,287 @@ namespace Granville.Rpc
 
         public GrainReference GrainReference => throw new NotSupportedException("GrainReference not supported in RPC mode");
 
-        public Task Deactivated => Task.CompletedTask;
+        /// <summary>
+        /// Completes when this activation has fully deactivated (in-flight turns drained and
+        /// <see cref="IGrainBase.OnDeactivateAsync"/> finished), or when activation failed.
+        /// </summary>
+        public Task Deactivated => _deactivatedTcs.Task;
+
+        /// <summary>
+        /// True once this activation can no longer accept work (deactivating, deactivated, or
+        /// failed activation). Callers should await <see cref="Deactivated"/> and create a
+        /// replacement activation.
+        /// </summary>
+        internal bool IsTerminated
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _state is ActivationState.Deactivating or ActivationState.Deactivated or ActivationState.Invalid;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Runs <see cref="IGrainBase.OnActivateAsync"/> exactly once; every caller awaits the
+        /// same task. Must complete before the activation accepts turns. On failure the state
+        /// becomes <see cref="ActivationState.Invalid"/> and the exception propagates to all
+        /// waiting callers.
+        /// </summary>
+        internal Task EnsureActivatedAsync(CancellationToken cancellationToken)
+        {
+            lock (_lock)
+            {
+                return _activationTask ??= ActivateCoreAsync(cancellationToken);
+            }
+        }
+
+        private async Task ActivateCoreAsync(CancellationToken cancellationToken)
+        {
+            // Started under _lock: yield so no user code runs while the lock is held.
+            await Task.Yield();
+
+            try
+            {
+                if (GrainInstance is IGrainBase grainBase)
+                {
+                    await grainBase.OnActivateAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                lock (_lock)
+                {
+                    _activated = true;
+                    if (_state == ActivationState.Activating)
+                    {
+                        _state = ActivationState.Active;
+                    }
+
+                    _lastActivityTimestamp = Environment.TickCount64;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "OnActivateAsync failed for grain {GrainId}", GrainId);
+                lock (_lock)
+                {
+                    _state = ActivationState.Invalid;
+                }
+
+                _deactivatedTcs.TrySetResult();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Executes the invokable against this activation under the per-activation gate.
+        /// Returns false when the activation is no longer accepting work (lost a race with
+        /// deactivation) — the caller should wait for <see cref="Deactivated"/> and retry on a
+        /// fresh activation. Grain exceptions are captured into the returned
+        /// <see cref="Response"/>, matching Orleans' response semantics.
+        /// </summary>
+        internal bool TryBeginInvoke(IInvokable invokable, out Task<Response> responseTask)
+        {
+            var interleaves = _isReentrant || MethodAlwaysInterleaves(invokable.GetMethod());
+
+            lock (_lock)
+            {
+                if (_state != ActivationState.Active)
+                {
+                    responseTask = null!;
+                    return false;
+                }
+
+                _inFlightTurns++;
+                _lastActivityTimestamp = Environment.TickCount64;
+
+                if (!interleaves)
+                {
+                    // Chain onto the previous turn. ContinueWith (without ExecuteSynchronously)
+                    // never inlines the turn body under this lock, and ExecuteTurnAsync never
+                    // faults, so a failed turn cannot poison the chain.
+                    var turn = _tail.ContinueWith(
+                        (_, state) => ((SimpleRpcGrainContext)state!).ExecuteTurnAsync(invokable),
+                        this,
+                        CancellationToken.None,
+                        TaskContinuationOptions.None,
+                        TaskScheduler.Default).Unwrap();
+                    _tail = turn;
+                    responseTask = turn;
+                    return true;
+                }
+            }
+
+            // Reentrant / AlwaysInterleave: run outside the chain (and outside the lock). The
+            // in-flight count still holds off idle collection and deactivation.
+            responseTask = ExecuteTurnAsync(invokable);
+            return true;
+        }
+
+        private async Task<Response> ExecuteTurnAsync(IInvokable invokable)
+        {
+            try
+            {
+                // Generated invokables catch grain exceptions and return an ExceptionResponse,
+                // so grain failures propagate to the client as typed exceptions.
+                return await invokable.Invoke().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return Response.FromException(ex);
+            }
+            finally
+            {
+                OnTurnCompleted();
+            }
+        }
+
+        private void OnTurnCompleted()
+        {
+            lock (_lock)
+            {
+                _inFlightTurns--;
+                _lastActivityTimestamp = Environment.TickCount64;
+                if (_inFlightTurns == 0)
+                {
+                    _drainedTcs?.TrySetResult();
+                }
+            }
+        }
+
+        private static bool MethodAlwaysInterleaves(MethodInfo? method)
+        {
+            if (method is null)
+            {
+                return false;
+            }
+
+            return AlwaysInterleaveCache.GetOrAdd(
+                method,
+                static m => m.IsDefined(typeof(AlwaysInterleaveAttribute), inherit: true));
+        }
+
+        /// <summary>
+        /// Deactivates this activation if it has been idle (no in-flight or queued turns) for at
+        /// least <paramref name="idleAge"/>. The check-and-transition is atomic, so no new turn
+        /// can start once collection has been decided.
+        /// </summary>
+        internal bool TryDeactivateIfIdle(TimeSpan idleAge, DeactivationReason reason)
+        {
+            lock (_lock)
+            {
+                if (_state != ActivationState.Active || _inFlightTurns > 0)
+                {
+                    return false;
+                }
+
+                if (Environment.TickCount64 - _lastActivityTimestamp < idleAge.TotalMilliseconds)
+                {
+                    return false;
+                }
+
+                StartDeactivatingLocked(reason, CancellationToken.None);
+                return true;
+            }
+        }
 
         public void Activate(Dictionary<string, object> requestContext, CancellationToken cancellationToken = default)
         {
-            // No-op in RPC mode
+            // Activation is driven by RpcCatalog via EnsureActivatedAsync.
+            _ = EnsureActivatedAsync(cancellationToken);
         }
 
         public void Deactivate(DeactivationReason reason, CancellationToken cancellationToken = default)
         {
-            // No-op in RPC mode
+            lock (_lock)
+            {
+                if (_state is ActivationState.Deactivating or ActivationState.Deactivated or ActivationState.Invalid)
+                {
+                    return;
+                }
+
+                StartDeactivatingLocked(reason, cancellationToken);
+            }
+        }
+
+        private void StartDeactivatingLocked(DeactivationReason reason, CancellationToken cancellationToken)
+        {
+            _state = ActivationState.Deactivating;
+            var drainTail = _tail;
+            var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _drainedTcs = drained;
+            if (_inFlightTurns == 0)
+            {
+                drained.TrySetResult();
+            }
+
+            _ = DeactivateCoreAsync(drainTail, drained.Task, reason, cancellationToken);
+        }
+
+        private async Task DeactivateCoreAsync(Task drainTail, Task drained, DeactivationReason reason, CancellationToken cancellationToken)
+        {
+            // Started under _lock: yield so no user code runs while the lock is held.
+            await Task.Yield();
+
+            // The whole deactivation (drain + OnDeactivateAsync) is bounded by the configured
+            // DeactivationTimeout so a stuck or long-running turn cannot block server shutdown
+            // or idle collection indefinitely.
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(_deactivationTimeout);
+
+            try
+            {
+                // If activation is still in progress, let it settle first.
+                var activationTask = _activationTask;
+                if (activationTask is not null)
+                {
+                    try
+                    {
+                        await activationTask.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // Activation failure is reported to the activation's callers.
+                    }
+                }
+
+                try
+                {
+                    // Drain: queued turns (the chain never faults) plus interleaved in-flight turns.
+                    await drainTail.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                    await drained.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    _logger.LogWarning(
+                        "Deactivation of grain {GrainId} abandoned in-flight turns after {Timeout}",
+                        GrainId, _deactivationTimeout);
+                }
+
+                if (_activated && GrainInstance is IGrainBase grainBase)
+                {
+                    try
+                    {
+                        await grainBase.OnDeactivateAsync(reason, timeoutCts.Token)
+                            .WaitAsync(timeoutCts.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "OnDeactivateAsync failed for grain {GrainId}", GrainId);
+                    }
+                }
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    _state = ActivationState.Deactivated;
+                }
+
+                _deactivatedTcs.TrySetResult();
+                _onDeactivated?.Invoke(this);
+            }
         }
 
         public TComponent GetComponent<TComponent>() where TComponent : class
