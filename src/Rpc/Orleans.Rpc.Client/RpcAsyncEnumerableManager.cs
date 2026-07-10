@@ -112,6 +112,41 @@ namespace Granville.Rpc
         }
 
         /// <summary>
+        /// Associates a stream with the server connection carrying it, so
+        /// <see cref="FailOperationsForServer"/> can fault exactly the streams affected by a
+        /// connection loss. Called by the request router once it has picked a connection.
+        /// </summary>
+        public void AssociateServer(Guid streamId, string serverId)
+        {
+            if (_activeOperations.TryGetValue(streamId, out var operation))
+            {
+                operation.ServerId = serverId;
+            }
+        }
+
+        /// <summary>
+        /// Faults every active stream associated with the given server. Without this, a
+        /// connection loss would leave stream readers waiting forever for items that can no
+        /// longer arrive. Streams on other servers are unaffected.
+        /// </summary>
+        public void FailOperationsForServer(string serverId, Exception error)
+        {
+            foreach (var kvp in _activeOperations)
+            {
+                if (!string.Equals(kvp.Value.ServerId, serverId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (_activeOperations.TryRemove(kvp.Key, out var operation))
+                {
+                    _logger.LogDebug("Failing stream {StreamId} on lost server {ServerId}", kvp.Key, serverId);
+                    _ = operation.SetError(error);
+                }
+            }
+        }
+
+        /// <summary>
         /// Cancels an async enumerable operation.
         /// </summary>
         public void CancelStream(Guid streamId)
@@ -147,6 +182,7 @@ namespace Granville.Rpc
             public Type ItemType { get; set; } = typeof(object);
             public CancellationToken CancellationToken { get; set; }
             public DateTime StartedAt { get; set; }
+            public volatile string ServerId;
 
             public abstract Task AddItem(object item);
             public abstract Task Complete();

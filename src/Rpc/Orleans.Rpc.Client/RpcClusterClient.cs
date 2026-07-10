@@ -50,6 +50,21 @@ namespace Granville.Rpc
         public bool IsInitialized => _runtimeClient.IsInitialized;
 
         /// <inheritdoc />
+        public event EventHandler<RpcConnectionStateChangedEventArgs> ConnectionStateChanged
+        {
+            add => _runtimeClient.ConnectionStateChanged += value;
+            remove => _runtimeClient.ConnectionStateChanged -= value;
+        }
+
+        /// <inheritdoc />
+        public RpcConnectionState GetConnectionState(string serverId)
+            => _runtimeClient.GetConnectionState(serverId);
+
+        /// <inheritdoc />
+        public System.Collections.Generic.IReadOnlyDictionary<string, RpcConnectionState> GetConnectionStates()
+            => _runtimeClient.GetConnectionStates();
+
+        /// <inheritdoc />
         public async Task StartAsync(CancellationToken cancellationToken)
         {
             _logger.LogInformation("Starting RPC client");

@@ -44,5 +44,11 @@ namespace Granville.Rpc.Configuration
         /// Gets or sets the server endpoints to connect to.
         /// </summary>
         public List<IPEndPoint> ServerEndpoints { get; set; } = new List<IPEndPoint>();
+
+        /// <summary>
+        /// Gets or sets the automatic reconnection policy applied when an established
+        /// connection is lost. See <see cref="RpcReconnectionOptions"/>.
+        /// </summary>
+        public RpcReconnectionOptions Reconnection { get; set; } = new RpcReconnectionOptions();
     }
 }

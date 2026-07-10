@@ -20,6 +20,22 @@ namespace Granville.Rpc
         public IPEndPoint Endpoint { get; }
         public bool IsConnected => _transport != null;
 
+        /// <summary>
+        /// Whether this connection is usable for requests. False until the handshake completes,
+        /// and false again once the connection is lost - a lost connection stays registered in
+        /// <see cref="RpcConnectionManager"/> as a routing placeholder while reconnection is in
+        /// progress (so zone-targeted requests fail fast instead of being rerouted), and this
+        /// flag keeps the no-zone fallback path from preferring it over healthy connections.
+        /// Written from connect/loss handling threads, read from request-routing threads.
+        /// </summary>
+        public bool IsAvailable
+        {
+            get => _isAvailable;
+            set => _isAvailable = value;
+        }
+
+        private volatile bool _isAvailable;
+
         // Events that forward transport events with connection context
         public event EventHandler<RpcDataReceivedEventArgs> DataReceived;
         public event EventHandler<RpcConnectionEventArgs> ConnectionEstablished;

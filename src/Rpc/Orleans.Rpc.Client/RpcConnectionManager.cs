@@ -166,8 +166,12 @@ namespace Granville.Rpc
                 }
             }
 
-            // Fall back to first available connection
-            var firstConnection = _connections.Values.FirstOrDefault();
+            // Fall back to the first usable connection, preferring healthy ones over entries
+            // that are mid-reconnection (kept registered as routing placeholders). If none is
+            // healthy, return a placeholder so the caller fails fast with a typed
+            // connection-lost error rather than "no connections".
+            var firstConnection = _connections.Values.FirstOrDefault(c => c.IsAvailable)
+                ?? _connections.Values.FirstOrDefault();
             if (firstConnection == null)
             {
                 throw new InvalidOperationException("No RPC connections available");

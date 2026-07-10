@@ -39,12 +39,52 @@ namespace Granville.Rpc
         private IClusterManifestProvider _manifestProvider;
         private readonly RpcAsyncEnumerableManager _asyncEnumerableManager;
         
-        private readonly ConcurrentDictionary<Guid, TaskCompletionSource<Protocol.RpcResponse>> _pendingRequests
-            = new ConcurrentDictionary<Guid, TaskCompletionSource<Protocol.RpcResponse>>();
+        private readonly ConcurrentDictionary<Guid, PendingRequest> _pendingRequests
+            = new ConcurrentDictionary<Guid, PendingRequest>();
         private readonly ConcurrentDictionary<string, IRpcTransport> _transports
             = new ConcurrentDictionary<string, IRpcTransport>();
         private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _handshakeCompletions
             = new ConcurrentDictionary<string, TaskCompletionSource<bool>>();
+        private readonly ConcurrentDictionary<string, ConnectionStateEntry> _connectionStates
+            = new ConcurrentDictionary<string, ConnectionStateEntry>();
+        private volatile bool _stopping;
+
+        /// <summary>
+        /// Raised on every per-server connection state transition. Handlers run on background
+        /// threads (transport callbacks or the reconnection loop); handler exceptions are
+        /// caught and logged.
+        /// </summary>
+        public event EventHandler<RpcConnectionStateChangedEventArgs> ConnectionStateChanged;
+
+        /// <summary>
+        /// A response-correlation entry tagged with the server the request was sent to, so a
+        /// connection loss can fail exactly that server's in-flight requests.
+        /// </summary>
+        private sealed class PendingRequest
+        {
+            public PendingRequest(TaskCompletionSource<Protocol.RpcResponse> tcs, string serverId)
+            {
+                Tcs = tcs;
+                ServerId = serverId;
+            }
+
+            public TaskCompletionSource<Protocol.RpcResponse> Tcs { get; }
+            public string ServerId { get; }
+        }
+
+        /// <summary>
+        /// Per-server connection state. Lives outside <see cref="RpcConnection"/> because a
+        /// reconnect replaces the connection object (transports are single-use), while the
+        /// logical server connection - and its state machine - survives the replacement.
+        /// </summary>
+        private sealed class ConnectionStateEntry
+        {
+            public readonly object Lock = new object();
+            // Closed doubles as the "no connection yet" ground state.
+            public RpcConnectionState State = RpcConnectionState.Closed;
+            public IPEndPoint Endpoint;
+            public CancellationTokenSource ReconnectCts;
+        }
         
         private IInternalGrainFactory _internalGrainFactory;
         private IZoneDetectionStrategy _zoneDetectionStrategy;
@@ -222,7 +262,10 @@ namespace Granville.Rpc
         public async Task StopAsync(CancellationToken cancellationToken)
         {
             _logger.LogInformation("Stopping OutsideRpcClient");
-            
+
+            _stopping = true;
+            CancelReconnectLoops();
+
             try
             {
                 await DisconnectAllAsync();
@@ -255,21 +298,116 @@ namespace Granville.Rpc
         }
 
         /// <summary>
+        /// Gets the current state of the connection to the given server, or
+        /// <see cref="RpcConnectionState.Closed"/> if the server is unknown.
+        /// </summary>
+        public RpcConnectionState GetConnectionState(string serverId)
+        {
+            if (serverId != null && _connectionStates.TryGetValue(serverId, out var entry))
+            {
+                lock (entry.Lock)
+                {
+                    return entry.State;
+                }
+            }
+
+            return RpcConnectionState.Closed;
+        }
+
+        /// <summary>
+        /// Gets a snapshot of the state of every known server connection.
+        /// </summary>
+        public IReadOnlyDictionary<string, RpcConnectionState> GetConnectionStates()
+        {
+            var snapshot = new Dictionary<string, RpcConnectionState>();
+            foreach (var kvp in _connectionStates)
+            {
+                lock (kvp.Value.Lock)
+                {
+                    snapshot[kvp.Key] = kvp.Value.State;
+                }
+            }
+
+            return snapshot;
+        }
+
+        private void RaiseConnectionStateChanged(RpcConnectionStateChangedEventArgs args)
+        {
+            _logger.LogInformation("RPC connection state changed: {Transition}", args);
+
+            var handlers = ConnectionStateChanged;
+            if (handlers == null)
+            {
+                return;
+            }
+
+            foreach (EventHandler<RpcConnectionStateChangedEventArgs> handler in handlers.GetInvocationList())
+            {
+                try
+                {
+                    handler(this, args);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "ConnectionStateChanged handler threw for transition {Transition}", args);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Unconditionally moves the server's state machine to <paramref name="newState"/> and
+        /// raises the event. Guarded transitions (where the current state decides the outcome)
+        /// take the entry lock at the call site instead.
+        /// </summary>
+        private void TransitionState(string serverId, IPEndPoint endpoint, RpcConnectionState newState,
+            int attemptNumber = 0, Exception exception = null, bool isReconnection = false)
+        {
+            var entry = _connectionStates.GetOrAdd(serverId, _ => new ConnectionStateEntry());
+            RpcConnectionState previous;
+            lock (entry.Lock)
+            {
+                previous = entry.State;
+                entry.State = newState;
+                if (endpoint != null)
+                {
+                    entry.Endpoint = endpoint;
+                }
+                else
+                {
+                    endpoint = entry.Endpoint;
+                }
+            }
+
+            RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                serverId, endpoint, previous, newState, attemptNumber, exception, isReconnection));
+        }
+
+        /// <summary>
         /// Connects to a specific server endpoint.
         /// </summary>
-        public async Task ConnectToServerAsync(IPEndPoint endpoint, string serverId = null, CancellationToken cancellationToken = default)
+        public Task ConnectToServerAsync(IPEndPoint endpoint, string serverId = null, CancellationToken cancellationToken = default)
         {
             serverId ??= $"server-{endpoint.Address}:{endpoint.Port}";
-            
+            return ConnectToServerCoreAsync(endpoint, serverId, cancellationToken, isReconnection: false, attemptNumber: 0);
+        }
+
+        private async Task ConnectToServerCoreAsync(IPEndPoint endpoint, string serverId, CancellationToken cancellationToken,
+            bool isReconnection, int attemptNumber)
+        {
             using var activity = RpcClientTelemetry.StartActivityIfEnabled(RpcClientTelemetry.ConnectionActivity);
             activity?.SetTag("server.id", serverId);
             activity?.SetTag("server.endpoint", endpoint.ToString());
             
             var stopwatch = Stopwatch.StartNew();
-            
+
             _logger.LogInformation("Connecting to RPC server {ServerId} at {Endpoint}", serverId, endpoint);
-            
+
             RpcClientTelemetry.RecordConnection("attempt", true, 0, serverId);
+
+            if (!isReconnection)
+            {
+                TransitionState(serverId, endpoint, RpcConnectionState.Connecting);
+            }
             
             var transport = _transportFactory.CreateTransport(_serviceProvider);
             
@@ -335,6 +473,12 @@ namespace Granville.Rpc
                 _logger.LogInformation("Successfully connected to RPC server {ServerId}", serverId);
 
                 RpcClientTelemetry.RecordConnection("established", true, stopwatch.Elapsed.TotalMilliseconds, serverId);
+
+                // The Connected event fires only now - after handshake validation and manifest
+                // update - so handlers can immediately issue grain calls (the documented
+                // re-registration hook for application-level subscriptions).
+                connection.IsAvailable = true;
+                TransitionState(serverId, endpoint, RpcConnectionState.Connected, attemptNumber, exception: null, isReconnection: isReconnection);
             }
             catch (Exception ex)
             {
@@ -343,12 +487,25 @@ namespace Granville.Rpc
 
                 RpcClientTelemetry.RecordConnection("established", false, stopwatch.Elapsed.TotalMilliseconds, serverId, ex.GetType().Name);
 
-                // Clean up on failure
-                await _connectionManager.RemoveConnectionAsync(serverId);
-                _transports.TryRemove(serverId, out _);
-
+                // Clean up on failure. During reconnection the (dead) connection entry and its
+                // zone mappings are kept as routing placeholders so zone-targeted requests keep
+                // failing fast instead of being rerouted; the reconnect loop owns final cleanup.
                 connection.Dispose();
-                transport.Dispose();
+                if (isReconnection)
+                {
+                    if (_transports.TryRemove(serverId, out var failedTransport))
+                    {
+                        failedTransport.Dispose();
+                    }
+                }
+                else
+                {
+                    await _connectionManager.RemoveConnectionAsync(serverId);
+                    _transports.TryRemove(serverId, out _);
+                    transport.Dispose();
+                    TransitionState(serverId, endpoint, RpcConnectionState.Failed, attemptNumber, ex);
+                }
+
                 throw;
             }
             finally
@@ -357,13 +514,40 @@ namespace Granville.Rpc
             }
         }
 
+        private void CancelReconnectLoops()
+        {
+            foreach (var kvp in _connectionStates)
+            {
+                CancellationTokenSource cts;
+                lock (kvp.Value.Lock)
+                {
+                    cts = kvp.Value.ReconnectCts;
+                }
+
+                try
+                {
+                    cts?.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The loop finished and disposed its CTS between our read and the cancel.
+                }
+            }
+        }
+
         private async Task DisconnectAllAsync()
         {
             var connections = _connectionManager.GetAllConnections();
             foreach (var kvp in connections)
             {
+                // Deliberate shutdown: never a failure signal, never triggers reconnection.
+                if (GetConnectionState(kvp.Key) != RpcConnectionState.Closed)
+                {
+                    TransitionState(kvp.Key, kvp.Value.Endpoint, RpcConnectionState.Closed);
+                }
+
                 await _connectionManager.RemoveConnectionAsync(kvp.Key);
-                
+
                 // Dispose the transport for this connection
                 if (_transports.TryRemove(kvp.Key, out var transport))
                 {
@@ -467,7 +651,14 @@ namespace Granville.Rpc
                     failedTcs.TrySetException(validationError);
                 }
 
-                await _connectionManager.RemoveConnectionAsync(serverId);
+                // During a reconnect attempt the connection entry (and its zone mappings) stays
+                // as a routing placeholder; the reconnect loop decides whether to retry or give
+                // up. On an initial connect, remove it entirely.
+                if (GetConnectionState(serverId) != RpcConnectionState.Reconnecting)
+                {
+                    await _connectionManager.RemoveConnectionAsync(serverId);
+                }
+
                 if (_transports.TryRemove(serverId, out var failedTransport))
                 {
                     try
@@ -577,11 +768,11 @@ namespace Granville.Rpc
             _logger.LogTrace("RPC Client HandleResponse: Received response for request {RequestId}, Success: {Success}, ErrorMessage: {ErrorMessage}", 
                 response.RequestId, response.Success, response.ErrorMessage);
                 
-            if (_pendingRequests.TryRemove(response.RequestId, out var tcs))
+            if (_pendingRequests.TryRemove(response.RequestId, out var pending))
             {
                 // Always complete with the response; callers inspect Success and surface
                 // transport-level failures with call-site context.
-                tcs.SetResult(response);
+                pending.Tcs.TrySetResult(response);
             }
             else
             {
@@ -620,39 +811,251 @@ namespace Granville.Rpc
         private void OnConnectionClosed(object sender, RpcConnectionEventArgs e)
         {
             _logger.LogWarning("Connection to RPC server {ServerId} at {Endpoint} closed", e.ConnectionId, e.RemoteEndPoint);
-            
-            // Remove the closed connection
-            if (e.ConnectionId != null)
+
+            if (e.ConnectionId == null)
             {
-                _ = Task.Run(async () =>
-                {
-                    await _connectionManager.RemoveConnectionAsync(e.ConnectionId);
-                    
-                    // Remove the manifest for this server to ensure clean state on reconnection
-                    EnsureServicesResolved();
-                    if (_manifestProvider is MultiServerManifestProvider multiServerManifestProvider)
-                    {
-                        await multiServerManifestProvider.RemoveServerManifestAsync(e.ConnectionId);
-                        _logger.LogInformation("Removed manifest for disconnected server {ServerId}", e.ConnectionId);
-                    }
-                    
-                    // Dispose the transport for this connection
-                    if (_transports.TryRemove(e.ConnectionId, out var transport))
-                    {
-                        try
-                        {
-                            await transport.StopAsync(CancellationToken.None);
-                            transport.Dispose();
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, "Error disposing transport for server {ServerId}", e.ConnectionId);
-                        }
-                    }
-                });
+                return;
             }
-            
-            // TODO: Implement reconnection logic if needed
+
+            // Move off the transport callback thread before touching locks or doing IO.
+            var serverId = e.ConnectionId;
+            var endpoint = e.RemoteEndPoint;
+            _ = Task.Run(() => HandleConnectionLossAsync(serverId, endpoint));
+        }
+
+        /// <summary>
+        /// Reacts to loss of an <em>established</em> connection: fails that server's in-flight
+        /// requests and async-enumerable streams fast with <see cref="RpcConnectionLostException"/>,
+        /// then either reconnects with exponential backoff + jitter or (reconnection disabled)
+        /// cleans up immediately. Losses observed while the state is not Connected are someone
+        /// else's problem: a connect attempt in flight handles its own failure, and deliberate
+        /// shutdown is handled by <see cref="StopAsync"/>.
+        /// </summary>
+        private async Task HandleConnectionLossAsync(string serverId, IPEndPoint endpoint)
+        {
+            if (_stopping)
+            {
+                return;
+            }
+
+            var reconnection = _clientOptions.Reconnection;
+            var entry = _connectionStates.GetOrAdd(serverId, _ => new ConnectionStateEntry());
+            CancellationTokenSource reconnectCts = null;
+            lock (entry.Lock)
+            {
+                if (entry.State != RpcConnectionState.Connected)
+                {
+                    return;
+                }
+
+                endpoint ??= entry.Endpoint;
+
+                // Set the state before failing pending work so requests racing this handler
+                // observe the not-Connected state and fail fast rather than being sent into a
+                // dead transport.
+                if (reconnection.Enabled)
+                {
+                    entry.State = RpcConnectionState.Reconnecting;
+                    reconnectCts = new CancellationTokenSource();
+                    entry.ReconnectCts = reconnectCts;
+                }
+                else
+                {
+                    entry.State = RpcConnectionState.Failed;
+                }
+            }
+
+            var lostException = new RpcConnectionLostException(
+                serverId, endpoint, $"Connection to RPC server {serverId} at {endpoint} was lost.");
+
+            RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                serverId, endpoint, RpcConnectionState.Connected,
+                reconnection.Enabled ? RpcConnectionState.Reconnecting : RpcConnectionState.Failed,
+                attemptNumber: 0, exception: lostException));
+
+            // Keep the connection entry (and thus its zone mappings) as a routing placeholder
+            // while reconnecting, but stop the fallback path from preferring it over healthy
+            // connections.
+            var staleConnection = _connectionManager.GetConnection(serverId);
+            if (staleConnection != null)
+            {
+                staleConnection.IsAvailable = false;
+            }
+
+            // Fail-fast semantics: in-flight work on this connection errors now, with a typed
+            // exception, instead of waiting out request timeouts or hanging forever.
+            FailPendingRequestsForServer(serverId, lostException);
+            _asyncEnumerableManager.FailOperationsForServer(serverId, lostException);
+
+            // The transport is dead either way; dispose it. The manager entry and manifest are
+            // retained while reconnecting so existing grain references stay resolvable.
+            if (_transports.TryRemove(serverId, out var deadTransport))
+            {
+                try
+                {
+                    await deadTransport.StopAsync(CancellationToken.None);
+                    deadTransport.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error disposing transport for server {ServerId}", serverId);
+                }
+            }
+
+            if (!reconnection.Enabled)
+            {
+                await CleanupAbandonedConnectionAsync(serverId);
+                return;
+            }
+
+            try
+            {
+                await ReconnectLoopAsync(serverId, endpoint, entry, reconnectCts.Token);
+            }
+            finally
+            {
+                lock (entry.Lock)
+                {
+                    if (ReferenceEquals(entry.ReconnectCts, reconnectCts))
+                    {
+                        entry.ReconnectCts = null;
+                    }
+                }
+
+                reconnectCts.Dispose();
+            }
+        }
+
+        private async Task ReconnectLoopAsync(string serverId, IPEndPoint endpoint, ConnectionStateEntry entry, CancellationToken cancellationToken)
+        {
+            var options = _clientOptions.Reconnection;
+            Exception lastError = null;
+            var attempt = 0;
+
+            while (options.MaxAttempts < 0 || attempt < options.MaxAttempts)
+            {
+                attempt++;
+
+                try
+                {
+                    await Task.Delay(ComputeReconnectDelay(attempt, options), cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return; // Deliberate stop; StopAsync transitions the state to Closed.
+                }
+
+                if (_stopping)
+                {
+                    return;
+                }
+
+                _logger.LogInformation("Reconnect attempt {Attempt}/{MaxAttempts} to RPC server {ServerId} at {Endpoint}",
+                    attempt, options.MaxAttempts < 0 ? "unlimited" : options.MaxAttempts.ToString(), serverId, endpoint);
+
+                try
+                {
+                    await ConnectToServerCoreAsync(endpoint, serverId, cancellationToken, isReconnection: true, attemptNumber: attempt);
+                    return; // Success: the connect path transitioned to Connected(IsReconnection).
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    _logger.LogWarning(ex, "Reconnect attempt {Attempt} to RPC server {ServerId} failed", attempt, serverId);
+
+                    // Progress update for observers (state stays Reconnecting): carries the
+                    // attempt number and the error, e.g. a contract-validation failure.
+                    RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                        serverId, endpoint, RpcConnectionState.Reconnecting, RpcConnectionState.Reconnecting, attempt, ex));
+                }
+            }
+
+            // Attempts exhausted. Guard against a racing StopAsync having already closed us.
+            lock (entry.Lock)
+            {
+                if (entry.State != RpcConnectionState.Reconnecting)
+                {
+                    return;
+                }
+
+                entry.State = RpcConnectionState.Failed;
+            }
+
+            _logger.LogError(lastError,
+                "Reconnection to RPC server {ServerId} at {Endpoint} abandoned after {Attempts} attempts",
+                serverId, endpoint, attempt);
+
+            RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                serverId, endpoint, RpcConnectionState.Reconnecting, RpcConnectionState.Failed, attempt, lastError));
+
+            await CleanupAbandonedConnectionAsync(serverId);
+        }
+
+        private static TimeSpan ComputeReconnectDelay(int attempt, Configuration.RpcReconnectionOptions options)
+        {
+            var raw = options.InitialDelayMs * Math.Pow(options.BackoffMultiplier, attempt - 1);
+            var capped = Math.Min(raw, options.MaxDelayMs);
+            var jitter = 1.0 + ((Random.Shared.NextDouble() * 2.0) - 1.0) * options.JitterFactor;
+            return TimeSpan.FromMilliseconds(Math.Max(0.0, capped * jitter));
+        }
+
+        /// <summary>
+        /// Final cleanup for a connection that will not come back (Failed): removes the
+        /// connection entry with its zone mappings and the server's manifest.
+        /// </summary>
+        private async Task CleanupAbandonedConnectionAsync(string serverId)
+        {
+            await _connectionManager.RemoveConnectionAsync(serverId);
+
+            try
+            {
+                EnsureServicesResolved();
+                if (_manifestProvider is MultiServerManifestProvider multiServerManifestProvider)
+                {
+                    await multiServerManifestProvider.RemoveServerManifestAsync(serverId);
+                    _logger.LogInformation("Removed manifest for abandoned server {ServerId}", serverId);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error removing manifest for abandoned server {ServerId}", serverId);
+            }
+        }
+
+        private void FailPendingRequestsForServer(string serverId, RpcConnectionLostException exception)
+        {
+            foreach (var kvp in _pendingRequests)
+            {
+                if (!string.Equals(kvp.Value.ServerId, serverId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (_pendingRequests.TryRemove(kvp.Key, out var pending))
+                {
+                    _logger.LogDebug("Failing in-flight request {MessageId} to lost server {ServerId}", kvp.Key, serverId);
+                    pending.Tcs.TrySetException(exception);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Fails fast when the resolved connection is not usable (e.g. Reconnecting), instead
+        /// of queueing the request, letting it time out against a dead transport, or silently
+        /// reaching a different server.
+        /// </summary>
+        private void ThrowIfConnectionNotUsable(RpcConnection connection)
+        {
+            var state = GetConnectionState(connection.ServerId);
+            if (state != RpcConnectionState.Connected)
+            {
+                throw new RpcConnectionLostException(connection.ServerId, connection.Endpoint,
+                    $"Connection to RPC server {connection.ServerId} at {connection.Endpoint} is {state}; the request was not sent.");
+            }
         }
 
         /// <summary>
@@ -718,10 +1121,22 @@ namespace Granville.Rpc
 
             activity?.SetTag("server.id", connection.ServerId);
 
-            var tcs = new TaskCompletionSource<Protocol.RpcResponse>();
-            if (!_pendingRequests.TryAdd(request.MessageId, tcs))
+            ThrowIfConnectionNotUsable(connection);
+
+            var tcs = new TaskCompletionSource<Protocol.RpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!_pendingRequests.TryAdd(request.MessageId, new PendingRequest(tcs, connection.ServerId)))
             {
                 throw new InvalidOperationException($"Duplicate request ID: {request.MessageId}");
+            }
+
+            // Re-check after registering: a loss detected between the check above and the
+            // registration has already swept the pending set, so this entry would be orphaned
+            // until its timeout. Registering first, then re-checking, closes that window.
+            if (GetConnectionState(connection.ServerId) != RpcConnectionState.Connected)
+            {
+                _pendingRequests.TryRemove(request.MessageId, out _);
+                throw new RpcConnectionLostException(connection.ServerId, connection.Endpoint,
+                    $"Connection to RPC server {connection.ServerId} at {connection.Endpoint} was lost; the request was not sent.");
             }
 
             RpcClientTelemetry.RecordPendingRequest(true);
@@ -770,9 +1185,19 @@ namespace Granville.Rpc
                 stopwatch.Stop();
                 _pendingRequests.TryRemove(request.MessageId, out _);
                 _logger.LogError(ex, "Error in SendRequestAsync for request {MessageId}", request.MessageId);
-                
+
                 RpcClientTelemetry.RecordRequest(request.GrainId.Type.ToString() ?? "unknown", methodName, stopwatch.Elapsed.TotalMilliseconds, false, false, ex.GetType().Name);
-                
+
+                // A send that raced loss detection surfaces as a transport error (e.g.
+                // "Not connected to server."). Translate it to the typed fail-fast exception
+                // when the connection is in fact no longer usable.
+                if (ex is not RpcConnectionLostException
+                    && GetConnectionState(connection.ServerId) != RpcConnectionState.Connected)
+                {
+                    throw new RpcConnectionLostException(connection.ServerId, connection.Endpoint,
+                        $"Connection to RPC server {connection.ServerId} at {connection.Endpoint} was lost while sending the request.", ex);
+                }
+
                 throw;
             }
             finally
@@ -825,9 +1250,18 @@ namespace Granville.Rpc
             {
                 throw new InvalidOperationException("No suitable connection found for message");
             }
-            
-            var tcs = new TaskCompletionSource<Protocol.RpcResponse>();
-            if (!_pendingRequests.TryAdd(messageId, tcs))
+
+            ThrowIfConnectionNotUsable(connection);
+
+            // Tie async-enumerable streams to the connection carrying them, so a loss of that
+            // connection faults exactly those streams instead of leaving readers hanging.
+            if (message is Protocol.RpcAsyncEnumerableRequest streamRequest)
+            {
+                _asyncEnumerableManager.AssociateServer(streamRequest.StreamId, connection.ServerId);
+            }
+
+            var tcs = new TaskCompletionSource<Protocol.RpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!_pendingRequests.TryAdd(messageId, new PendingRequest(tcs, connection.ServerId)))
             {
                 throw new InvalidOperationException($"Duplicate message ID: {messageId}");
             }
@@ -954,6 +1388,8 @@ namespace Granville.Rpc
 
         public void Dispose()
         {
+            _stopping = true;
+            CancelReconnectLoops();
             DisconnectAllAsync().GetAwaiter().GetResult();
             _connectionManager?.Dispose();
         }
