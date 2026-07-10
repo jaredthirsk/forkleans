@@ -65,7 +65,7 @@ public void UpdateFromServer(RpcGrainManifest grainManifest)
 
 2. **No Load Balancing**: No round-robin or other load balancing strategies for multiple servers.
 
-3. **No Failover**: No automatic failover to alternate servers if the primary connection fails.
+3. **No Failover**: No automatic failover to *alternate* servers if the primary connection fails. (Automatic reconnection to the *same* server — with exponential backoff, connection-state events, and typed fail-fast semantics for in-flight requests — does exist; see [CONNECTION-RESILIENCE.md](CONNECTION-RESILIENCE.md).)
 
 4. **No Connection Pooling**: Each client maintains a single connection, no pooling for better resource utilization.
 
