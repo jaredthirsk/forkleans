@@ -1,0 +1,84 @@
+# Design — add-activation-semantics
+
+## Context
+
+The RPC server bypasses Orleans' activation machinery entirely: `RpcCatalog` builds a
+`SimpleRpcGrainContext` per grain id and `RpcConnection.ProcessRequestAsync` executes deserialized
+invokables against it directly. There is no scheduler, no lifecycle, no collection. Orleans'
+semantics are the reference (per CLAUDE.md), but the implementation must stay minimal — no
+`ActivationTaskScheduler`/`WorkItemGroup` port.
+
+## Goals / Non-Goals
+
+- Goals: serial turns per activation; `[Reentrant]`/`[AlwaysInterleave]` opt-out; lifecycle hooks
+  actually invoked; bounded activation lifetime via idle collection; at most one live activation
+  per grain id.
+- Non-Goals: Orleans' single-threaded *interleaving* scheduler (reentrant = fully concurrent
+  here); call-chain reentrancy detection (`AllowCallChainReentrancy`); `[MayInterleave]`
+  predicates; per-class collection-age overrides; activation rebalancing/migration; gating the
+  dead `IAsyncEnumerable` path (reworked wholesale in ROADMAP 1.8).
+
+## Decisions
+
+- **Turn queue = task chain, not a scheduler.** `SimpleRpcGrainContext` keeps a `_tail` task;
+  each non-interleaving request chains `prev.ContinueWith(work)` under a lock. A turn is the whole
+  request (until its `Task` completes) — for non-reentrant grains this matches Orleans; there is
+  no await-point interleaving because there is no custom scheduler. Faulted turns never poison
+  the chain (the chain stores a non-throwing continuation).
+- **Reentrancy detection from existing Orleans attributes.** `[Reentrant]` read off the grain
+  class at context construction; `[AlwaysInterleave]` read off the invokable's interface
+  `MethodInfo` (cached in a static `ConcurrentDictionary<MethodInfo, bool>`). No new RPC-specific
+  attribute: the Orleans ones express exactly the intended contract and keep grain code portable.
+  Interleaved requests still count as in-flight work (they hold off eviction and are drained
+  before `OnDeactivateAsync`) — they just skip the chain.
+- **Lifecycle via `IGrainBase`.** `GrainInstance` is cast to `IGrainBase` (both `Grain`
+  subclasses and POCO grains implement it); non-`IGrainBase` instances skip hooks. Activation is
+  single-flight: `RpcCatalog._activations` stores `Lazy<SimpleRpcGrainContext>` entries;
+  the winner runs `OnActivateAsync` once, all callers await it. If `OnActivateAsync` throws, the
+  entry is removed and the exception propagates to every waiting request; the next request
+  attempts a fresh activation (Orleans behavior).
+- **Activation state machine.** `Active → Deactivating → Deactivated` (plus `Activating` before
+  first use and `Invalid` on activation failure), transitions under a private lock.
+  `TryEnqueue`/`TryBeginInterleavedTurn` fail when not `Active`; `RpcCatalog.GetOrCreateActivationAsync`
+  then awaits the old context's `Deactivated` task, removes the entry, and retries — this is what
+  guarantees "at most one live activation per grain id" and "no overlap between a dying
+  activation's `OnDeactivateAsync` and its successor's `OnActivateAsync`".
+- **Deactivation drains, then hooks.** `BeginDeactivation(reason)` transitions state, then
+  awaits the queue tail plus outstanding interleaved turns (idle-TCS signalled when the in-flight
+  count reaches zero), then runs `OnDeactivateAsync`, then completes `Deactivated`. Used by all
+  three triggers: idle collection, `IGrainContext.Deactivate()` (i.e. `DeactivateOnIdle()`), and
+  server shutdown (which awaits all `Deactivated` tasks, replacing the old fixed
+  `Task.Delay(100)`).
+- **Eviction scan in `RpcCatalog`, options on `RpcServerOptions`.** New
+  `ActivationCollectionAge` (default 15 min) and `ActivationCollectionQuantum` (default 1 min)
+  mirror Orleans `GrainCollectionOptions` defaults; `TimeSpan.Zero` or `Timeout.InfiniteTimeSpan`
+  age disables collection. A `PeriodicTimer` loop started at `RuntimeStart` calls
+  `TryDeactivateIfIdle(age)` per activation — an atomic check (state `Active`, zero in-flight
+  turns, `Environment.TickCount64 - lastActivity >= age`) that transitions to `Deactivating` so
+  no request can slip in after the decision. Last-activity updates on turn enqueue and completion.
+- Alternatives considered: `SemaphoreSlim(1,1)` gate (no FIFO guarantee, harder drain
+  accounting); `Channel<T>` + pump loop per activation (an always-running pump per activation is
+  more machinery than a task chain for the same guarantee); putting collection options in a new
+  options class (rejected — `RpcServerOptions` is the established server-wide home).
+
+## Risks / Trade-offs
+
+- Serial turns change observable timing for existing consumers that (knowingly or not) relied on
+  concurrent dispatch → semantic *fix*, but `RetryCorrelationTests` is known-affected and its own
+  doc comment prescribes the remedy (mark `RetryProbeGrain` `[Reentrant]`).
+- Reentrant grains lose Orleans' single-thread guarantee → documented divergence in the spec and
+  in `src/Rpc/docs/`; grain authors opting into `[Reentrant]` must write thread-safe state.
+- A turn that never completes blocks its activation's queue forever (no turn timeout) → same
+  exposure as Orleans without `ResponseTimeout` enforcement; client-side request timeouts still
+  bound the caller. Accepted for the minimal implementation.
+- Long-lived `IAsyncEnumerable` streams hold no in-flight count, so a streaming activation could
+  be evicted mid-stream → path is dead code today (no client entry point); ROADMAP 1.8 owns it.
+
+## Migration Plan
+
+No wire-protocol change; server-only behavior change. Rollback = revert the commits. Grains that
+need the old concurrent behavior add `[Reentrant]`.
+
+## Open Questions
+
+None blocking.
