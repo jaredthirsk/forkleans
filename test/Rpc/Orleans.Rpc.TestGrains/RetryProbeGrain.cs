@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Orleans;
+using Orleans.Concurrency;
 using Granville.Rpc.TestGrainInterfaces;
 
 namespace Granville.Rpc.TestGrains
@@ -13,7 +14,14 @@ namespace Granville.Rpc.TestGrains
     /// timeout window. Each response is labelled with the physical call number, so a test can
     /// tell whether a retried call's caller received the retry's own response or a stale
     /// response from the earlier, merely-slow-not-lost attempt.
+    ///
+    /// [Reentrant] because the retry-correlation timing model needs the retry attempt to
+    /// execute on the grain concurrently with the still-running first attempt. Before ROADMAP
+    /// 1.5 (add-activation-semantics) that concurrency existed by accident - the server had no
+    /// per-activation gate; now it is an explicit opt-out, exactly as the D5 note in
+    /// RetryCorrelationTests prescribed.
     /// </summary>
+    [Reentrant]
     public class RetryProbeGrain : Grain, IRetryProbeGrain
     {
         public const int FirstCallDelayMs = 600;

@@ -27,13 +27,12 @@ namespace Granville.Rpc.Tests
     /// TIMING DEPENDENCY ON D5 (CRITICAL-REVIEW-2026-07): this test's model requires the retry
     /// attempt to execute on the grain *concurrently* with the still-running first attempt
     /// (call 2 must answer at ~650ms, inside its own 400-700ms window, which only works if it
-    /// starts before call 1 finishes at 600ms). That concurrency exists today only because the
-    /// server dispatches requests onto the same activation with no turn-based gate - the very
-    /// defect D5 / ROADMAP 1.5 will fix. When per-activation queuing lands, call 2 will queue
-    /// behind call 1 (start 600ms, answer 850ms, past its 700ms deadline) and this test will
-    /// fail with a TimeoutException. That failure is NOT a regression in the retry-correlation
-    /// fix (240101086) - rework this test's timing (e.g. mark RetryProbeGrain reentrant, or
-    /// widen the retry attempt's timeout) rather than reverting the fix.
+    /// starts before call 1 finishes at 600ms). Since ROADMAP 1.5 (add-activation-semantics)
+    /// landed per-activation turn-based execution, that concurrency is an explicit opt-out:
+    /// RetryProbeGrain is marked [Reentrant]. If that attribute is ever removed, call 2 will
+    /// queue behind call 1 (start 600ms, answer 850ms, past its 700ms deadline) and this test
+    /// will fail with a TimeoutException - restore the attribute rather than reverting the
+    /// retry-correlation fix (240101086).
     /// </summary>
     public class RetryCorrelationTests : IAsyncLifetime
     {
