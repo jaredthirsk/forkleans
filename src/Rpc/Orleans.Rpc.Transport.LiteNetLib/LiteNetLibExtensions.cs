@@ -90,8 +90,7 @@ namespace Granville.Rpc.Transport.LiteNetLib
         /// <c>NetManager.UnsyncedEvents</c> and dispatches receives directly from LiteNetLib's
         /// own receive thread instead of a fixed-interval poll loop, so there is no interval left
         /// to configure. The property is kept (rather than marked <c>[Obsolete]</c> or removed)
-        /// purely so existing callers that set it - e.g. the Shooter sample - keep compiling;
-        /// setting it has no effect.
+        /// purely so existing callers that set it keep compiling; setting it has no effect.
         /// </remarks>
         public int PollingIntervalMs { get; set; } = 15;
 

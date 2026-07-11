@@ -284,41 +284,100 @@ namespace Granville.Rpc.Multiplexing
             return results;
         }
 
-        private string SelectServerForGrain(Type grainInterface, string grainKey)
+        private async Task<string> SelectServerForGrainAsync(Type grainInterface, string grainKey)
         {
             var servers = GetRegisteredServers();
             if (servers.Count == 0)
             {
                 throw new InvalidOperationException("No servers registered with multiplexer");
             }
-            
-            var serverId = _routingStrategy.SelectServerAsync(
+
+            var serverId = await _routingStrategy.SelectServerAsync(
                 grainInterface,
                 grainKey,
                 servers,
-                _routingContext).GetAwaiter().GetResult();
-            
+                _routingContext);
+
             if (string.IsNullOrEmpty(serverId))
             {
                 throw new InvalidOperationException(
                     $"No suitable server found for grain {grainInterface.Name} with key {grainKey}");
             }
-            
+
             _logger.LogDebug("Selected server {ServerId} for grain {Interface}:{Key}",
                 serverId, grainInterface.Name, grainKey);
-            
+
             return serverId;
         }
 
+        /// <summary>
+        /// Synchronous server selection for the synchronous GetGrain overloads. Never blocks on
+        /// real asynchronous work: built-in routing strategies always complete synchronously
+        /// (they wrap plain in-memory lookups in Task.FromResult), so this only ever awaits an
+        /// already-completed task. A custom <see cref="IGrainRoutingStrategy"/> that genuinely
+        /// needs to do async work is not supported by the synchronous GetGrain API — callers in
+        /// that situation must use <see cref="GetGrainAsync{TGrainInterface}(GrainId)"/> instead.
+        /// </summary>
+        private string SelectServerForGrain(Type grainInterface, string grainKey)
+        {
+            var task = SelectServerForGrainAsync(grainInterface, grainKey);
+            if (!task.IsCompleted)
+            {
+                throw new InvalidOperationException(
+                    $"Routing strategy {_routingStrategy.GetType().Name} did not resolve synchronously for grain " +
+                    $"{grainInterface.Name}:{grainKey}. The synchronous GetGrain API cannot block on asynchronous " +
+                    "routing work; use GetGrainAsync instead.");
+            }
+
+            return task.GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// Synchronous client lookup for the synchronous GetGrain overloads. Never blocks on
+        /// connection establishment (real network I/O) — callers that have not eagerly connected
+        /// or explicitly connected the target server must use the async grain APIs instead.
+        /// </summary>
         private IRpcClient GetRpcClient(string serverId)
         {
             if (!_connections.TryGetValue(serverId, out var connection))
             {
                 throw new InvalidOperationException($"Server {serverId} not found in connection pool");
             }
-            
-            var client = connection.GetClientAsync().GetAwaiter().GetResult();
+
+            if (!connection.TryGetClient(out var client))
+            {
+                throw new InvalidOperationException(
+                    $"Server {serverId} is not connected yet. Register it with EagerConnect enabled, call " +
+                    "EnsureConnectedAsync first, or use the async grain APIs instead of the synchronous GetGrain " +
+                    "overloads, which never block a thread on connection establishment.");
+            }
+
             return client;
+        }
+
+        private async Task<IRpcClient> GetRpcClientAsync(string serverId)
+        {
+            if (!_connections.TryGetValue(serverId, out var connection))
+            {
+                throw new InvalidOperationException($"Server {serverId} not found in connection pool");
+            }
+
+            return await connection.GetClientAsync();
+        }
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain{TGrainInterface}(GrainId)"/> that awaits both
+        /// routing and connection establishment instead of ever blocking a thread on them.
+        /// </summary>
+        public async Task<TGrainInterface> GetGrainAsync<TGrainInterface>(GrainId grainId)
+            where TGrainInterface : IAddressable
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(RpcClientMultiplexer));
+
+            var grainInterface = typeof(TGrainInterface);
+            var serverId = await SelectServerForGrainAsync(grainInterface, grainId.ToString());
+            var client = await GetRpcClientAsync(serverId);
+            return client.GetGrain<TGrainInterface>(grainId);
         }
 
         private async void HealthCheckCallback(object state)

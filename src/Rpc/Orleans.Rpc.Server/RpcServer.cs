@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -242,8 +241,8 @@ namespace Granville.Rpc
                 GrainManifest = manifest
             };
 
-            // Check if this server is zone-aware
-            // First, check for the generic IZoneAwareRpcServer interface
+            // Zone assignment is entirely delegated to the host application via IZoneAwareRpcServer.
+            // The framework has no knowledge of any particular app's zone/world model.
             var zoneAwareServer = _serviceProvider.GetService<IZoneAwareRpcServer>();
             if (zoneAwareServer != null)
             {
@@ -252,51 +251,6 @@ namespace Granville.Rpc
                 {
                     response.ZoneId = zoneId.Value;
                     _logger.LogInformation("Server is zone-aware (via IZoneAwareRpcServer), assigned to ZoneId: {ZoneId}", zoneId.Value);
-                }
-            }
-            else
-            {
-                // Fallback: Check for IWorldSimulation service (e.g., Shooter sample)
-                var worldSimulationType = Type.GetType("Shooter.ActionServer.Simulation.IWorldSimulation, Shooter.ActionServer");
-                if (worldSimulationType != null)
-                {
-                    var worldSimulation = _serviceProvider.GetService(worldSimulationType);
-                    if (worldSimulation != null)
-                    {
-                        try
-                        {
-                            // Use reflection to call GetAssignedSquare
-                            var getAssignedSquareMethod = worldSimulationType.GetMethod("GetAssignedSquare");
-                            if (getAssignedSquareMethod != null)
-                            {
-                                var assignedSquare = getAssignedSquareMethod.Invoke(worldSimulation, null);
-                                if (assignedSquare != null)
-                                {
-                                    // Get X and Y properties
-                                    var xProp = assignedSquare.GetType().GetProperty("X");
-                                    var yProp = assignedSquare.GetType().GetProperty("Y");
-                                    if (xProp != null && yProp != null)
-                                    {
-                                        var x = (int)xProp.GetValue(assignedSquare);
-                                        var y = (int)yProp.GetValue(assignedSquare);
-                                        
-                                        // Convert GridSquare (X,Y) to a single zone ID
-                                        // Using a simple formula: zoneId = y * 1000 + x
-                                        // This assumes zones are in a reasonable range (e.g., -500 to 500)
-                                        var zoneId = y * 1000 + x;
-                                        response.ZoneId = zoneId;
-                                        
-                                        _logger.LogInformation("Server is zone-aware (via IWorldSimulation), assigned to zone ({X},{Y}) -> ZoneId: {ZoneId}", 
-                                            x, y, zoneId);
-                                    }
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogWarning(ex, "Failed to get zone information from IWorldSimulation");
-                        }
-                    }
                 }
             }
 

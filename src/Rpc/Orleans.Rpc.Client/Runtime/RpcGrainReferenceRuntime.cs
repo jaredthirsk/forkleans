@@ -127,8 +127,7 @@ namespace Granville.Rpc.Runtime
 
             // Check if this is an RPC interface
             var interfaceTypeStr = interfaceTypeId.ToString();
-            if (interfaceTypeStr.Contains("Rpc", StringComparison.Ordinal) ||
-                interfaceTypeStr.StartsWith("Shooter.", StringComparison.Ordinal))
+            if (interfaceTypeStr.Contains("Rpc", StringComparison.Ordinal))
             {
                 // Let the reference activator create the appropriate proxy
                 return _referenceActivator.CreateReference(grainId, interfaceTypeId);

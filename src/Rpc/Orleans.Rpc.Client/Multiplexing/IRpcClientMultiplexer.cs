@@ -61,7 +61,22 @@ namespace Granville.Rpc.Multiplexing
         /// <summary>
         /// Gets a grain reference by GrainId.
         /// </summary>
-        TGrainInterface GetGrain<TGrainInterface>(GrainId grainId) 
+        /// <remarks>
+        /// Never blocks a thread on network I/O: it requires the target server to already be
+        /// connected (see <see cref="RegisterServerAsync"/> with eager connect, or
+        /// <c>EnsureConnectedAsync</c>) and requires the configured routing strategy to resolve
+        /// synchronously. If either of those doesn't hold, use
+        /// <see cref="GetGrainAsync{TGrainInterface}(GrainId)"/> instead.
+        /// </remarks>
+        TGrainInterface GetGrain<TGrainInterface>(GrainId grainId)
+            where TGrainInterface : IAddressable;
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain{TGrainInterface}(GrainId)"/> that awaits both
+        /// server selection and connection establishment instead of requiring them to already be
+        /// resolved/connected.
+        /// </summary>
+        Task<TGrainInterface> GetGrainAsync<TGrainInterface>(GrainId grainId)
             where TGrainInterface : IAddressable;
 
         /// <summary>

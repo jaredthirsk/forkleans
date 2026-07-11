@@ -817,9 +817,27 @@ works.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Removed the `IWorldSimulation`/`Shooter.*` reflection and string-convention
+fallbacks from `RpcServer`, `RpcGrainReferenceActivatorProvider`, `GranvilleRpcProvider`, and
+`RpcGrainReferenceRuntime` (zone assignment now flows solely through the pre-existing
+`IZoneAwareRpcServer` abstraction, already implemented by Shooter's `ZoneAwareRpcServerAdapter`);
+deleted the dead, sample-specific `ShooterZoneDetectionStrategy`; fixed `RpcClientMultiplexer`'s
+sync-over-async by adding real async server-selection/connection paths (`GetGrainAsync`) and
+making the sync `GetGrain` overloads fail fast instead of blocking a thread when routing or
+connecting would actually be asynchronous. `grep -ri shooter src/Rpc --include=*.cs` returns
+nothing (docs under `src/Rpc/docs/` still reference Shooter as the validating sample, left as-is).
+Verified: `Orleans.Rpc.Client`/`Orleans.Rpc.Server` build clean; full `test/Rpc` suite passes
+(120/121, 1 pre-existing Ruffles skip) including `ZoneRetentionTests`; rebuilt the Granville
+Orleans + RPC NuGet packages and confirmed `Shooter.ActionServer` and `Shooter.Client` build and
+restore against them (`Shooter.Silo` could not be rebuilt in this environment — its
+`Microsoft.Orleans.*` shim packages need the type-forwarding generator, which requires a .NET 8
+runtime not installed here; unrelated to this change).
+
 ---
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)
+
+Report path: `granville/docs/reviews/WP-F-1.md`
 
 Report path: `granville/docs/reviews/WP-F-1.md`
 

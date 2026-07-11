@@ -103,8 +103,7 @@ namespace Granville.Rpc
                             _logger.LogDebug("Proxy {ProxyType} implements {Count} interfaces", proxyType.Name, allInterfaces.Length);
                             
                             var relevantInterfaces = allInterfaces
-                                .Where(i => i.Namespace?.Contains("Rpc") == true || 
-                                           i.Namespace?.Contains("Shooter") == true)
+                                .Where(i => i.Namespace?.Contains("Rpc") == true)
                                 .ToList();
 
                             foreach (var interfaceTypeInfo in relevantInterfaces)

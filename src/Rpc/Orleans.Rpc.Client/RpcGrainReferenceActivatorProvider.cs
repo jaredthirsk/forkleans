@@ -64,9 +64,8 @@ namespace Granville.Rpc
                 grainType.ToString(), interfaceTypeStr);
             
             // Check if this is an RPC interface
-            // Look for RPC in the namespace or interface name, or Shooter anywhere in the type
-            if (interfaceTypeStr.Contains("Rpc", StringComparison.Ordinal) || 
-                interfaceTypeStr.Contains("Shooter", StringComparison.Ordinal))
+            // Look for RPC in the namespace or interface name
+            if (interfaceTypeStr.Contains("Rpc", StringComparison.Ordinal))
             {
                 logger?.LogInformation("Recognized {InterfaceType} as RPC interface for grain type {GrainType}", interfaceTypeStr, grainType.ToString());
                 
@@ -122,7 +121,7 @@ namespace Granville.Rpc
                 }
             }
 
-            logger?.LogDebug("Interface {InterfaceType} is not an RPC interface (no 'Rpc' or 'Shooter' in name), passing to next provider", interfaceTypeStr);
+            logger?.LogDebug("Interface {InterfaceType} is not an RPC interface (no 'Rpc' in name), passing to next provider", interfaceTypeStr);
             // Not an RPC interface - let Orleans handle it
             activator = null!;
             return false;

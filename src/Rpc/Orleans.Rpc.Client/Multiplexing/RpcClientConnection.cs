@@ -44,7 +44,7 @@ namespace Granville.Rpc.Multiplexing
         {
             if (_disposed)
                 throw new ObjectDisposedException(nameof(RpcClientConnection));
-            
+
             if (_state == ConnectionState.Connected && _client != null)
             {
                 return _client;
@@ -52,6 +52,22 @@ namespace Granville.Rpc.Multiplexing
 
             await EnsureConnectedAsync();
             return _client;
+        }
+
+        /// <summary>
+        /// Returns the already-connected client without awaiting connection establishment.
+        /// Used by synchronous callers that must never block a thread on network I/O.
+        /// </summary>
+        public bool TryGetClient(out IRpcClient client)
+        {
+            if (!_disposed && _state == ConnectionState.Connected && _client != null)
+            {
+                client = _client;
+                return true;
+            }
+
+            client = null;
+            return false;
         }
 
         public async Task EnsureConnectedAsync()
