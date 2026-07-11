@@ -60,12 +60,15 @@ namespace Granville.Rpc.Configuration
         public static readonly TimeSpan DEFAULT_ACTIVATION_COLLECTION_QUANTUM = TimeSpan.FromMinutes(1);
 
         /// <summary>
-        /// Gets or sets how long a deactivating activation waits for its in-flight turns to
-        /// drain and its OnDeactivateAsync hook to complete before the deactivation is forced
-        /// through (abandoning whatever is still running). Bounds server shutdown latency when
-        /// a request is stuck or long-running. Deliberately much shorter than Orleans'
-        /// 30-second <c>GrainCollectionOptions.DeactivationTimeout</c>: an RPC game server has
-        /// no durable state to flush, and its in-flight turns are expected to be short.
+        /// Gets or sets the budget for the parts of deactivation that can be bounded without
+        /// breaking activation invariants: the <c>OnDeactivateAsync</c> hook, and the
+        /// server-shutdown wait for activations to finish deactivating. In-flight turns are
+        /// never abandoned — a turn that outlives this budget is logged, and its deactivation
+        /// (and any successor activation for the same grain id) waits for it to complete, so
+        /// "at most one live activation per grain id" always holds. Deliberately much shorter
+        /// than Orleans' 30-second <c>GrainCollectionOptions.DeactivationTimeout</c>: an RPC
+        /// game server has no durable state to flush, and its in-flight turns are expected to
+        /// be short.
         /// </summary>
         public TimeSpan DeactivationTimeout { get; set; } = DEFAULT_DEACTIVATION_TIMEOUT;
 

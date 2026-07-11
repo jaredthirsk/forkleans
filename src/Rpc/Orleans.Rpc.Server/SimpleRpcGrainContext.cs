@@ -166,13 +166,22 @@ namespace Granville.Rpc
         /// </summary>
         internal Task EnsureActivatedAsync(CancellationToken cancellationToken)
         {
+            Task activationTask;
             lock (_lock)
             {
-                return _activationTask ??= ActivateCoreAsync(cancellationToken);
+                // The single-flight activation task is shared by every racing caller, so it must
+                // not observe any one caller's cancellation token: cancelling the first caller
+                // would cancel OnActivateAsync for all of them. A caller's token bounds only that
+                // caller's wait.
+                activationTask = _activationTask ??= ActivateCoreAsync();
             }
+
+            return cancellationToken.CanBeCanceled
+                ? activationTask.WaitAsync(cancellationToken)
+                : activationTask;
         }
 
-        private async Task ActivateCoreAsync(CancellationToken cancellationToken)
+        private async Task ActivateCoreAsync()
         {
             // Started under _lock: yield so no user code runs while the lock is held.
             await Task.Yield();
@@ -181,7 +190,7 @@ namespace Granville.Rpc
             {
                 if (GrainInstance is IGrainBase grainBase)
                 {
-                    await grainBase.OnActivateAsync(cancellationToken).ConfigureAwait(false);
+                    await grainBase.OnActivateAsync(CancellationToken.None).ConfigureAwait(false);
                 }
 
                 lock (_lock)
@@ -358,12 +367,6 @@ namespace Granville.Rpc
             // Started under _lock: yield so no user code runs while the lock is held.
             await Task.Yield();
 
-            // The whole deactivation (drain + OnDeactivateAsync) is bounded by the configured
-            // DeactivationTimeout so a stuck or long-running turn cannot block server shutdown
-            // or idle collection indefinitely.
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(_deactivationTimeout);
-
             try
             {
                 // If activation is still in progress, let it settle first.
@@ -372,7 +375,7 @@ namespace Granville.Rpc
                 {
                     try
                     {
-                        await activationTask.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                        await activationTask.ConfigureAwait(false);
                     }
                     catch
                     {
@@ -380,25 +383,37 @@ namespace Granville.Rpc
                     }
                 }
 
+                // Drain: queued turns (the chain never faults) plus interleaved in-flight turns.
+                // The drain is deliberately unbounded: abandoning a live turn would let a
+                // successor activation overlap the still-running predecessor and would run
+                // OnDeactivateAsync over an in-flight turn, breaking "at most one live
+                // activation per grain id" and "OnDeactivateAsync after in-flight turns
+                // complete". A turn that never completes therefore delays the successor
+                // indefinitely (the same accepted exposure as the absence of a turn timeout);
+                // server shutdown bounds its own wait in RpcCatalog.OnStop instead.
+                var drainWork = Task.WhenAll(drainTail, drained);
                 try
                 {
-                    // Drain: queued turns (the chain never faults) plus interleaved in-flight turns.
-                    await drainTail.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
-                    await drained.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                    await drainWork.WaitAsync(_deactivationTimeout).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException)
+                catch (TimeoutException)
                 {
                     _logger.LogWarning(
-                        "Deactivation of grain {GrainId} abandoned in-flight turns after {Timeout}",
+                        "Deactivation of grain {GrainId} still has in-flight turns after {Timeout}; waiting for them to complete",
                         GrainId, _deactivationTimeout);
+                    await drainWork.ConfigureAwait(false);
                 }
 
                 if (_activated && GrainInstance is IGrainBase grainBase)
                 {
+                    // OnDeactivateAsync gets its own DeactivationTimeout budget (linked to the
+                    // trigger's token), not whatever a slow drain left over.
+                    using var hookCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    hookCts.CancelAfter(_deactivationTimeout);
                     try
                     {
-                        await grainBase.OnDeactivateAsync(reason, timeoutCts.Token)
-                            .WaitAsync(timeoutCts.Token)
+                        await grainBase.OnDeactivateAsync(reason, hookCts.Token)
+                            .WaitAsync(hookCts.Token)
                             .ConfigureAwait(false);
                     }
                     catch (Exception ex)

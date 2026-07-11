@@ -83,7 +83,11 @@ namespace Granville.Rpc
                 }
             }
 
-            // Deactivate all grains and wait for their OnDeactivateAsync to complete.
+            // Deactivate all grains and wait for their OnDeactivateAsync to complete. Only the
+            // wait is bounded by DeactivationTimeout — the deactivations themselves never
+            // abandon in-flight turns. An activation abandoned by this wait stays Deactivating
+            // (its Deactivated task incomplete), so no successor can ever be created for it;
+            // its stuck turn simply runs until process exit.
             var reason = new DeactivationReason(DeactivationReasonCode.ShuttingDown, "RPC server stopping");
             var deactivated = new List<Task>();
             foreach (var entry in _activations.Values)
@@ -98,9 +102,18 @@ namespace Granville.Rpc
                 deactivated.Add(context.Deactivated);
             }
 
+            var shutdownWait = _options.DeactivationTimeout > TimeSpan.Zero
+                ? _options.DeactivationTimeout
+                : Timeout.InfiniteTimeSpan;
             try
             {
-                await Task.WhenAll(deactivated).WaitAsync(cancellationToken).ConfigureAwait(false);
+                await Task.WhenAll(deactivated).WaitAsync(shutdownWait, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogWarning(
+                    "Some grain activations still had in-flight turns after {Timeout}; abandoning the shutdown wait",
+                    shutdownWait);
             }
             catch (OperationCanceledException)
             {
