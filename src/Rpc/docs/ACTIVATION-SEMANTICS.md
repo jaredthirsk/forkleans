@@ -9,7 +9,8 @@ correctness — without porting the Orleans scheduler. This page is the contract
 
 ## Per-activation turn-based execution
 
-Requests targeting the same grain activation execute **one turn at a time, in enqueue order**.
+Requests targeting the same grain activation execute **one turn at a time, in enqueue order**
+(the order the server admits requests — over UDP that need not match the client's send order).
 A turn is the entire request: the next turn does not start until the `Task` returned by the
 previous request's grain method has completed. You can write single-writer grain code — mutable
 fields, no locks — exactly as you would in Orleans:
@@ -83,10 +84,14 @@ rpcServer.Services.Configure<RpcServerOptions>(options =>
 - Defaults mirror Orleans `GrainCollectionOptions` (`CollectionAge` 15 min, quantum 1 min).
 - Set `ActivationCollectionAge` to `TimeSpan.Zero` or `Timeout.InfiniteTimeSpan` to disable
   collection.
-- `DeactivationTimeout` bounds how long any deactivation waits for in-flight turns to drain and
-  for `OnDeactivateAsync` to complete before being forced through — so a stuck request cannot
-  block server shutdown. It is deliberately much shorter than Orleans' 30-second default: an
-  RPC game server has no durable state to flush.
+- `DeactivationTimeout` bounds the `OnDeactivateAsync` hook and the server-shutdown wait for
+  activations to finish deactivating — so a stuck request cannot block server shutdown. It never
+  abandons in-flight turns: a turn that outlives the budget is logged and waited for, so
+  `OnDeactivateAsync` still runs only after the turn completes and a successor activation can
+  never overlap it (a stuck turn therefore delays the next activation of that grain id
+  indefinitely; the client-side request timeout is the caller's backstop). It is deliberately
+  much shorter than Orleans' 30-second default: an RPC game server has no durable state to
+  flush.
 
 ## Divergences from Orleans (summary)
 
@@ -97,7 +102,7 @@ rpcServer.Services.Configure<RpcServerOptions>(options =>
 | `[MayInterleave]`, call-chain reentrancy | supported | not supported |
 | `DelayDeactivation` | supported | `NotSupportedException` |
 | Per-class collection age | `ClassSpecificCollectionAge` | server-wide `ActivationCollectionAge` only |
-| Deactivation wait | 30 s default | 2 s default (`DeactivationTimeout`) |
+| Deactivation bound | 30 s default, whole deactivation | 2 s default (`DeactivationTimeout`) — bounds the `OnDeactivateAsync` hook + the shutdown wait; in-flight turns are never abandoned |
 | Persistence, reminders, streams, transactions | supported | out of scope for RPC mode |
 
 See also [Differences-from-Orleans.md](Differences-from-Orleans.md) (service registration and

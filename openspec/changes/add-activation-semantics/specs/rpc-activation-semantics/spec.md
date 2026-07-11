@@ -5,8 +5,10 @@
 ### Requirement: Requests to a single grain activation SHALL execute serially, one turn at a time
 
 The RPC server SHALL execute requests targeting the same grain activation one at a time, in
-enqueue order. A turn is the entire request: the next turn SHALL NOT start until the `Task`
-returned by the previous request's grain method has completed. Requests targeting different
+enqueue order. Enqueue order is the order in which the server admits requests (server arrival
+order); over UDP this need not match the order the client sent them, so it is not a
+client-observed FIFO guarantee. A turn is the entire request: the next turn SHALL NOT start
+until the `Task` returned by the previous request's grain method has completed. Requests targeting different
 activations SHALL NOT be serialized against each other. A turn that faults SHALL NOT prevent
 subsequent turns from executing.
 
@@ -113,3 +115,11 @@ rather than being rejected.
   `OnDeactivateAsync`
 - **THEN** the request succeeds on a new activation whose `OnActivateAsync` starts only after
   the predecessor's `OnDeactivateAsync` completed
+
+#### Scenario: A turn outliving DeactivationTimeout delays the successor instead of overlapping it
+
+- **WHEN** an activation begins deactivating while a turn is still running, and that turn runs
+  longer than `RpcServerOptions.DeactivationTimeout`
+- **THEN** `OnDeactivateAsync` still runs only after that turn completes, and the successor
+  activation starts only after that — the timeout bounds the `OnDeactivateAsync` hook and the
+  server-shutdown wait, never the in-flight-turn drain

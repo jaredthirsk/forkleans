@@ -42,3 +42,15 @@
 
 - [x] 5.1 Document turn semantics, opt-outs, lifecycle, eviction, and the reentrant-concurrency
       divergence from Orleans in `src/Rpc/docs/`; update ROADMAP 1.5.
+
+## 6. validation-1 fix pass
+
+- [x] 6.1 F1: deactivation never abandons in-flight turns — the drain is unbounded (logged past
+      the budget); `DeactivationTimeout` now bounds the `OnDeactivateAsync` hook (own fresh
+      budget, fixing the already-cancelled-token defect) and the catalog's shutdown wait.
+      Validator's `Turn_Outliving_DeactivationTimeout_Does_Not_Overlap_Its_Successor` green;
+      new `Shutdown_With_Stuck_Turn_Completes_Within_Bound` test.
+- [x] 6.2 F3: the single-flight activation task no longer captures the first caller's
+      cancellation token; a caller's token bounds only that caller's wait.
+- [x] 6.3 F2 (no server-side turn timeout; stuck work is never stopped) and F4 (enqueue order =
+      server arrival order) documented in `design.md` risks and the spec delta.

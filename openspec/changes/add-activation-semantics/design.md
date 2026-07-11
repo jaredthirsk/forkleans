@@ -49,6 +49,18 @@ semantics are the reference (per CLAUDE.md), but the implementation must stay mi
   three triggers: idle collection, `IGrainContext.Deactivate()` (i.e. `DeactivateOnIdle()`), and
   server shutdown (which awaits all `Deactivated` tasks, replacing the old fixed
   `Task.Delay(100)`).
+- **The drain is unbounded; `DeactivationTimeout` bounds only what can be bounded without
+  breaking invariants** *(revised in the validation-1 fix pass — the original design abandoned
+  the whole deactivation, including live turns, after the timeout, which let a successor overlap
+  the still-running predecessor and ran `OnDeactivateAsync` over an in-flight turn: F1)*.
+  In-flight turns are never abandoned — a turn outliving the budget is logged and waited for, so
+  "at most one live activation per grain id" and "`OnDeactivateAsync` after in-flight turns"
+  hold unconditionally. `DeactivationTimeout` instead bounds (a) the `OnDeactivateAsync` hook,
+  which gets its own fresh budget rather than a slow drain's leftover, and (b) the catalog's
+  shutdown *wait*: on server stop, `RpcCatalog` stops waiting after the budget and shutdown
+  proceeds; an activation abandoned by that wait stays `Deactivating` forever (its `Deactivated`
+  task never completes), so no successor can be created — its stuck turn runs until process
+  exit.
 - **Eviction scan in `RpcCatalog`, options on `RpcServerOptions`.** New
   `ActivationCollectionAge` (default 15 min) and `ActivationCollectionQuantum` (default 1 min)
   mirror Orleans `GrainCollectionOptions` defaults; `TimeSpan.Zero` or `Timeout.InfiniteTimeSpan`
@@ -68,9 +80,17 @@ semantics are the reference (per CLAUDE.md), but the implementation must stay mi
   doc comment prescribes the remedy (mark `RetryProbeGrain` `[Reentrant]`).
 - Reentrant grains lose Orleans' single-thread guarantee → documented divergence in the spec and
   in `src/Rpc/docs/`; grain authors opting into `[Reentrant]` must write thread-safe state.
-- A turn that never completes blocks its activation's queue forever (no turn timeout) → same
-  exposure as Orleans without `ResponseTimeout` enforcement; client-side request timeouts still
-  bound the caller. Accepted for the minimal implementation.
+- A turn that never completes blocks its activation's queue forever (no server-side turn or
+  request timeout — `RpcConnection` dispatches with no `CancellationToken`), and since the
+  deactivation drain never abandons turns, it also delays any successor activation for that
+  grain id indefinitely. There is no mechanism that *stops* stuck work; `DeactivationTimeout`
+  only stops shutdown from waiting on it. Same exposure as Orleans without `ResponseTimeout`
+  enforcement; client-side request timeouts still bound the caller. Accepted for the minimal
+  implementation (validation-1 F2).
+- On shutdown, an activation whose drain or hook outlives `DeactivationTimeout` races process
+  exit: the catalog abandons the wait, so `OnDeactivateAsync` may not get to run (or finish)
+  before the process dies. Bounded shutdown and guaranteed hooks are mutually exclusive when a
+  turn is stuck; the spec's shutdown scenario describes the well-behaved case.
 - Long-lived `IAsyncEnumerable` streams hold no in-flight count, so a streaming activation could
   be evicted mid-stream → path is dead code today (no client entry point); ROADMAP 1.8 owns it.
 
