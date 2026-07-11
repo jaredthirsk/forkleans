@@ -1006,6 +1006,8 @@ worth recording, in which case append it to `granville/docs/FORK-EXIT-SPIKE.md` 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** GO verdict holds — probe re-run reproduces the full Appendix A matrix green and no capability is overclaimed; recorded three qualifications in `FORK-EXIT-SPIKE.md` § Sanity-check notes (probe covers only Orleans.Core, not Orleans.Runtime; the 2–4 d "package flip" step is WP-K's scope, not additive; WP-H's fork-merge plan conflicts with the recommended de-internalize-first sequencing and fork-exit doesn't remove the ArcBuffer break surface).
+
 *(No fix/re-validate rounds for this package — it's a research deliverable, not shipped code. If
 the sanity check disagrees with the conclusion, resolve it directly with the human rather than
 looping.)*

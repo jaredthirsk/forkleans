@@ -200,6 +200,44 @@ de-internalization turning out to need Orleans' single-threaded scheduler semant
 | closed-generic `AsyncEnumerable<string>` — reflection | PASS | PASS | PASS |
 | closed-generic `AsyncEnumerable<string>` — accessor | n/a | throws `MissingMethodException` (expected, documented limit) | same |
 
+## Sanity-check notes (2026-07-11, WP-G Stage 2)
+
+Independent re-run of the probe reproduces Appendix A exactly — all three matrix cells green
+(net8.0/9.1.2 on runtime 8.0.28; net10.0/9.1.2 and net10.0/10.2.1 on runtime 10.0.9, SDK 10.0.301),
+including the negative `MissingMethodException` check. The runtime capabilities the recommendation
+leans on are real and present today, not aspirational: `[UnsafeAccessorType]` compiles and binds on
+net10, `Microsoft.Orleans.* 10.2.1` restores with net8.0+net10.0 assets, and
+`TypeManifestOptions.InterfaceProxies` (load-bearing for the `RpcProvider` reimplementation) is a
+public property in stock Orleans. The ✅/☑/🔨 verdict discipline is honest — no API that turned out
+unreachable is glossed; the two that are (closed-generic `AsyncEnumerable<T>`, the nested-struct
+`Entry`) are called out and routed to reimplementation. **The GO conclusion holds.** Three
+qualifications for whoever picks up the migration:
+
+1. **The probe only covers `Orleans.Core` / `Orleans.Core.Abstractions`.** It never references
+   `Microsoft.Orleans.Runtime`, where every server-side internal lives (`SiloManifestProvider`,
+   `GrainVersionManifest`, `TimerRegistry`, the statistics/timer DI blocks). This doesn't change the
+   verdict — those rows are all 🔨 *restructure*, so no accessor is needed for them — but the one
+   server-side row that is ☑ rather than ✅ (`GrainVersionManifest.GetLocalVersion`) is asserted, not
+   verified, and `[UnsafeAccessorType]` resolves through the requesting assembly's ALC/TPA. If any
+   accessor ends up pointed at `Orleans.Runtime`, probe it before budgeting it.
+2. **§5 step 4 ("package flip, machinery deletion — bulk of D11", 2–4 d) is WP-K's scope, not
+   additional to it.** WP-K's prompt already gates on this doc ("if the fork exit is a go,
+   consolidate only what survives"). Budget it once, in WP-K — the fork exit's own cost is closer to
+   6–9 d.
+3. **The §5 sequencing note conflicts with WP-H as currently written, and slightly understates it.**
+   WP-H's prompt is a *fork merge* (add `upstream` remote, merge the v10.2.x tag, resolve conflicts,
+   fix ArcBuffer/codec breaks) — exactly the approach this doc argues against. Resequencing so
+   de-internalization lands first is right, but note what that does and does not buy: it removes the
+   ~165-site *merge-conflict* surface, not the Orleans 10 *serialization API break* surface, which
+   RPC still eats either way. "The bump becomes a normal dependency upgrade" is true of the fork
+   mechanics, not of the ArcBuffer work.
+
+On the estimate: 8–13 focused AI-assisted days is plausible at the **top** of the range, with
+"Test/validation passes, 1–2 d" the likeliest underestimate — the P1 work (reimplementing
+`RpcGrainFactory`, the manifest provider, the mapping cache) is behavior-changing, and unlike the
+accessor layer it is entirely unprobed. The probe validates the 20% that was in doubt; the 80% that
+carries the schedule risk rests on code reading.
+
 ## Appendix B — sources
 
 - `UnsafeAccessorAttribute` remarks (kinds, signature match, generics since .NET 9):
