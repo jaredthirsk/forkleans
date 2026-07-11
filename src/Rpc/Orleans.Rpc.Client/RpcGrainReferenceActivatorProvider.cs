@@ -15,10 +15,13 @@ using Orleans.Serialization.Serializers;
 namespace Granville.Rpc
 {
     /// <summary>
-    /// Provides RPC grain reference activators. Claims interfaces whose name contains "Rpc"
-    /// (the coexistence discriminator that keeps Orleans-owned interfaces with the Orleans
-    /// client) and untyped references (no interface type), matching the surface the deleted
-    /// Orleans internal providers used to cover in standalone RPC hosts.
+    /// Provides RPC grain reference activators. Binds every grain/interface pair — typed
+    /// references get the code-generated proxy when one is available, untyped references and
+    /// proxy-less interfaces get a plain <see cref="RpcGrainReference"/>. Binding is never
+    /// name-based: this provider is only ever consulted through the RPC-owned (keyed
+    /// <c>"rpc"</c>) <see cref="GrainReferenceActivator"/>, so in Orleans-coexistence hosts
+    /// the keyed-DI boundary — not a type-name convention — decides which system binds a
+    /// reference.
     /// </summary>
     internal sealed class RpcGrainReferenceActivatorProvider : IGrainReferenceActivatorProvider
     {
@@ -54,52 +57,40 @@ namespace Granville.Rpc
 
             var interfaceTypeStr = interfaceType.ToString();
 
-            // Check if this is an RPC interface (by convention: "Rpc" in the name).
-            if (interfaceTypeStr.Contains("Rpc", StringComparison.Ordinal))
+            // Resolve the correct grain type from the interface type: callers may pass a
+            // placeholder grain type (like "rpc"), so prefer the RPC manifest mapping.
+            var resolvedGrainType = grainType;
+            try
             {
-                logger?.LogDebug("Recognized {InterfaceType} as RPC interface for grain type {GrainType}", interfaceTypeStr, grainType.ToString());
-
-                // IMPORTANT: Resolve the correct grain type from interface type
-                // Orleans may pass incorrect grain type (like "rpc"), so we need to resolve it
-                var resolvedGrainType = grainType;
-                try
+                var interfaceToTypeResolver = _services.GetRequiredKeyedService<GrainInterfaceTypeToGrainTypeResolver>("rpc");
+                if (interfaceToTypeResolver.TryGetGrainType(interfaceType, out var correctGrainType))
                 {
-                    var interfaceToTypeResolver = _services.GetRequiredKeyedService<GrainInterfaceTypeToGrainTypeResolver>("rpc");
-                    if (interfaceToTypeResolver.TryGetGrainType(interfaceType, out var correctGrainType))
-                    {
-                        resolvedGrainType = correctGrainType;
-                    }
-                    else
-                    {
-                        logger?.LogWarning("Could not resolve grain type for interface {InterfaceType}, using original grain type {GrainType}",
-                            interfaceTypeStr, grainType);
-                    }
+                    resolvedGrainType = correctGrainType;
                 }
-                catch (Exception ex)
+                else
                 {
-                    logger?.LogError(ex, "Error resolving grain type for interface {InterfaceType}, using original grain type {GrainType}",
+                    logger?.LogDebug("Could not resolve grain type for interface {InterfaceType}, using original grain type {GrainType}",
                         interfaceTypeStr, grainType);
                 }
+            }
+            catch (Exception ex)
+            {
+                logger?.LogError(ex, "Error resolving grain type for interface {InterfaceType}, using original grain type {GrainType}",
+                    interfaceTypeStr, grainType);
+            }
 
-                // First check Granville-generated proxies, then the manifest-derived proxy map.
-                if (_granvilleRpcProvider.TryGet(interfaceType, out var proxyType)
-                    || _rpcProxyProvider.TryGet(interfaceType, out proxyType))
-                {
-                    logger?.LogDebug("Found proxy {ProxyType} for interface {InterfaceType}", proxyType.FullName, interfaceTypeStr);
-                    activator = new ProxyWithRpcReferenceActivator(_services, resolvedGrainType, interfaceType, proxyType, _interfaceVersionProvider);
-                    return true;
-                }
-
-                logger?.LogWarning("No proxy found for interface {InterfaceType}, falling back to RpcGrainReference without proxy", interfaceTypeStr);
-                activator = new RpcGrainReferenceActivator(_services, grainType, interfaceType, _interfaceVersionProvider);
+            // First check Granville-generated proxies, then the manifest-derived proxy map.
+            if (_granvilleRpcProvider.TryGet(interfaceType, out var proxyType)
+                || _rpcProxyProvider.TryGet(interfaceType, out proxyType))
+            {
+                logger?.LogDebug("Found proxy {ProxyType} for interface {InterfaceType}", proxyType.FullName, interfaceTypeStr);
+                activator = new ProxyWithRpcReferenceActivator(_services, resolvedGrainType, interfaceType, proxyType, _interfaceVersionProvider);
                 return true;
             }
 
-            logger?.LogDebug("Interface {InterfaceType} is not an RPC interface (no 'Rpc' in name), passing to next provider", interfaceTypeStr);
-            // Not an RPC interface - let another provider (e.g. the Orleans client's, when
-            // coexisting) handle it.
-            activator = null!;
-            return false;
+            logger?.LogWarning("No proxy found for interface {InterfaceType}, falling back to RpcGrainReference without proxy", interfaceTypeStr);
+            activator = new RpcGrainReferenceActivator(_services, grainType, interfaceType, _interfaceVersionProvider);
+            return true;
         }
 
         /// <summary>
@@ -146,8 +137,10 @@ namespace Granville.Rpc
 
             public GrainReference CreateReference(GrainId grainId)
             {
-                // Create the GrainReferenceShared for an RPC-backed reference
-                var grainReferenceRuntime = _services.GetRequiredService<IGrainReferenceRuntime>();
+                // Create the GrainReferenceShared for an RPC-backed reference. The runtime is
+                // resolved by concrete type: the unkeyed IGrainReferenceRuntime belongs to the
+                // Orleans client in coexistence hosts.
+                var grainReferenceRuntime = _services.GetRequiredService<Granville.Rpc.Runtime.RpcGrainReferenceRuntime>();
                 var codecProvider = _services.GetRequiredService<CodecProvider>();
                 var copyContextPool = _services.GetRequiredService<CopyContextPool>();
 
@@ -191,8 +184,10 @@ namespace Granville.Rpc
 
             public GrainReference CreateReference(GrainId grainId)
             {
-                // Lazily get services to avoid circular dependencies
-                var grainReferenceRuntime = _services.GetRequiredService<IGrainReferenceRuntime>();
+                // Lazily get services to avoid circular dependencies; the runtime is resolved
+                // by concrete type (the unkeyed IGrainReferenceRuntime belongs to the Orleans
+                // client in coexistence hosts).
+                var grainReferenceRuntime = _services.GetRequiredService<Granville.Rpc.Runtime.RpcGrainReferenceRuntime>();
                 var codecProvider = _services.GetRequiredService<CodecProvider>();
                 var copyContextPool = _services.GetRequiredService<CopyContextPool>();
                 var rpcClient = _services.GetRequiredService<OutsideRpcClient>();

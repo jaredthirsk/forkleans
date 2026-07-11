@@ -65,9 +65,10 @@ namespace Granville.Rpc.Hosting
             services.TryAddSingleton<IGrainRuntime, RpcGrainRuntime>();
 
             // Grain factory and references: RpcGrainFactory is a public-API IGrainFactory
-            // implementation over GrainReferenceActivator + the keyed ("rpc") resolvers.
+            // implementation over the RPC-owned (keyed "rpc") GrainReferenceActivator + the
+            // keyed ("rpc") resolvers.
             services.TryAddSingleton<RpcGrainFactory>(sp => new RpcGrainFactory(
-                sp.GetRequiredService<GrainReferenceActivator>(),
+                sp.GetRequiredKeyedService<GrainReferenceActivator>("rpc"),
                 sp.GetRequiredService<GrainInterfaceTypeResolver>(),
                 sp.GetRequiredKeyedService<GrainInterfaceTypeToGrainTypeResolver>("rpc")));
 
@@ -82,11 +83,29 @@ namespace Granville.Rpc.Hosting
 
             // Server-side grain references: created via generated proxies when available so
             // GetGrain<T> stays typed; invoking them locally is unsupported (RPC servers have
-            // no server-to-server messaging) and fails with a clear exception.
-            services.TryAddSingleton<IGrainReferenceRuntime, RpcServerGrainReferenceRuntime>();
-            services.TryAddSingleton<GrainReferenceActivator>();
+            // no server-to-server messaging) and fails with a clear exception. Binding is
+            // explicit, never name-based: the keyed ("rpc") GrainReferenceActivator contains
+            // exactly the RPC provider, and no RPC provider or reference runtime is registered
+            // unkeyed — in co-hosted processes the Orleans-owned unkeyed registrations stay
+            // Orleans' (the keyed-DI boundary, not registration order, decides ownership).
+            services.TryAddSingleton<RpcServerGrainReferenceRuntime>(sp => new RpcServerGrainReferenceRuntime(
+                sp.GetRequiredKeyedService<GrainReferenceActivator>("rpc"),
+                sp.GetRequiredService<GrainInterfaceTypeResolver>()));
+            services.AddKeyedSingleton<IGrainReferenceRuntime>("rpc", (sp, key) => sp.GetRequiredService<RpcServerGrainReferenceRuntime>());
             services.TryAddSingleton<RpcServerProxyProvider>();
-            services.AddSingleton<IGrainReferenceActivatorProvider, RpcServerGrainReferenceActivatorProvider>();
+            services.TryAddSingleton<RpcInterfaceVersionProvider>(sp => new RpcInterfaceVersionProvider(
+                sp.GetRequiredKeyedService<IClusterManifestProvider>("rpc")));
+            services.TryAddSingleton<RpcServerGrainReferenceActivatorProvider>(sp => new RpcServerGrainReferenceActivatorProvider(
+                sp,
+                sp.GetRequiredService<RpcServerProxyProvider>(),
+                sp.GetRequiredService<RpcInterfaceVersionProvider>(),
+                sp.GetRequiredKeyedService<GrainPropertiesResolver>("rpc")));
+            services.AddKeyedSingleton<GrainReferenceActivator>("rpc", (sp, key) => new GrainReferenceActivator(
+                sp,
+                new IGrainReferenceActivatorProvider[] { sp.GetRequiredService<RpcServerGrainReferenceActivatorProvider>() }));
+            // Standalone fallback so public Orleans components can resolve an activator; an
+            // Orleans host's own registration takes precedence when it is registered first.
+            services.TryAddSingleton<GrainReferenceActivator>(sp => sp.GetRequiredKeyedService<GrainReferenceActivator>("rpc"));
 
             // Simplified activation directory (no distribution needed)
             services.TryAddSingleton<RpcActivationDirectory>();

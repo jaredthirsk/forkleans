@@ -1,0 +1,54 @@
+using System;
+using System.Collections.Concurrent;
+using Orleans.Metadata;
+using Orleans.Runtime;
+
+namespace Granville.Rpc
+{
+    /// <summary>
+    /// Resolves the declared version of a grain interface from the RPC server manifest,
+    /// replacing Orleans' internal <c>GrainVersionManifest.GetLocalVersion</c>: reads the
+    /// public <see cref="WellKnownGrainInterfaceProperties.Version"/> property from the local
+    /// <see cref="GrainManifest"/>, with the same constructed-generic fallback semantics.
+    /// (Server-side counterpart of the client's provider of the same name; the server manifest
+    /// is built at startup, so lookups are stable.)
+    /// </summary>
+    internal sealed class RpcInterfaceVersionProvider
+    {
+        private readonly IClusterManifestProvider _manifestProvider;
+        private readonly ConcurrentDictionary<GrainInterfaceType, GrainInterfaceType> _genericMapping = new();
+
+        public RpcInterfaceVersionProvider(IClusterManifestProvider manifestProvider)
+        {
+            _manifestProvider = manifestProvider ?? throw new ArgumentNullException(nameof(manifestProvider));
+        }
+
+        public ushort GetLocalVersion(GrainInterfaceType interfaceType)
+        {
+            var manifest = _manifestProvider.LocalGrainManifest;
+            if (manifest.Interfaces.TryGetValue(interfaceType, out var properties))
+            {
+                if (properties.Properties.TryGetValue(WellKnownGrainInterfaceProperties.Version, out var versionString)
+                    && ushort.TryParse(versionString, out var version))
+                {
+                    return version;
+                }
+
+                return 0;
+            }
+
+            if (_genericMapping.TryGetValue(interfaceType, out var genericInterfaceId))
+            {
+                return GetLocalVersion(genericInterfaceId);
+            }
+
+            if (GenericGrainInterfaceType.TryParse(interfaceType, out var generic) && generic.IsConstructed)
+            {
+                var genericId = _genericMapping[interfaceType] = generic.GetGenericGrainType().Value;
+                return GetLocalVersion(genericId);
+            }
+
+            return 0;
+        }
+    }
+}

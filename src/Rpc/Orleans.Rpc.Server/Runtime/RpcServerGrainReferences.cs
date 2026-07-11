@@ -79,44 +79,71 @@ namespace Granville.Rpc.Runtime
     /// <summary>
     /// Server-side reference activator: creates code-generated proxy references when available
     /// (so <c>GetGrain&lt;T&gt;</c> returns a <typeparamref name="T"/>-typed reference, as it did
-    /// under the fork's Orleans-internal providers) and plain references otherwise. Claims every
-    /// grain/interface pair — the RPC server has no Orleans silo to defer to.
+    /// under the fork's Orleans-internal providers) and plain references for untyped requests.
+    /// Requesting a typed reference with no generated proxy fails with an actionable error —
+    /// binding is never name-based, and the RPC server has no Orleans silo to defer to.
     /// </summary>
     internal sealed class RpcServerGrainReferenceActivatorProvider : IGrainReferenceActivatorProvider
     {
         private readonly IServiceProvider _services;
         private readonly RpcServerProxyProvider _proxyProvider;
+        private readonly RpcInterfaceVersionProvider _versionProvider;
+        private readonly GrainPropertiesResolver _propertiesResolver;
 
-        public RpcServerGrainReferenceActivatorProvider(IServiceProvider services, RpcServerProxyProvider proxyProvider)
+        public RpcServerGrainReferenceActivatorProvider(
+            IServiceProvider services,
+            RpcServerProxyProvider proxyProvider,
+            RpcInterfaceVersionProvider versionProvider,
+            GrainPropertiesResolver propertiesResolver)
         {
             _services = services ?? throw new ArgumentNullException(nameof(services));
             _proxyProvider = proxyProvider ?? throw new ArgumentNullException(nameof(proxyProvider));
+            _versionProvider = versionProvider ?? throw new ArgumentNullException(nameof(versionProvider));
+            _propertiesResolver = propertiesResolver ?? throw new ArgumentNullException(nameof(propertiesResolver));
         }
 
         public bool TryGet(GrainType grainType, GrainInterfaceType interfaceType, out IGrainReferenceActivator activator)
         {
-            var shared = CreateShared(grainType, interfaceType);
-            if (!interfaceType.IsDefault && _proxyProvider.TryGet(interfaceType, out var proxyType))
+            if (interfaceType.IsDefault)
             {
-                activator = new ProxyReferenceActivator(proxyType, shared);
+                activator = new PlainReferenceActivator(CreateShared(grainType, interfaceType));
                 return true;
             }
 
-            activator = new PlainReferenceActivator(shared);
-            return true;
+            if (_proxyProvider.TryGet(interfaceType, out var proxyType))
+            {
+                activator = new ProxyReferenceActivator(proxyType, CreateShared(grainType, interfaceType));
+                return true;
+            }
+
+            throw new InvalidOperationException(
+                $"No code-generated proxy is available for grain interface '{interfaceType}' (grain type '{grainType}'), " +
+                "so a typed grain reference cannot be created. Ensure Orleans code generation runs on the assembly " +
+                "declaring the interface (reference Microsoft.Orleans.Sdk) and that the assembly is part of this host's " +
+                "serializer/manifest configuration.");
         }
 
         private GrainReferenceShared CreateShared(GrainType grainType, GrainInterfaceType interfaceType)
         {
-            var runtime = _services.GetRequiredService<IGrainReferenceRuntime>();
+            // The runtime is resolved by concrete type: the unkeyed IGrainReferenceRuntime
+            // belongs to an Orleans host when co-hosted.
+            var runtime = _services.GetRequiredService<RpcServerGrainReferenceRuntime>();
             var codecProvider = _services.GetRequiredService<CodecProvider>();
             var copyContextPool = _services.GetRequiredService<CopyContextPool>();
+
+            // Mirror Orleans' GrainReferenceActivatorProvider: interface version from the
+            // manifest, Unordered from the grain's properties.
+            var interfaceVersion = interfaceType.IsDefault ? (ushort)0 : _versionProvider.GetLocalVersion(interfaceType);
+            var unordered = _propertiesResolver.TryGetGrainProperties(grainType, out var properties)
+                && properties.Properties.TryGetValue(WellKnownGrainTypeProperties.Unordered, out var unorderedString)
+                && string.Equals("true", unorderedString, StringComparison.OrdinalIgnoreCase);
+
             return new GrainReferenceShared(
                 grainType,
                 interfaceType,
-                interfaceVersion: 0,
+                interfaceVersion,
                 runtime,
-                InvokeMethodOptions.None,
+                unordered ? InvokeMethodOptions.Unordered : InvokeMethodOptions.None,
                 codecProvider,
                 copyContextPool,
                 _services);
