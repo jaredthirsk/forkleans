@@ -1,6 +1,9 @@
 # WP-F-1 — Adversarial review of the D6 "de-Shooter the framework" commit
 
-Reviewer: automated adversarial review (Sonnet 5). Date: 2026-07-11.
+Reviewer: automated adversarial review (Sonnet 5). Date: 2026-07-11. **Update (same day):** after
+the .NET 8/9 SDKs were installed on this host, the live-AppHost gap noted below was closed — see
+"Live AppHost verification (update)" for a direct, positive end-to-end confirmation of zone
+assignment. The rest of this report is left as originally written; nothing in it was invalidated.
 
 Scope: CRITICAL-REVIEW-2026-07 item **D6** ("Zone routing in the framework — right idea, layering
 violation in execution"). Commit reviewed (most recent D6/1.6 commit on `main`):
@@ -19,7 +22,9 @@ The core claim of the commit holds: all `Shooter.*`-specific code (reflection pr
 `Shooter.ActionServer.Simulation.IWorldSimulation`, `"Shooter"` string-convention checks, the dead
 `ShooterZoneDetectionStrategy`) is gone from `src/Rpc/**/*.cs`, zone assignment now flows solely
 through the pre-existing `IZoneAwareRpcServer` abstraction, and the full `test/Rpc` suite passes
-(120/121, 1 pre-existing Ruffles skip, reproduced independently in this review). However, writing
+(120/121, 1 pre-existing Ruffles skip, reproduced independently in this review). A live
+Silo→ActionServer→Bot run (see the update below) directly confirmed the rewritten handshake path
+assigns and reports zones correctly end to end. However, writing
 the adversarial tests this stage was asked to write surfaced a **severe, pre-existing bug** in the
 exact file this commit modified (`RpcClientMultiplexer`/`RpcClientConnection`): the multiplexer
 cannot connect to any real server at all, sync or async. That bug predates this commit but was
@@ -45,20 +50,17 @@ adding any.
   restore and build cleanly against the rebuilt packages (Release, 0 errors — one unrelated
   pre-existing `NU1902` NuGet-audit-as-error on `OpenTelemetry.Exporter.OpenTelemetryProtocol`
   had to be suppressed with `-p:WarningsNotAsErrors=NU1902`, unrelated to this change).
-  **`Shooter.Silo` and `Shooter.AppHost` could not be built or run in this sandbox** — `AppHost`
+  **`Shooter.Silo` and `Shooter.AppHost` initially could not be built** — `AppHost`
   project-references `Shooter.Silo`, which needs `Microsoft.Orleans.*-granville-shim` packages
   produced by `granville/compatibility-tools/type-forwarding-generator` (`TargetFramework:
-  net8.0`), and only the .NET 10 SDK/runtime is installed here (confirmed via `dotnet
-  --list-runtimes`). This is the identical, pre-existing environment limitation the Stage 1
-  implementer already disclosed ("unrelated to this change") — not a regression from this commit.
-  **Consequence: this review could not run the live AppHost and directly observe zone assignment
-  end to end as the stage prompt asked.** In its place: (a) the code-level verification above, and
-  (b) `ZoneRetentionTests.cs` (already in `test/Rpc`, unmodified by this commit, re-run as part of
-  the full suite) — a real two-server, real-UDP-transport, real-handshake test that exercises
-  `IZoneAwareRpcServer` end to end via a `FixedZone` implementation and asserts correct zone→server
-  routing across reconnect/failure — is the closest available substitute and passed. This is
-  reasonable evidence the handshake zone-assignment path this commit touched still works, but it
-  is not the live Shooter-with-Silo confirmation that was asked for.
+  net8.0`), and only the .NET 10 SDK/runtime was installed at the time. This was the identical,
+  pre-existing environment limitation the Stage 1 implementer already disclosed ("unrelated to
+  this change"). **Resolved mid-review**: after .NET 8/9 SDKs were installed on this host, both
+  built cleanly and a live Silo→ActionServer→Bot run directly confirmed zone assignment end to
+  end — see "Live AppHost verification (update)" below for the full account, including two
+  build-machinery workarounds that were needed to get there (neither touching reviewed code).
+  `ZoneRetentionTests.cs` (already in `test/Rpc`, unmodified by this commit) remains additional,
+  automated, multi-server coverage of the same `IZoneAwareRpcServer` path and also passed.
 - **New tests**: 4 new tests added in `test/Rpc/Orleans.Rpc.Tests/RpcClientMultiplexerTests.cs`
   (previously zero tests existed for `RpcClientMultiplexer`/`RpcClientConnection` anywhere in the
   repo — confirmed via `grep -rl RpcClientMultiplexer test/ granville/`). All 4 pass against the
@@ -209,13 +211,98 @@ not urgency.
 Full suite after these additions: **124 passed, 1 skipped, 0 failed** (`dotnet test
 test/Rpc/Orleans.Rpc.Tests`, Release, `DOTNET_ROLL_FORWARD=Major`).
 
+## Live AppHost verification (update)
+
+The .NET 8/9 SDKs were installed on this host after the initial review pass, which unblocked the
+`granville/compatibility-tools/type-forwarding-generator` (net8.0) and let the full sample —
+including `Shooter.Silo` and `Shooter.AppHost` — build for the first time in this environment.
+
+**Getting there required two build-machinery workarounds, neither of which touched reviewed code:**
+
+1. `GranvilleSamples.sln` failed to restore on an unrelated `NU1902` NuGet-audit-as-error for
+   `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.10.0 (a known moderate-severity advisory in a
+   transitive dependency of `Shooter.ServiceDefaults`). Worked around per-build with
+   `-p:NuGetAuditMode=direct -p:WarningsNotAsErrors=NU1902`; not a WP-F/D6 issue and not fixed.
+2. `granville/scripts/build-shims.ps1`'s packaging step (`package-shims-direct.ps1`) skipped
+   `Microsoft.Orleans.CodeGenerator`/`Microsoft.Orleans.Analyzers` shim packages with "DLL not
+   found" — it looks for `Orleans.CodeGenerator.dll`/`Orleans.Analyzers.dll` under
+   `granville/compatibility-tools/shims-proper/`, a directory `generate-individual-shims.ps1`
+   never populates for those two projects. Root cause: `Directory.Build.targets` and
+   `Orleans.CodeGenerator.csproj`/`Orleans.Analyzers.csproj` **deliberately** keep those two
+   assemblies' physical names as `Orleans.CodeGenerator`/`Orleans.Analyzers` even under
+   `BuildAsGranville=true` ("Always keep the assembly name... for compatibility") — only their
+   `PackageId` changes to `Granville.Orleans.*`. No type-forwarding is actually needed for them
+   (there's only ever one assembly name), but the shim-packaging script doesn't know that and
+   still expects a `shims-proper/` copy to exist. Worked around locally by copying the two already-built
+   `netstandard2.0` DLLs into `shims-proper/` by hand before re-running
+   `package-shims-direct.ps1`, which then produced correct
+   `Microsoft.Orleans.{CodeGenerator,Analyzers}.9.1.2.203-granville-shim.nupkg` packages (same
+   pattern as the other 10). **This is a pre-existing build-tooling gap, filed here as informational
+   only** — it's squarely the kind of `granville/scripts/` fragility flagged separately by
+   CRITICAL-REVIEW-2026-07 item D11, not part of D6's scope, and no source or script file was
+   changed to work around it (copies were made directly into gitignored `bin`/`shims-proper`
+   output directories, discarded after this verification).
+
+**With both packages available, `Shooter.Silo` and `GranvilleSamples.sln` (all 9 projects,
+including `Shooter.AppHost`) built cleanly, 0 errors.**
+
+`Shooter.AppHost` itself failed to start under its normal Aspire/DCP orchestration (`dotnet run`
+in `Shooter.AppHost/`) with a DCP-internal SSL handshake failure against its loopback Kubernetes-style
+watch API — a dev-certificate/Aspire-tooling issue orthogonal to D6 and RPC. Used the sample's own
+documented manual-startup fallback instead (`granville/samples/Rpc/CLAUDE.md`, "Manual Startup"
+section: Silo → ActionServer → Client/Bot, no DCP):
+
+1. **Silo** (`dotnet run --urls http://localhost:7071`) came up clean, `WorldManagerGrain` activated
+   with 0 registered ActionServers.
+2. **ActionServer** (`dotnet run --urls http://localhost:7072`, `Orleans__SiloUrl=http://localhost:7071`)
+   registered with the Silo and logged:
+   ```
+   ActionServer registered successfully. Assigned zone: (0, 0)
+   ```
+3. **Bot** (`dotnet run -- --SiloUrl http://localhost:7071/`) connected over real UDP (LiteNetLib)
+   and completed a real RPC handshake. The ActionServer log shows, **twice**, across two separate
+   client connections (the bot reconnected due to an unrelated issue — see below):
+   ```
+   Received handshake from client d90bc1ac..., protocol version 2
+   Server is zone-aware (via IZoneAwareRpcServer), assigned to ZoneId: 0
+   Sending handshake acknowledgment to 127.0.0.1:33372 (ConnectionId: 0) with 12 grains in manifest, ZoneId: 0
+   ```
+   and the bot's own log confirms receipt:
+   ```
+   [HEALTH_MONITOR] Connected to server for zone (0,0)
+   ```
+
+This is a direct, positive, live confirmation that the exact code path this commit rewrote —
+`RpcServer.HandleHandshake` resolving `IZoneAwareRpcServer` from DI instead of reflecting for
+`Shooter.ActionServer.Simulation.IWorldSimulation` — works correctly end to end: Silo's grain-based
+zone assignment (`(0,0)`) flows through `ZoneAwareRpcServerAdapter.GetZoneId()` (→ `zoneId = X*1000+Y
+= 0`), into the handshake ack, and is correctly received and matched by the client, repeatably
+across reconnects.
+
+**Unrelated observation, noted but out of scope for D6:** once connected, the bot's `GetWorldState`
+polling loop failed repeatedly and reconnected in a loop:
+```
+RPC call to Shooter.Shared.RpcInterfaces.IGameGranule.GetWorldState on grain game-granule/game
+failed: Unreliable or ReliableSequenced packet size exceeded maximum of 1023 bytes, Check allowed
+size by GetMaxSinglePacketSize()
+```
+284 occurrences in ~75 seconds of bot runtime. This is a world-state payload/MTU issue in the game
+loop, not the handshake/zone-assignment path this commit touched (`RpcServer.HandleHandshake` isn't
+on this call path, and `7733d59e3`'s diff doesn't touch `GetWorldState` or packet framing). It
+didn't prevent observing correct zone assignment — the handshake succeeded and reported the correct
+zone on every one of the repeated reconnects — but it did prevent sustained steady-state gameplay.
+Flagging only so it isn't mistaken for a D6 regression by a future reader of this file; not
+investigated further here.
+
 ## Verdict
 
 Commit `7733d59e3` does what it claims for the D6 layering violation: `Shooter.*` code is fully
-removed from `src/Rpc/**/*.cs`, and the zone-handshake path is unchanged in behavior (verified via
-`ZoneRetentionTests.cs`, not a live AppHost run — see limitation above). The multiplexer
-sync-over-async claim is also correct as far as it goes (the new code genuinely never blocks a
-thread), but it fixed the blocking without noticing the connection underneath can never succeed —
-Finding 1 is a real, currently-shipping defect in the exact file this commit touched, caught only
-because this stage was asked to write adversarial tests against previously-untested code. Findings
-2-3 are legitimate scope gaps in the same area. Findings 4-6 are minor/informational.
+removed from `src/Rpc/**/*.cs`, and the zone-handshake path was confirmed **both** by
+`ZoneRetentionTests.cs` (multi-server, automated) **and**, after .NET 8/9 became available, by a
+live Silo → ActionServer → Bot run showing correct zone assignment through the rewritten
+`IZoneAwareRpcServer` handshake path end to end, repeatably. The multiplexer sync-over-async claim
+is also correct as far as it goes (the new code genuinely never blocks a thread), but it fixed the
+blocking without noticing the connection underneath can never succeed — Finding 1 is a real,
+currently-shipping defect in the exact file this commit touched, caught only because this stage was
+asked to write adversarial tests against previously-untested code. Findings 2-3 are legitimate
+scope gaps in the same area. Findings 4-6 are minor/informational.

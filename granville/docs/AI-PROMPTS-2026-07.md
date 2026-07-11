@@ -861,8 +861,10 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 `test/Rpc` suite, 124/125 with 4 new multiplexer tests added); found 1 HIGH pre-existing bug
 (`RpcClientMultiplexer` can never actually connect — no transport ever selected) plus 2 MEDIUM
 scope gaps (typed-key `GetGrainAsync` overloads missing; multiplexer had zero test coverage) —
-findings in `granville/docs/reviews/WP-F-1.md`; AppHost/Silo could not be run in this sandbox
-(pre-existing net8 shim-generator limitation, not a regression). Proceeding to Stage 3.
+findings in `granville/docs/reviews/WP-F-1.md`. **Update:** after .NET 8/9 SDKs were installed,
+Shooter.Silo/AppHost built and a live Silo→ActionServer→Bot run directly confirmed zone assignment
+end to end through the rewritten `IZoneAwareRpcServer` handshake path (see report). Proceeding to
+Stage 3.
 
 ---
 
