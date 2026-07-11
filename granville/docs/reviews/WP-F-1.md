@@ -1,9 +1,15 @@
 # WP-F-1 — Adversarial review of the D6 "de-Shooter the framework" commit
 
-Reviewer: automated adversarial review (Sonnet 5). Date: 2026-07-11. **Update (same day):** after
+Reviewer: automated adversarial review (Sonnet 5). Date: 2026-07-11. **Update 1 (same day):** after
 the .NET 8/9 SDKs were installed on this host, the live-AppHost gap noted below was closed — see
 "Live AppHost verification (update)" for a direct, positive end-to-end confirmation of zone
-assignment. The rest of this report is left as originally written; nothing in it was invalidated.
+assignment via a manual Silo→ActionServer→Bot run (AppHost/DCP orchestration itself was still
+broken at this point). **Update 2 (same day):** the DCP failure from Update 1 was root-caused and
+fixed (unrelated to D6) — see "AppHost/DCP orchestration fix (update 2)". `Shooter.AppHost` now
+starts cleanly via plain `dotnet run` and was reverified running the full multi-zone constellation
+(Silo + 4 ActionServers + Client + Bot) with no workarounds, which supersedes Update 1's
+manual-startup account as the stronger piece of evidence. The rest of this report is left as
+originally written; nothing in it was invalidated.
 
 Scope: CRITICAL-REVIEW-2026-07 item **D6** ("Zone routing in the framework — right idea, layering
 violation in execution"). Commit reviewed (most recent D6/1.6 commit on `main`):
@@ -56,11 +62,14 @@ adding any.
   net8.0`), and only the .NET 10 SDK/runtime was installed at the time. This was the identical,
   pre-existing environment limitation the Stage 1 implementer already disclosed ("unrelated to
   this change"). **Resolved mid-review**: after .NET 8/9 SDKs were installed on this host, both
-  built cleanly and a live Silo→ActionServer→Bot run directly confirmed zone assignment end to
-  end — see "Live AppHost verification (update)" below for the full account, including two
-  build-machinery workarounds that were needed to get there (neither touching reviewed code).
-  `ZoneRetentionTests.cs` (already in `test/Rpc`, unmodified by this commit) remains additional,
-  automated, multi-server coverage of the same `IZoneAwareRpcServer` path and also passed.
+  built cleanly. `Shooter.AppHost` then failed to *start* under Aspire/DCP orchestration (unrelated
+  to build) — root-caused and fixed too; see "AppHost/DCP orchestration fix (update 2)" below for
+  that account, and "Live AppHost verification (update)" for the manual-startup confirmation
+  obtained before that second fix landed. With both resolved, a plain `dotnet run` of
+  `Shooter.AppHost` now orchestrates Silo + 4 ActionServers + Client + Bot directly, each
+  ActionServer receiving a distinct zone. `ZoneRetentionTests.cs` (already in `test/Rpc`, unmodified
+  by this commit) remains additional, automated, multi-server coverage of the same
+  `IZoneAwareRpcServer` path and also passed.
 - **New tests**: 4 new tests added in `test/Rpc/Orleans.Rpc.Tests/RpcClientMultiplexerTests.cs`
   (previously zero tests existed for `RpcClientMultiplexer`/`RpcClientConnection` anywhere in the
   repo — confirmed via `grep -rl RpcClientMultiplexer test/ granville/`). All 4 pass against the
@@ -248,9 +257,11 @@ including `Shooter.AppHost`) built cleanly, 0 errors.**
 
 `Shooter.AppHost` itself failed to start under its normal Aspire/DCP orchestration (`dotnet run`
 in `Shooter.AppHost/`) with a DCP-internal SSL handshake failure against its loopback Kubernetes-style
-watch API — a dev-certificate/Aspire-tooling issue orthogonal to D6 and RPC. Used the sample's own
-documented manual-startup fallback instead (`granville/samples/Rpc/CLAUDE.md`, "Manual Startup"
-section: Silo → ActionServer → Client/Bot, no DCP):
+watch API. **This turned out not to be a dev-certificate problem** (see "AppHost/DCP orchestration
+fix (update 2)" below for the actual root cause and fix, found after this section was originally
+written) — at the time, used the sample's own documented manual-startup fallback instead
+(`granville/samples/Rpc/CLAUDE.md`, "Manual Startup" section: Silo → ActionServer → Client/Bot, no
+DCP):
 
 1. **Silo** (`dotnet run --urls http://localhost:7071`) came up clean, `WorldManagerGrain` activated
    with 0 registered ActionServers.
@@ -294,13 +305,65 @@ zone on every one of the repeated reconnects — but it did prevent sustained st
 Flagging only so it isn't mistaken for a D6 regression by a future reader of this file; not
 investigated further here.
 
+## AppHost/DCP orchestration fix (update 2)
+
+The DCP SSL failure above was root-caused and fixed after this report was first written — filed
+here because it directly upgrades the strength of the live-verification evidence, even though the
+bug itself is unrelated to D6/RPC and required no source changes.
+
+**Root cause:** `Shooter.AppHost.csproj` pins `Aspire.AppHost.Sdk` to `9.3.1` (matching
+`Microsoft.Extensions.ServiceDiscovery`, also `9.3.1`), but `granville/samples/Rpc/Directory.Packages.props`
+still centrally pinned `Aspire.Hosting.AppHost` — the actual hosting library — to `9.0.0`, a version
+skew from an incomplete prior upgrade. That pulled in `Aspire.Hosting.Orchestration.linux-x64`
+`9.0.0`, whose bundled `dcp` binary (`dcp version` → `{"version":"0.8.13", ...
+"buildTimestamp":"2024-10-30T17:18:37Z"}`) has a broken TLS 1.3 server: it accepts the TCP
+connection, reads the ClientHello, and closes without responding. Confirmed directly and
+reproducibly with `curl`/`openssl s_client` against dcp's own loopback API port (address taken from
+the `server:` line of the kubeconfig DCP writes to `/tmp/aspire.*/kubeconfig` at each run) — TLS 1.3
+handshakes fail every time, `openssl s_client -tls1_2` against the identical port completes a full,
+valid handshake every time. `dcp`'s own internal `dcpctrl` controller-manager subprocess (a separate
+Go process) makes an independent TLS connection to the same API and hits the identical bug, so a
+client-side-only workaround (e.g. forcing TLS 1.2 for just the `dotnet run` process via
+`OPENSSL_CONF`) fixes the AppHost↔dcp connection but not dcpctrl↔dcp, and is insufficient alone.
+**Not a dev-certificate issue**: `dotnet dev-certs https --check` already showed a valid, trusted
+cert throughout — that cert is for Kestrel/browser HTTPS endpoints, a completely different
+connection than DCP's internal API.
+
+**Fix:** bumped `Aspire.Hosting.AppHost` to `9.3.1` in `Directory.Packages.props` (commit
+`773865ec5`), matching the already-pinned SDK version. This pulls in `dcp` `0.14.1` (built
+2025-05-08), which does not have the bug.
+
+**Reverified after the fix**, with no workarounds of any kind: `dotnet run` in `Shooter.AppHost`
+now logs `Distributed application started. Press Ctrl+C to shut down.` with zero SSL/DCP errors,
+and orchestrates the full constellation directly — Silo, **four** ActionServers, the Blazor Client,
+and the Bot, all launched by DCP itself (confirmed via `ps -ef` showing the `dcp`/`dcpctrl`/`dcpproc`
+process tree and each `Shooter.*` child under it). Each ActionServer registered with a **distinct**
+zone from the Silo's `WorldManagerGrain`:
+
+```
+ActionServer registered successfully. Assigned zone: (0, 0)
+ActionServer registered successfully. Assigned zone: (1, 0)
+ActionServer registered successfully. Assigned zone: (0, 1)
+ActionServer registered successfully. Assigned zone: (1, 1)
+```
+
+matching CLAUDE.md's documented 1000×1000-unit grid layout, and the RPC handshake again correctly
+reported `Server is zone-aware (via IZoneAwareRpcServer), assigned to ZoneId: 0` for the bot's
+connection. This four-zone, fully-orchestrated run is strictly stronger evidence than the
+single-zone manual-startup run in the section above (more servers, the framework's own real entry
+point, no manual environment-variable overrides to route around Aspire) and is now the primary live
+confirmation for this report; the manual-startup account is kept for its additional detail (the
+`[HEALTH_MONITOR]` client-side confirmation, the two-reconnect repeatability check) but is otherwise
+superseded.
+
 ## Verdict
 
 Commit `7733d59e3` does what it claims for the D6 layering violation: `Shooter.*` code is fully
-removed from `src/Rpc/**/*.cs`, and the zone-handshake path was confirmed **both** by
-`ZoneRetentionTests.cs` (multi-server, automated) **and**, after .NET 8/9 became available, by a
-live Silo → ActionServer → Bot run showing correct zone assignment through the rewritten
-`IZoneAwareRpcServer` handshake path end to end, repeatably. The multiplexer sync-over-async claim
+removed from `src/Rpc/**/*.cs`, and the zone-handshake path was confirmed **three ways**:
+`ZoneRetentionTests.cs` (multi-server, automated), a manual Silo → ActionServer → Bot run, and —
+after both the .NET 8/9 SDK gap and an unrelated DCP/Aspire version-skew bug were resolved — a full
+`dotnet run` of `Shooter.AppHost` itself, orchestrating Silo + 4 ActionServers + Client + Bot with
+zero workarounds and four distinct zones correctly assigned. The multiplexer sync-over-async claim
 is also correct as far as it goes (the new code genuinely never blocks a thread), but it fixed the
 blocking without noticing the connection underneath can never succeed — Finding 1 is a real,
 currently-shipping defect in the exact file this commit touched, caught only because this stage was
