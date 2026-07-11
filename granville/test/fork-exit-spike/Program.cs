@@ -231,6 +231,49 @@ Check("AsyncEnumerable<string> via accessor throws (known limit)", "UnsafeAccess
 });
 #endif
 
+// ---------------------------------------------------------------------------------------------
+// G. GrainVersionManifest.GetLocalVersion — the one ☑-not-✅ row in FORK-EXIT-SPIKE.md §3/P3.
+//    Finding: the type lives in Orleans.Core (namespace Orleans.Runtime.Versions), NOT the
+//    Orleans.Runtime assembly as the sanity-check note assumed. Probed here end-to-end anyway:
+//    construct with a manifest provider whose local manifest declares version 3 for "iprobe",
+//    then read it back through the internal member.
+// ---------------------------------------------------------------------------------------------
+Check("GrainVersionManifest ctor + GetLocalVersion via reflection", "reflection, net8+", () =>
+{
+    var vmType = typeof(GrainReferenceActivator).Assembly.GetType("Orleans.Runtime.Versions.GrainVersionManifest", throwOnError: true)!;
+    var manifest = Activator.CreateInstance(vmType, new ProbeClusterManifestProvider())!;
+    var version = (ushort)vmType.GetMethod("GetLocalVersion")!.Invoke(manifest, [GrainInterfaceType.Create("iprobe")])!;
+    if (version != 3) throw new InvalidOperationException($"expected version 3, got {version}");
+});
+
+#if NET10_0_OR_GREATER
+Check("GrainVersionManifest ctor + GetLocalVersion via accessor", "UnsafeAccessorType, net10", () =>
+{
+    var manifest = Accessors.NewGrainVersionManifest(new ProbeClusterManifestProvider());
+    var version = Accessors.GetLocalVersion(manifest, GrainInterfaceType.Create("iprobe"));
+    if (version != 3) throw new InvalidOperationException($"expected version 3, got {version}");
+});
+
+// ---------------------------------------------------------------------------------------------
+// H. Accessor pointed at the Orleans.Runtime ASSEMBLY (WP-R step 1 / sanity-check note 1).
+//    GrainVersionManifest turned out to live in Orleans.Core, so this check exists purely to
+//    prove that [UnsafeAccessorType] resolves internal types inside Orleans.Runtime.dll when
+//    the probe references the package: construct the internal SiloManifestProvider (all-public
+//    ctor parameters) and read its public-on-internal SiloManifest property.
+// ---------------------------------------------------------------------------------------------
+Check("SiloManifestProvider (Orleans.Runtime asm): ctor + SiloManifest via accessor", "UnsafeAccessorType, net10", () =>
+{
+    var provider = Accessors.NewSiloManifestProvider(
+        [], [],
+        Options.Create(new Orleans.Configuration.GrainTypeOptions()),
+        new GrainTypeResolver([], sp.GetRequiredService<Orleans.Serialization.TypeSystem.TypeConverter>()),
+        sp.GetRequiredService<GrainInterfaceTypeResolver>(),
+        sp.GetRequiredService<Orleans.Serialization.TypeSystem.TypeConverter>());
+    var manifest = Accessors.GetSiloManifest(provider);
+    if (manifest is null || !manifest.Interfaces.IsEmpty) throw new InvalidOperationException("unexpected manifest contents");
+});
+#endif
+
 Console.WriteLine();
 Console.WriteLine(failures == 0 ? "All checks passed." : $"{failures} check(s) failed.");
 return failures;
@@ -290,7 +333,59 @@ file static class Accessors
     [return: UnsafeAccessorType("Orleans.Runtime.Utilities.AsyncEnumerable`1[[System.String, System.Private.CoreLib]], Orleans.Core")]
     public static extern object NewAsyncEnumerableOfString(
         string initialValue, Func<string, string, bool> updateValidator, Action<string> onPublished);
+
+    // G: GrainVersionManifest — internal in Orleans.Core, namespace Orleans.Runtime.Versions.
+    [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
+    [return: UnsafeAccessorType("Orleans.Runtime.Versions.GrainVersionManifest, Orleans.Core")]
+    public static extern object NewGrainVersionManifest(IClusterManifestProvider clusterManifestProvider);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "GetLocalVersion")]
+    public static extern ushort GetLocalVersion(
+        [UnsafeAccessorType("Orleans.Runtime.Versions.GrainVersionManifest, Orleans.Core")] object manifest,
+        GrainInterfaceType interfaceType);
+
+    // H: internal type physically inside Orleans.Runtime.dll (ALC/TPA resolution probe).
+    [UnsafeAccessor(UnsafeAccessorKind.Constructor)]
+    [return: UnsafeAccessorType("Orleans.Metadata.SiloManifestProvider, Orleans.Runtime")]
+    public static extern object NewSiloManifestProvider(
+        IEnumerable<IGrainPropertiesProvider> grainPropertiesProviders,
+        IEnumerable<IGrainInterfacePropertiesProvider> grainInterfacePropertiesProviders,
+        IOptions<Orleans.Configuration.GrainTypeOptions> grainTypeOptions,
+        GrainTypeResolver typeProvider,
+        GrainInterfaceTypeResolver interfaceIdProvider,
+        Orleans.Serialization.TypeSystem.TypeConverter typeConverter);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_SiloManifest")]
+    public static extern GrainManifest GetSiloManifest(
+        [UnsafeAccessorType("Orleans.Metadata.SiloManifestProvider, Orleans.Runtime")] object provider);
 #endif
+}
+
+// IClusterManifestProvider is public; a hand-rolled implementation whose local manifest declares
+// interface "iprobe" at version 3 (via the public WellKnownGrainInterfaceProperties.Version key).
+file sealed class ProbeClusterManifestProvider : IClusterManifestProvider
+{
+    private static readonly GrainManifest Local = new(
+        System.Collections.Immutable.ImmutableDictionary<GrainType, GrainProperties>.Empty,
+        System.Collections.Immutable.ImmutableDictionary<GrainInterfaceType, GrainInterfaceProperties>.Empty.Add(
+            GrainInterfaceType.Create("iprobe"),
+            new GrainInterfaceProperties(
+                System.Collections.Immutable.ImmutableDictionary<string, string>.Empty.Add(
+                    WellKnownGrainInterfaceProperties.Version, "3"))));
+
+    public ClusterManifest Current { get; } = new(
+        MajorMinorVersion.MinValue,
+        System.Collections.Immutable.ImmutableDictionary<SiloAddress, GrainManifest>.Empty);
+
+    public GrainManifest LocalGrainManifest => Local;
+
+    public IAsyncEnumerable<ClusterManifest> Updates => GetUpdates();
+
+    private async IAsyncEnumerable<ClusterManifest> GetUpdates()
+    {
+        yield return Current;
+        await Task.CompletedTask;
+    }
 }
 
 // GrainReference has a protected ctor — subclassing the PUBLIC base is fine without IVT.

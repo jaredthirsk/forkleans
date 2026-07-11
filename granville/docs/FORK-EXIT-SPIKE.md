@@ -115,7 +115,7 @@ already has `SimpleRpcGrainContext`, so this registration should go, not be brid
 | `RuntimeContext.SetExecutionContext` / `ResetExecutionContext` / `Current` (internal static class) | `SimpleRpcGrainContext` sets the ambient context so the `Grain` base ctor and `RuntimeContext`-reading code work | ✅ yes | net10: `[UnsafeAccessorType]` static accessors; net8: cached reflection | Activation-time only (cold path) — reflection cost fine on net8. **The one truly irreducible internal.** |
 | `GrainReference.Runtime` (internal property, public type) | identity check in `RpcGrainReferenceRuntime` | ✅ yes | plain `[UnsafeAccessor]`, net8+ | Better: replace the check with `reference is RpcGrainReference` and it disappears. |
 | `GrainReferenceRuntime.InvokeMethodAsync<T>` / `InvokeMethod` (internal class) | fallback delegation for non-RPC grains in coexistence mode | ☑ avoidable | resolve Orleans' **public** `IGrainReferenceRuntime` from the Orleans client's registrations (keyed/marker-based) instead of the concrete class | Generic-method accessor on an internal type is the hairiest accessor shape; avoid rather than solve. |
-| `GrainVersionManifest.GetLocalVersion(GrainInterfaceType)` | interface version stamped into `GrainReferenceShared` | ☑ yes | reflection / net10 accessor; or reimplement (reads public `GrainManifest` properties) | Called once per interface type (cached in provider) — cold. |
+| `GrainVersionManifest.GetLocalVersion(GrainInterfaceType)` | interface version stamped into `GrainReferenceShared` | ✅ yes (WP-R step 1) | reflection / net10 accessor; or reimplement (reads public `GrainManifest` properties) | Called once per interface type (cached in provider) — cold. Probe-verified 2026-07-11: ctor + `GetLocalVersion` via accessor against 9.1.2 and 10.2.1. Type lives in **Orleans.Core** (namespace `Orleans.Runtime.Versions`), not Orleans.Runtime.dll. |
 | `InterfaceToImplementationMappingCache.GetOrCreate` + nested struct `Entry.ImplementationMethod` | server-side method mapping in `RpcConnection` | ⚠️ partially | `Entry` is an internal nested **struct** — `[UnsafeAccessorType]` is reference-type-only, so accessor coverage is impossible; reflection works | 🔨 Reimplement (~100 LOC) — or delete: post-D1 invokable dispatch shouldn't need it (remaining use is the legacy `IAsyncEnumerable` path being reworked in ROADMAP 1.8). |
 | `Runtime.Utilities.AsyncEnumerable<T>` (internal generic class) | manifest-update stream in `MultiServerManifestProvider` | ⚠️ reflection only | closed-generic accessor **verified impossible** (probe: `MissingMethodException` — accessor's closed signature can't match the target's `!0` params); reflection works | 🔨 Reimplement (~150 LOC) or use `System.Threading.Channels`. |
 | `Message` / `Message.Id` / `MessageFactory` | parameters of the `IRuntimeClient` methods RPC implements | ☑ moot | — | Vanishes with the P1 `IRuntimeClient` removal; RPC has its own wire protocol. |
@@ -199,6 +199,9 @@ de-internalization turning out to need Orleans' single-threaded scheduler semant
 | internal type registered/resolved via DI — reflection `Type` | PASS | PASS | PASS |
 | closed-generic `AsyncEnumerable<string>` — reflection | PASS | PASS | PASS |
 | closed-generic `AsyncEnumerable<string>` — accessor | n/a | throws `MissingMethodException` (expected, documented limit) | same |
+| `GrainVersionManifest` ctor + `GetLocalVersion` — reflection (added WP-R step 1) | PASS | PASS | PASS |
+| `GrainVersionManifest` ctor + `GetLocalVersion` — accessor (added WP-R step 1) | n/a | PASS | PASS |
+| `SiloManifestProvider` in **Orleans.Runtime.dll** — ctor + `SiloManifest` accessor (added WP-R step 1; ALC/TPA resolution probe) | n/a | PASS | PASS |
 
 ## Sanity-check notes (2026-07-11, WP-G Stage 2)
 
@@ -220,6 +223,14 @@ qualifications for whoever picks up the migration:
    server-side row that is ☑ rather than ✅ (`GrainVersionManifest.GetLocalVersion`) is asserted, not
    verified, and `[UnsafeAccessorType]` resolves through the requesting assembly's ALC/TPA. If any
    accessor ends up pointed at `Orleans.Runtime`, probe it before budgeting it.
+   *Resolved (WP-R step 1, 2026-07-11):* the probe now references `Microsoft.Orleans.Runtime` and
+   both concerns check out green against 9.1.2 and 10.2.1 — `GrainVersionManifest.GetLocalVersion`
+   works via accessor (the type turns out to live in `Orleans.Core`, namespace
+   `Orleans.Runtime.Versions`), and an accessor pointed at an internal type physically inside
+   `Orleans.Runtime.dll` (`SiloManifestProvider` ctor + property) resolves fine through the TPA.
+   The exit implementation nevertheless *reimplements* the version lookup from public
+   `GrainManifest` properties rather than shimming it, since shimming would also require keeping an
+   internal type in DI (P2).
 2. **§5 step 4 ("package flip, machinery deletion — bulk of D11", 2–4 d) is WP-K's scope, not
    additional to it.** WP-K's prompt already gates on this doc ("if the fork exit is a go,
    consolidate only what survives"). Budget it once, in WP-K — the fork exit's own cost is closer to

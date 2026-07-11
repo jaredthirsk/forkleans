@@ -31,6 +31,9 @@
   <ItemGroup>
     <!-- Deliberately the OFFICIAL Microsoft packages (exact fork-base version), NOT Granville.Orleans.*. -->
     <PackageReference Include="Microsoft.Orleans.Core" Version="$(OrleansVersion)" />
+    <!-- WP-R step 1: pull in Orleans.Runtime so accessors pointed at that assembly are probed
+         (accessor type names resolve through the requesting assembly's ALC/TPA). -->
+    <PackageReference Include="Microsoft.Orleans.Runtime" Version="$(OrleansVersion)" />
     <PackageReference Include="Microsoft.Orleans.Serialization" Version="$(OrleansVersion)" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$([MSBuild]::ValueOrDefault('$(MediVersion)', '9.0.0'))" />
   </ItemGroup>
