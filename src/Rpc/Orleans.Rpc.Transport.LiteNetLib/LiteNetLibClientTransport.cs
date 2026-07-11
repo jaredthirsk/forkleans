@@ -103,7 +103,19 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
                 try
                 {
-                    await _connectionTcs.Task.WaitAsync(cts.Token);
+                    // A peer that rejects or drops the connection request completes the source
+                    // exceptionally from OnPeerDisconnected. The boolean result is a guard for
+                    // any remaining path that completes with false: returning success for a
+                    // connection that never came up would defer the failure to the first send,
+                    // which surfaces as a misleading "Not connected to server." after this
+                    // method logged success (validation-2 V2-2).
+                    var connected = await _connectionTcs.Task.WaitAsync(cts.Token);
+                    if (!connected)
+                    {
+                        throw new RpcConnectionLostException(serverId: null, endpoint: remoteEndpoint,
+                            $"Connection to RPC server at {remoteEndpoint} was closed before it was established.");
+                    }
+
                     _logger.LogInformation("Successfully connected to RPC server at {Endpoint}", remoteEndpoint);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -119,6 +131,13 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 {
                     netManager.Stop();
                     throw new TimeoutException($"Failed to connect to server at {remoteEndpoint} within {_liteNetLibOptions.ConnectionTimeoutMs}ms");
+                }
+                catch (Exception)
+                {
+                    // Rejected/closed during connect: the transport never came up, so stop it
+                    // here as the cancellation paths do.
+                    netManager.Stop();
+                    throw;
                 }
             }
         }
@@ -201,8 +220,16 @@ namespace Granville.Rpc.Transport.LiteNetLib
             {
                 _serverPeer = null;
             }
-            
-            _connectionTcs?.TrySetResult(false);
+
+            // If the connect wait is still pending, this disconnect IS the connect failure
+            // (rejected connect key, server dropped the session mid-connect, ...): fail it with
+            // a typed, truthful exception. Completing with `false` here made ConnectAsync —
+            // which discarded the boolean — log "Successfully connected" and return success,
+            // deferring the failure to the first send's untyped "Not connected to server."
+            // (validation-2 V2-2). After a completed connect this is a no-op.
+            _connectionTcs?.TrySetException(new RpcConnectionLostException(
+                serverId: null, endpoint: _serverEndpoint,
+                $"Connection to RPC server at {_serverEndpoint} was rejected or closed during connect: {disconnectInfo.Reason}."));
             ConnectionClosed?.Invoke(this, new RpcConnectionEventArgs(_serverEndpoint, connectionId));
         }
 
