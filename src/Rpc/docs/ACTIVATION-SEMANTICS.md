@@ -84,14 +84,14 @@ rpcServer.Services.Configure<RpcServerOptions>(options =>
 - Defaults mirror Orleans `GrainCollectionOptions` (`CollectionAge` 15 min, quantum 1 min).
 - Set `ActivationCollectionAge` to `TimeSpan.Zero` or `Timeout.InfiniteTimeSpan` to disable
   collection.
-- `DeactivationTimeout` bounds the `OnDeactivateAsync` hook and the server-shutdown wait for
-  activations to finish deactivating — so a stuck request cannot block server shutdown. It never
-  abandons in-flight turns: a turn that outlives the budget is logged and waited for, so
-  `OnDeactivateAsync` still runs only after the turn completes and a successor activation can
-  never overlap it (a stuck turn therefore delays the next activation of that grain id
-  indefinitely; the client-side request timeout is the caller's backstop). It is deliberately
-  much shorter than Orleans' 30-second default: an RPC game server has no durable state to
-  flush.
+- `DeactivationTimeout` bounds the server-shutdown wait for activations to finish deactivating —
+  so a stuck request cannot block server shutdown — and is the point at which
+  `OnDeactivateAsync`'s `CancellationToken` is signalled. It never abandons work: an in-flight
+  turn or a hook that outlives the budget is logged and waited for, so `OnDeactivateAsync` still
+  runs only after in-flight turns complete and a successor activation can never overlap either
+  (stuck work therefore delays the next activation of that grain id indefinitely; the
+  client-side request timeout is the caller's backstop). It is deliberately much shorter than
+  Orleans' 30-second default: an RPC game server has no durable state to flush.
 
 ## Divergences from Orleans (summary)
 
@@ -102,7 +102,7 @@ rpcServer.Services.Configure<RpcServerOptions>(options =>
 | `[MayInterleave]`, call-chain reentrancy | supported | not supported |
 | `DelayDeactivation` | supported | `NotSupportedException` |
 | Per-class collection age | `ClassSpecificCollectionAge` | server-wide `ActivationCollectionAge` only |
-| Deactivation bound | 30 s default, whole deactivation | 2 s default (`DeactivationTimeout`) — bounds the `OnDeactivateAsync` hook + the shutdown wait; in-flight turns are never abandoned |
+| Deactivation bound | 30 s default, whole deactivation | 2 s default (`DeactivationTimeout`) — bounds the shutdown wait and signals the `OnDeactivateAsync` token; neither turns nor the hook are ever abandoned |
 | Persistence, reminders, streams, transactions | supported | out of scope for RPC mode |
 
 See also [Differences-from-Orleans.md](Differences-from-Orleans.md) (service registration and

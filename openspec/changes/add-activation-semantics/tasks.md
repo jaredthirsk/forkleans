@@ -54,3 +54,16 @@
       cancellation token; a caller's token bounds only that caller's wait.
 - [x] 6.3 F2 (no server-side turn timeout; stuck work is never stopped) and F4 (enqueue order =
       server arrival order) documented in `design.md` risks and the spec delta.
+
+## 7. validation-2 fix pass
+
+- [x] 7.1 V2-1: the `OnDeactivateAsync` hook is never abandoned — `DeactivationTimeout` signals
+      the hook's token and logs, then the deactivation waits for the hook to actually finish, so
+      "at most one live activation per grain id" holds unconditionally (previously a hook
+      outliving the budget was detached and a successor could overlap it). Shutdown stays
+      bounded by `RpcCatalog.OnStop`'s wait. Validator's
+      `Hook_Outliving_DeactivationTimeout_Does_Not_Overlap_Successor_Activation` green
+      (red pre-fix); docs/spec/ROADMAP updated to the "signalled, never abandoned" wording.
+- [x] 7.2 F3 latent note: `GetOrCreateActivationAsync` no longer evicts the shared in-progress
+      activation when only the caller's wait was cancelled (unreachable today — every entry
+      point passes `CancellationToken.None` — guarded for any future per-request token).

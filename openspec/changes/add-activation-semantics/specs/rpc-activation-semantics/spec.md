@@ -121,5 +121,14 @@ rather than being rejected.
 - **WHEN** an activation begins deactivating while a turn is still running, and that turn runs
   longer than `RpcServerOptions.DeactivationTimeout`
 - **THEN** `OnDeactivateAsync` still runs only after that turn completes, and the successor
-  activation starts only after that — the timeout bounds the `OnDeactivateAsync` hook and the
-  server-shutdown wait, never the in-flight-turn drain
+  activation starts only after that — the timeout bounds the server-shutdown wait, never the
+  in-flight-turn drain
+
+#### Scenario: A hook outliving DeactivationTimeout delays the successor instead of overlapping it
+
+- **WHEN** an activation's `OnDeactivateAsync` runs longer than
+  `RpcServerOptions.DeactivationTimeout` (its `CancellationToken` is signalled at the timeout,
+  but the hook does not observe it)
+- **THEN** the activation is not considered deactivated until the hook actually completes, and
+  the successor activation's `OnActivateAsync` starts only after that — the hook is signalled,
+  never abandoned
