@@ -1,4 +1,5 @@
 using System;
+using Granville.Rpc.Hosting;
 
 namespace Granville.Rpc.Multiplexing
 {
@@ -7,6 +8,27 @@ namespace Granville.Rpc.Multiplexing
     /// </summary>
     public class RpcClientMultiplexerOptions
     {
+        /// <summary>
+        /// Configures the per-server RPC client the multiplexer builds for each registered server.
+        /// This is where the transport is selected (e.g. <c>rpc.UseLiteNetLib()</c>) and where any
+        /// serializer assemblies are added. It is required: the RPC client stack deliberately
+        /// registers no default <c>IRpcTransportFactory</c>, so without it no connection can be
+        /// established.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// services.AddRpcClientMultiplexer(options =>
+        /// {
+        ///     options.ConfigureClient = rpc =>
+        ///     {
+        ///         rpc.UseLiteNetLib();
+        ///         rpc.Services.AddSerializer(s => s.AddAssembly(typeof(IMyGrain).Assembly));
+        ///     };
+        /// });
+        /// </code>
+        /// </example>
+        public Action<IRpcClientBuilder>? ConfigureClient { get; set; }
+
         /// <summary>
         /// Whether to eagerly connect to servers when they are registered.
         /// Default is false (connect on first use).

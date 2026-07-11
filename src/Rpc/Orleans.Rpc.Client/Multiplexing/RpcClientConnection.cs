@@ -17,6 +17,7 @@ namespace Granville.Rpc.Multiplexing
     {
         private readonly IServerDescriptor _serverDescriptor;
         private readonly IServiceProvider _serviceProvider;
+        private readonly RpcClientMultiplexerOptions _options;
         private readonly ILogger _logger;
         private readonly SemaphoreSlim _connectionLock;
         private IRpcClient _client;
@@ -31,10 +32,12 @@ namespace Granville.Rpc.Multiplexing
         public RpcClientConnection(
             IServerDescriptor serverDescriptor,
             IServiceProvider serviceProvider,
+            RpcClientMultiplexerOptions options,
             ILogger logger)
         {
             _serverDescriptor = serverDescriptor ?? throw new ArgumentNullException(nameof(serverDescriptor));
             _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+            _options = options ?? throw new ArgumentNullException(nameof(options));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _connectionLock = new SemaphoreSlim(1, 1);
             _state = ConnectionState.Disconnected;
@@ -97,6 +100,15 @@ namespace Granville.Rpc.Multiplexing
                     }
                 }
 
+                if (_options.ConfigureClient is null)
+                {
+                    throw new InvalidOperationException(
+                        "RpcClientMultiplexerOptions.ConfigureClient is not set, so the multiplexer cannot build a " +
+                        "client for server " + _serverDescriptor.ServerId + ": the RPC client stack registers no " +
+                        "default transport. Set it when registering the multiplexer, e.g. " +
+                        "options.ConfigureClient = rpc => rpc.UseLiteNetLib();");
+                }
+
                 _state = ConnectionState.Connecting;
                 _lastConnectionAttempt = DateTime.UtcNow;
 
@@ -122,16 +134,18 @@ namespace Granville.Rpc.Multiplexing
                         _client = null;
                     }
 
-                    // Create new RpcClient with server-specific configuration
+                    // Create new RpcClient with server-specific configuration. ConfigureClient is
+                    // what selects the transport (and any serializer assemblies) — without it the
+                    // client cannot resolve IRpcTransportFactory, so it is required (checked above).
                     var hostBuilder = Host.CreateDefaultBuilder()
                         .ConfigureServices((context, services) =>
                         {
-                            // Copy logging from parent
                             services.AddLogging();
                         })
                         .UseOrleansRpcClient(rpcBuilder =>
                         {
                             rpcBuilder.ConnectTo(_serverDescriptor.HostName, _serverDescriptor.Port);
+                            _options.ConfigureClient(rpcBuilder);
                         })
                         .Build();
 

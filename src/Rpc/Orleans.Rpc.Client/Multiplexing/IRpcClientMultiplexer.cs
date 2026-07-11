@@ -9,7 +9,7 @@ namespace Granville.Rpc.Multiplexing
     /// <summary>
     /// Manages multiple RPC client connections and routes grain requests to appropriate servers.
     /// </summary>
-    public interface IRpcClientMultiplexer : IDisposable
+    public interface IRpcClientMultiplexer : IDisposable, IAsyncDisposable
     {
         // Server management
         /// <summary>
@@ -78,6 +78,36 @@ namespace Granville.Rpc.Multiplexing
         /// </summary>
         Task<TGrainInterface> GetGrainAsync<TGrainInterface>(GrainId grainId)
             where TGrainInterface : IAddressable;
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain{TGrainInterface}(string, string)"/>.
+        /// </summary>
+        Task<TGrainInterface> GetGrainAsync<TGrainInterface>(string primaryKey, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithStringKey;
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain{TGrainInterface}(Guid, string)"/>.
+        /// </summary>
+        Task<TGrainInterface> GetGrainAsync<TGrainInterface>(Guid primaryKey, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithGuidKey;
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain{TGrainInterface}(long, string)"/>.
+        /// </summary>
+        Task<TGrainInterface> GetGrainAsync<TGrainInterface>(long primaryKey, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithIntegerKey;
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain{TGrainInterface}(Guid, string, string)"/>.
+        /// </summary>
+        Task<TGrainInterface> GetGrainAsync<TGrainInterface>(Guid primaryKey, string keyExtension, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithGuidCompoundKey;
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain{TGrainInterface}(long, string, string)"/>.
+        /// </summary>
+        Task<TGrainInterface> GetGrainAsync<TGrainInterface>(long primaryKey, string keyExtension, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithIntegerCompoundKey;
 
         /// <summary>
         /// Gets an untyped grain reference.

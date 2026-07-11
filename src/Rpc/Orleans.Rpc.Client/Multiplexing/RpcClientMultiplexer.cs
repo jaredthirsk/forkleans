@@ -70,7 +70,7 @@ namespace Granville.Rpc.Multiplexing
                     return false;
                 }
 
-                var connection = new RpcClientConnection(server, _serviceProvider, _logger);
+                var connection = new RpcClientConnection(server, _serviceProvider, _options, _logger);
                 _connections[server.ServerId] = connection;
                 
                 // Eagerly connect if configured
@@ -380,6 +380,58 @@ namespace Granville.Rpc.Multiplexing
             return client.GetGrain<TGrainInterface>(grainId);
         }
 
+        /// <inheritdoc />
+        public async Task<TGrainInterface> GetGrainAsync<TGrainInterface>(string primaryKey, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithStringKey
+        {
+            var client = await GetClientForGrainAsync(typeof(TGrainInterface), primaryKey);
+            return client.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
+        }
+
+        /// <inheritdoc />
+        public async Task<TGrainInterface> GetGrainAsync<TGrainInterface>(Guid primaryKey, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithGuidKey
+        {
+            var client = await GetClientForGrainAsync(typeof(TGrainInterface), primaryKey.ToString());
+            return client.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
+        }
+
+        /// <inheritdoc />
+        public async Task<TGrainInterface> GetGrainAsync<TGrainInterface>(long primaryKey, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithIntegerKey
+        {
+            var client = await GetClientForGrainAsync(typeof(TGrainInterface), primaryKey.ToString());
+            return client.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
+        }
+
+        /// <inheritdoc />
+        public async Task<TGrainInterface> GetGrainAsync<TGrainInterface>(Guid primaryKey, string keyExtension, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithGuidCompoundKey
+        {
+            var client = await GetClientForGrainAsync(typeof(TGrainInterface), $"{primaryKey}+{keyExtension}");
+            return client.GetGrain<TGrainInterface>(primaryKey, keyExtension, grainClassNamePrefix);
+        }
+
+        /// <inheritdoc />
+        public async Task<TGrainInterface> GetGrainAsync<TGrainInterface>(long primaryKey, string keyExtension, string? grainClassNamePrefix = null)
+            where TGrainInterface : IGrainWithIntegerCompoundKey
+        {
+            var client = await GetClientForGrainAsync(typeof(TGrainInterface), $"{primaryKey}+{keyExtension}");
+            return client.GetGrain<TGrainInterface>(primaryKey, keyExtension, grainClassNamePrefix);
+        }
+
+        /// <summary>
+        /// Routes to a server and awaits its connection without ever blocking a thread. Shared by
+        /// the GetGrainAsync overloads.
+        /// </summary>
+        private async Task<IRpcClient> GetClientForGrainAsync(Type grainInterface, string grainKey)
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(RpcClientMultiplexer));
+
+            var serverId = await SelectServerForGrainAsync(grainInterface, grainKey);
+            return await GetRpcClientAsync(serverId);
+        }
+
         private async void HealthCheckCallback(object state)
         {
             if (_disposed) return;
@@ -429,7 +481,7 @@ namespace Granville.Rpc.Multiplexing
         {
             if (serverDescriptor == null) throw new ArgumentNullException(nameof(serverDescriptor));
             
-            var connection = new RpcClientConnection(serverDescriptor, _serviceProvider, _logger);
+            var connection = new RpcClientConnection(serverDescriptor, _serviceProvider, _options, _logger);
             
             if (_connections.TryAdd(serverDescriptor.ServerId, connection))
             {
@@ -462,18 +514,42 @@ namespace Granville.Rpc.Multiplexing
             return _connections.ContainsKey(serverId);
         }
 
+        /// <summary>
+        /// Synchronous disposal. Blocks the calling thread until every connection's host has
+        /// stopped; prefer <see cref="DisposeAsync"/>, which does not.
+        /// </summary>
         public void Dispose()
         {
             if (_disposed) return;
-            
+
+            DisposeCore();
+
+            var disposeTasks = _connections.Values.Select(c => c.DisposeAsync().AsTask()).ToArray();
+            Task.WaitAll(disposeTasks);
+
+            _connections.Clear();
+        }
+
+        /// <inheritdoc />
+        public async ValueTask DisposeAsync()
+        {
+            if (_disposed) return;
+
+            DisposeCore();
+
+            foreach (var connection in _connections.Values)
+            {
+                await connection.DisposeAsync();
+            }
+
+            _connections.Clear();
+        }
+
+        private void DisposeCore()
+        {
             _disposed = true;
             _healthCheckTimer?.Dispose();
             _connectionLock?.Dispose();
-            
-            var disposeTasks = _connections.Values.Select(c => c.DisposeAsync().AsTask()).ToArray();
-            Task.WaitAll(disposeTasks);
-            
-            _connections.Clear();
         }
     }
 }
