@@ -47,12 +47,18 @@ namespace Granville.Rpc
             = new ConcurrentDictionary<string, TaskCompletionSource<bool>>();
         private readonly ConcurrentDictionary<string, ConnectionStateEntry> _connectionStates
             = new ConcurrentDictionary<string, ConnectionStateEntry>();
+        // Loss-handling / reconnect-loop tasks per server, retained so StopAsync/Dispose can
+        // await them: an unawaited loop can raise state events after Closed, leak a freshly
+        // bound transport past shutdown, and its faults would go unobserved (validation-1 M1/M2).
+        private readonly ConcurrentDictionary<string, Task> _lossHandlingTasks
+            = new ConcurrentDictionary<string, Task>();
         private volatile bool _stopping;
 
         /// <summary>
-        /// Raised on every per-server connection state transition. Handlers run on background
-        /// threads (transport callbacks or the reconnection loop); handler exceptions are
-        /// caught and logged.
+        /// Raised on every per-server connection state transition. Handlers are invoked
+        /// synchronously from framework threads (transport callbacks, the reconnection loop,
+        /// or the initial-connect path on the StartAsync thread) and must not block; handler
+        /// exceptions are caught and logged.
         /// </summary>
         public event EventHandler<RpcConnectionStateChangedEventArgs> ConnectionStateChanged;
 
@@ -84,6 +90,15 @@ namespace Granville.Rpc
             public RpcConnectionState State = RpcConnectionState.Closed;
             public IPEndPoint Endpoint;
             public CancellationTokenSource ReconnectCts;
+
+            /// <summary>
+            /// Set when a transport-level loss is observed while a connect attempt is in
+            /// flight (state Connecting/Reconnecting). The attempt consumes it before
+            /// transitioning to Connected, so a loss that lands after the handshake ack but
+            /// before the transition cannot leave the client Connected on a dead transport.
+            /// Guarded by <see cref="Lock"/>.
+            /// </summary>
+            public bool LossDuringConnect;
         }
         
         private IInternalGrainFactory _internalGrainFactory;
@@ -266,6 +281,12 @@ namespace Granville.Rpc
             _stopping = true;
             CancelReconnectLoops();
 
+            // Wait for loss handlers / reconnect loops to unwind before tearing connections
+            // down, so no state event is raised after the Closed transitions below and no
+            // reconnect attempt can register a fresh transport past shutdown (validation-1
+            // M1/M2). Cancellation makes the loops exit promptly; the bound is a backstop.
+            await WaitForLossHandlingTasksAsync(TimeSpan.FromSeconds(10));
+
             try
             {
                 await DisconnectAllAsync();
@@ -275,6 +296,31 @@ namespace Granville.Rpc
             {
                 _logger.LogError(ex, "Error while stopping OutsideRpcClient");
                 throw;
+            }
+        }
+
+        private async Task WaitForLossHandlingTasksAsync(TimeSpan timeout)
+        {
+            var pending = _lossHandlingTasks.Values.Where(t => !t.IsCompleted).ToList();
+            if (pending.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.WhenAll(pending).WaitAsync(timeout);
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogWarning(
+                    "Timed out after {Timeout} waiting for {Count} reconnection task(s) to stop; proceeding with shutdown",
+                    timeout, pending.Count(t => !t.IsCompleted));
+            }
+            catch (Exception ex)
+            {
+                // The tasks' real work logs its own failures; this await exists for ordering.
+                _logger.LogDebug(ex, "A loss-handling task completed with an error during shutdown");
             }
         }
 
@@ -408,6 +454,14 @@ namespace Granville.Rpc
             {
                 TransitionState(serverId, endpoint, RpcConnectionState.Connecting);
             }
+
+            // Forget losses observed for previous attempts' transports; only a loss of the
+            // transport this attempt is about to create should fail this attempt.
+            var stateEntry = _connectionStates.GetOrAdd(serverId, _ => new ConnectionStateEntry());
+            lock (stateEntry.Lock)
+            {
+                stateEntry.LossDuringConnect = false;
+            }
             
             var transport = _transportFactory.CreateTransport(_serviceProvider);
             
@@ -456,16 +510,20 @@ namespace Granville.Rpc
 
                 // Wait for the acknowledgment: protocol version and interface contract hashes
                 // are validated in HandleHandshakeAck, so mismatches fail the connect loudly here.
+                // Bounded by ConnectionTimeoutMs like the transport connect above, so a half-open
+                // peer (transport alive, handshake never acknowledged) costs at most the
+                // configured budget per attempt instead of a hard-coded wait (validation-1 H1a).
                 using (var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                 {
-                    handshakeCts.CancelAfter(TimeSpan.FromSeconds(30));
+                    handshakeCts.CancelAfter(_clientOptions.ConnectionTimeoutMs);
                     try
                     {
                         await handshakeTcs.Task.WaitAsync(handshakeCts.Token);
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
-                        throw new TimeoutException($"Timed out waiting for handshake acknowledgment from RPC server {serverId} at {endpoint}");
+                        throw new TimeoutException(
+                            $"Timed out waiting for handshake acknowledgment from RPC server {serverId} at {endpoint} after {_clientOptions.ConnectionTimeoutMs}ms");
                     }
                 }
 
@@ -476,9 +534,29 @@ namespace Granville.Rpc
 
                 // The Connected event fires only now - after handshake validation and manifest
                 // update - so handlers can immediately issue grain calls (the documented
-                // re-registration hook for application-level subscriptions).
-                connection.IsAvailable = true;
-                TransitionState(serverId, endpoint, RpcConnectionState.Connected, attemptNumber, exception: null, isReconnection: isReconnection);
+                // re-registration hook for application-level subscriptions). The transition is
+                // guarded: a transport-level loss that landed after the handshake ack was
+                // processed but before this point must fail the attempt, not be swallowed -
+                // otherwise the client would sit Connected on a dead transport with no further
+                // loss event ever arriving (validation-1 H1b).
+                RpcConnectionState previousState;
+                lock (stateEntry.Lock)
+                {
+                    if (stateEntry.LossDuringConnect)
+                    {
+                        stateEntry.LossDuringConnect = false;
+                        throw new RpcConnectionLostException(serverId, endpoint,
+                            $"Connection to RPC server {serverId} at {endpoint} was lost before the connection became usable.");
+                    }
+
+                    connection.IsAvailable = true;
+                    previousState = stateEntry.State;
+                    stateEntry.State = RpcConnectionState.Connected;
+                    stateEntry.Endpoint = endpoint;
+                }
+
+                RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                    serverId, endpoint, previousState, RpcConnectionState.Connected, attemptNumber, exception: null, isReconnection: isReconnection));
             }
             catch (Exception ex)
             {
@@ -686,11 +764,11 @@ namespace Granville.Rpc
             // Update zone mappings if provided
             if (handshakeAck.ZoneId.HasValue)
             {
-                await _connectionManager.AddConnectionAsync(serverId, 
-                    _connectionManager.GetConnection(serverId), 
+                await _connectionManager.AddConnectionAsync(serverId,
+                    _connectionManager.GetConnection(serverId),
                     handshakeAck.ZoneId.Value);
             }
-            
+
             if (handshakeAck.ZoneToServerMapping != null)
             {
                 _connectionManager.UpdateZoneMappings(handshakeAck.ZoneToServerMapping);
@@ -817,19 +895,29 @@ namespace Granville.Rpc
                 return;
             }
 
-            // Move off the transport callback thread before touching locks or doing IO.
+            // Move off the transport callback thread before touching locks or doing IO. The
+            // task is retained so StopAsync/Dispose can await it (one loss handler runs per
+            // server at a time: HandleConnectionLossAsync no-ops unless it wins the state
+            // transition under the entry lock).
             var serverId = e.ConnectionId;
             var endpoint = e.RemoteEndPoint;
-            _ = Task.Run(() => HandleConnectionLossAsync(serverId, endpoint));
+            var lossTask = Task.Run(() => HandleConnectionLossAsync(serverId, endpoint));
+            // Compose rather than overwrite: a loss reported while a reconnect loop is already
+            // running for this server spawns a short no-op handler, which must not displace
+            // the long-running loop from shutdown tracking.
+            _lossHandlingTasks.AddOrUpdate(serverId, lossTask,
+                (_, existing) => existing.IsCompleted ? lossTask : Task.WhenAll(existing, lossTask));
         }
 
         /// <summary>
         /// Reacts to loss of an <em>established</em> connection: fails that server's in-flight
         /// requests and async-enumerable streams fast with <see cref="RpcConnectionLostException"/>,
         /// then either reconnects with exponential backoff + jitter or (reconnection disabled)
-        /// cleans up immediately. Losses observed while the state is not Connected are someone
-        /// else's problem: a connect attempt in flight handles its own failure, and deliberate
-        /// shutdown is handled by <see cref="StopAsync"/>.
+        /// cleans up immediately. A loss observed while a connect attempt is in flight
+        /// (Connecting/Reconnecting) is routed to that attempt instead of being dropped: the
+        /// handshake wait is faulted and the loss recorded so the attempt fails and its owner
+        /// (the initial-connect caller or the reconnect loop) decides what happens next
+        /// (validation-1 H1). Deliberate shutdown is handled by <see cref="StopAsync"/>.
         /// </summary>
         private async Task HandleConnectionLossAsync(string serverId, IPEndPoint endpoint)
         {
@@ -843,6 +931,22 @@ namespace Granville.Rpc
             CancellationTokenSource reconnectCts = null;
             lock (entry.Lock)
             {
+                if (entry.State == RpcConnectionState.Connecting || entry.State == RpcConnectionState.Reconnecting)
+                {
+                    // A connect attempt owns this server right now. Fail it: fault the
+                    // handshake wait (a no-op if the ack already completed it) and set the
+                    // flag the attempt checks before transitioning to Connected.
+                    entry.LossDuringConnect = true;
+                    if (_handshakeCompletions.TryGetValue(serverId, out var pendingHandshake))
+                    {
+                        pendingHandshake.TrySetException(new RpcConnectionLostException(
+                            serverId, endpoint ?? entry.Endpoint,
+                            $"Connection to RPC server {serverId} was lost during the connection attempt."));
+                    }
+
+                    return;
+                }
+
                 if (entry.State != RpcConnectionState.Connected)
                 {
                     return;
@@ -868,10 +972,14 @@ namespace Granville.Rpc
             var lostException = new RpcConnectionLostException(
                 serverId, endpoint, $"Connection to RPC server {serverId} at {endpoint} was lost.");
 
-            RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
-                serverId, endpoint, RpcConnectionState.Connected,
-                reconnection.Enabled ? RpcConnectionState.Reconnecting : RpcConnectionState.Failed,
-                attemptNumber: 0, exception: lostException));
+            if (reconnection.Enabled)
+            {
+                RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                    serverId, endpoint, RpcConnectionState.Connected, RpcConnectionState.Reconnecting,
+                    attemptNumber: 0, exception: lostException));
+            }
+            // Reconnection disabled: the Connected -> Failed event is raised below, only after
+            // the cleanup it announces has completed (validation-1 H2).
 
             // Keep the connection entry (and thus its zone mappings) as a routing placeholder
             // while reconnecting, but stop the fallback path from preferring it over healthy
@@ -904,7 +1012,12 @@ namespace Granville.Rpc
 
             if (!reconnection.Enabled)
             {
+                // Cleanup first, then announce: a Failed handler must observe the removal the
+                // transition promises (spec: "transitions to Failed and is removed").
                 await CleanupAbandonedConnectionAsync(serverId);
+                RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                    serverId, endpoint, RpcConnectionState.Connected, RpcConnectionState.Failed,
+                    attemptNumber: 0, exception: lostException));
                 return;
             }
 
@@ -964,6 +1077,16 @@ namespace Granville.Rpc
                 }
                 catch (Exception ex)
                 {
+                    // A deliberate stop can surface inside the attempt as something other than
+                    // OperationCanceledException (e.g. the transport rewrites cancellation, or
+                    // DisconnectAllAsync stops the attempt's transport underneath it). That is
+                    // not a failed attempt to report: exit silently so no Reconnecting event is
+                    // raised after the client is Closed (validation-1 M1).
+                    if (_stopping || cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     lastError = ex;
                     _logger.LogWarning(ex, "Reconnect attempt {Attempt} to RPC server {ServerId} failed", attempt, serverId);
 
@@ -989,16 +1112,23 @@ namespace Granville.Rpc
                 "Reconnection to RPC server {ServerId} at {Endpoint} abandoned after {Attempts} attempts",
                 serverId, endpoint, attempt);
 
+            // Cleanup precedes the event (validation-1 H2): the state is already Failed, so
+            // requests racing the cleanup still fail fast with the typed exception, and a
+            // Failed handler observes the post-removal world the transition announces.
+            await CleanupAbandonedConnectionAsync(serverId);
+
             RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
                 serverId, endpoint, RpcConnectionState.Reconnecting, RpcConnectionState.Failed, attempt, lastError));
-
-            await CleanupAbandonedConnectionAsync(serverId);
         }
 
-        private static TimeSpan ComputeReconnectDelay(int attempt, Configuration.RpcReconnectionOptions options)
+        internal static TimeSpan ComputeReconnectDelay(int attempt, Configuration.RpcReconnectionOptions options)
         {
             var raw = options.InitialDelayMs * Math.Pow(options.BackoffMultiplier, attempt - 1);
-            var capped = Math.Min(raw, options.MaxDelayMs);
+            // 0 × ∞ = NaN: InitialDelayMs = 0 with unlimited attempts overflows Math.Pow to
+            // +∞ around attempt 1024, and NaN would make TimeSpan.FromMilliseconds throw -
+            // inside the reconnect loop, stranding the connection in Reconnecting forever
+            // (validation-1 M3). An overflowed backoff means "the cap", not "crash".
+            var capped = double.IsNaN(raw) ? options.MaxDelayMs : Math.Min(raw, options.MaxDelayMs);
             var jitter = 1.0 + ((Random.Shared.NextDouble() * 2.0) - 1.0) * options.JitterFactor;
             return TimeSpan.FromMilliseconds(Math.Max(0.0, capped * jitter));
         }
@@ -1024,6 +1154,22 @@ namespace Granville.Rpc
             {
                 _logger.LogError(ex, "Error removing manifest for abandoned server {ServerId}", serverId);
             }
+        }
+
+        /// <summary>
+        /// Marks an abandoned pending-request completion source as observed. A request that
+        /// ends by throwing its own exception (timeout, post-registration state re-check) can
+        /// race <see cref="FailPendingRequestsForServer"/>, which faults the same completion
+        /// source; nothing awaits it afterwards, so without this the fault surfaces as
+        /// <c>TaskScheduler.UnobservedTaskException</c> (validation-1 L3).
+        /// </summary>
+        private static void ObserveAbandonedRequest(TaskCompletionSource<Protocol.RpcResponse> tcs)
+        {
+            _ = tcs.Task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
 
         private void FailPendingRequestsForServer(string serverId, RpcConnectionLostException exception)
@@ -1135,6 +1281,7 @@ namespace Granville.Rpc
             if (GetConnectionState(connection.ServerId) != RpcConnectionState.Connected)
             {
                 _pendingRequests.TryRemove(request.MessageId, out _);
+                ObserveAbandonedRequest(tcs);
                 throw new RpcConnectionLostException(connection.ServerId, connection.Endpoint,
                     $"Connection to RPC server {connection.ServerId} at {connection.Endpoint} was lost; the request was not sent.");
             }
@@ -1174,16 +1321,18 @@ namespace Granville.Rpc
             {
                 stopwatch.Stop();
                 _pendingRequests.TryRemove(request.MessageId, out _);
+                ObserveAbandonedRequest(tcs);
                 _logger.LogTrace("Request {MessageId} timed out after {TimeoutMs}ms", request.MessageId, request.TimeoutMs);
-                
+
                 RpcClientTelemetry.RecordRequest(request.GrainId.Type.ToString() ?? "unknown", methodName, stopwatch.Elapsed.TotalMilliseconds, false, true);
-                
+
                 throw new TimeoutException($"RPC request {request.MessageId} timed out after {request.TimeoutMs}ms");
             }
             catch (Exception ex)
             {
                 stopwatch.Stop();
                 _pendingRequests.TryRemove(request.MessageId, out _);
+                ObserveAbandonedRequest(tcs);
                 _logger.LogError(ex, "Error in SendRequestAsync for request {MessageId}", request.MessageId);
 
                 RpcClientTelemetry.RecordRequest(request.GrainId.Type.ToString() ?? "unknown", methodName, stopwatch.Elapsed.TotalMilliseconds, false, false, ex.GetType().Name);
@@ -1283,12 +1432,14 @@ namespace Granville.Rpc
             catch (OperationCanceledException)
             {
                 _pendingRequests.TryRemove(messageId, out _);
+                ObserveAbandonedRequest(tcs);
                 _logger.LogTrace("Message {MessageId} timed out", messageId);
                 throw new TimeoutException($"RPC message {messageId} timed out");
             }
             catch (Exception ex)
             {
                 _pendingRequests.TryRemove(messageId, out _);
+                ObserveAbandonedRequest(tcs);
                 _logger.LogError(ex, "Error in SendRequestAsync for message {MessageId}", messageId);
                 throw;
             }
@@ -1390,6 +1541,9 @@ namespace Granville.Rpc
         {
             _stopping = true;
             CancelReconnectLoops();
+            // Same ordering as StopAsync (usually a no-op after it): let loss handlers unwind
+            // before disposing the connection manager they may still be touching.
+            WaitForLossHandlingTasksAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             DisconnectAllAsync().GetAwaiter().GetResult();
             _connectionManager?.Dispose();
         }

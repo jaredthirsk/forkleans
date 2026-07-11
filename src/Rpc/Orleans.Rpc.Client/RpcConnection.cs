@@ -57,7 +57,15 @@ namespace Granville.Rpc
         public Task SendAsync(byte[] data, RpcDeliveryMode deliveryMode, CancellationToken cancellationToken)
         {
             if (_disposed)
-                throw new ObjectDisposedException(nameof(RpcConnection));
+            {
+                // A disposed connection object is only reachable as the routing placeholder a
+                // failed reconnect attempt leaves registered between attempts; surface the
+                // typed fail-fast exception rather than ObjectDisposedException so callers
+                // racing that window see the same contract as every other loss path
+                // (validation-1 L5).
+                throw new RpcConnectionLostException(ServerId, Endpoint,
+                    $"Connection to RPC server {ServerId} at {Endpoint} is not usable (a reconnect attempt is pending); the request was not sent.");
+            }
 
             return _transport.SendAsync(Endpoint, data, deliveryMode, cancellationToken);
         }

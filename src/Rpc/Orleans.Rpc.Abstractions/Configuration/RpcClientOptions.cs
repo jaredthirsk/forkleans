@@ -15,7 +15,12 @@ namespace Granville.Rpc.Configuration
         public string ClientId { get; set; } = Guid.NewGuid().ToString("N");
 
         /// <summary>
-        /// Gets or sets the connection timeout in milliseconds.
+        /// Gets or sets the connection timeout in milliseconds. Bounds each phase of a
+        /// connection attempt separately: the transport-level connect and the wait for the
+        /// server's handshake acknowledgment — so a single attempt (initial or reconnect)
+        /// takes at most roughly twice this value before failing. This is what bounds how
+        /// long a half-open peer (transport reachable, handshake never acknowledged) can
+        /// stall a reconnect attempt.
         /// </summary>
         public int ConnectionTimeoutMs { get; set; } = 30000;
 

@@ -69,7 +69,10 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
             _connectionTcs = new TaskCompletionSource<bool>();
 
-            _netManager = new NetManager(this)
+            // Kept in a local throughout: a concurrent StopAsync (e.g. the client tearing down
+            // while a reconnect attempt is parked in the wait below) nulls the field, which
+            // would turn the cleanup in the catch block into a NullReferenceException.
+            var netManager = _netManager = new NetManager(this)
             {
                 AutoRecycle = true,
                 EnableStatistics = _liteNetLibOptions.EnableStatistics,
@@ -82,7 +85,7 @@ namespace Granville.Rpc.Transport.LiteNetLib
                 DisconnectTimeout = _liteNetLibOptions.DisconnectTimeoutMs
             };
 
-            if (!_netManager.Start())
+            if (!netManager.Start())
             {
                 throw new InvalidOperationException("Failed to start LiteNetLib client");
             }
@@ -91,21 +94,30 @@ namespace Granville.Rpc.Transport.LiteNetLib
 
             // Connect to server
             _serverEndpoint = remoteEndpoint;
-            _serverPeer = _netManager.Connect(remoteEndpoint, "RpcConnection");
-            
+            _serverPeer = netManager.Connect(remoteEndpoint, "RpcConnection");
+
             // Wait for connection with timeout
             using (var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 cts.CancelAfter(_liteNetLibOptions.ConnectionTimeoutMs);
-                
+
                 try
                 {
                     await _connectionTcs.Task.WaitAsync(cts.Token);
                     _logger.LogInformation("Successfully connected to RPC server at {Endpoint}", remoteEndpoint);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // Caller cancellation (deliberate stop, or the client's own connect budget)
+                    // must stay an OperationCanceledException: rewriting it to TimeoutException
+                    // made the reconnect loop treat a deliberate stop as a failed attempt and
+                    // raise state events after Closed (validation-1 M1).
+                    netManager.Stop();
+                    throw;
+                }
                 catch (OperationCanceledException)
                 {
-                    _netManager.Stop();
+                    netManager.Stop();
                     throw new TimeoutException($"Failed to connect to server at {remoteEndpoint} within {_liteNetLibOptions.ConnectionTimeoutMs}ms");
                 }
             }
