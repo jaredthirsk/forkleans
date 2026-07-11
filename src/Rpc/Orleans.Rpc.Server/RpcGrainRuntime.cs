@@ -25,7 +25,6 @@ namespace Granville.Rpc
         private readonly IServiceProvider _serviceProvider;
         private readonly Lazy<SiloAddress> _siloAddress;
         private readonly Lazy<IGrainFactory> _grainFactory;
-        private readonly Lazy<ITimerRegistry> _timerRegistry;
 
         public RpcGrainRuntime(IServiceProvider serviceProvider, TimeProvider timeProvider)
         {
@@ -33,7 +32,6 @@ namespace Granville.Rpc
             TimeProvider = timeProvider;
             _siloAddress = new Lazy<SiloAddress>(() => serviceProvider.GetRequiredService<ILocalSiloDetails>().SiloAddress);
             _grainFactory = new Lazy<IGrainFactory>(() => serviceProvider.GetRequiredService<RpcGrainFactory>());
-            _timerRegistry = new Lazy<ITimerRegistry>(() => serviceProvider.GetRequiredService<ITimerRegistry>());
         }
 
         public string SiloIdentity => SiloAddress.ToString();
@@ -42,7 +40,11 @@ namespace Granville.Rpc
 
         public IGrainFactory GrainFactory => _grainFactory.Value;
 
-        public ITimerRegistry TimerRegistry => _timerRegistry.Value;
+        // Orleans' TimerRegistry is internal and its timers could not fire under RPC's
+        // scheduler-less contexts anyway (IGrainContext.Scheduler throws); make the gap
+        // explicit instead of registering plumbing that breaks at first fire.
+        public ITimerRegistry TimerRegistry
+            => throw new NotSupportedException("Grain timers are not supported in RPC mode.");
 
         public IServiceProvider ServiceProvider => _serviceProvider;
 

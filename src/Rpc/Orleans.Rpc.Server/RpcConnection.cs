@@ -43,7 +43,7 @@ namespace Granville.Rpc
         private readonly CancellationTokenSource _cancellationTokenSource;
         private readonly ConcurrentDictionary<Guid, Protocol.RpcRequest> _pendingRequests = new();
         private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _activeAsyncEnumerables = new();
-        private readonly InterfaceToImplementationMappingCache _interfaceToImplementationMapping;
+        private readonly RpcInterfaceMethodMap _interfaceToImplementationMapping;
         private readonly Serializer _serializer;
         private readonly RpcSerializationSessionFactory _sessionFactory;
         private readonly IRpcAuthorizationFilter? _authorizationFilter;
@@ -56,7 +56,7 @@ namespace Granville.Rpc
             IPEndPoint remoteEndPoint,
             IRpcTransport transport,
             RpcCatalog catalog,
-            InterfaceToImplementationMappingCache interfaceToImplementationMapping,
+            RpcInterfaceMethodMap interfaceToImplementationMapping,
             Serializer serializer,
             RpcSerializationSessionFactory sessionFactory,
             ILogger<RpcConnection> logger,
@@ -511,13 +511,13 @@ namespace Granville.Rpc
 
                 // Find the implementation method
                 var implementationMap = _interfaceToImplementationMapping.GetOrCreate(grainType, interfaceType);
-                if (!implementationMap.TryGetValue(method, out var methodEntry))
+                if (!implementationMap.TryGetValue(method, out var implementationMethod))
                 {
                     throw new InvalidOperationException($"Implementation not found for method {method.Name}");
                 }
 
                 // Invoke the method
-                var result = methodEntry.ImplementationMethod.Invoke(grain, arguments);
+                var result = implementationMethod.Invoke(grain, arguments);
                 
                 // Get the IAsyncEnumerable<T>
                 var itemType = method.ReturnType.GetGenericArguments()[0];

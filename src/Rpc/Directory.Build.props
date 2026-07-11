@@ -3,6 +3,14 @@
   <PropertyGroup>
     <UseStandardOrleansNaming>true</UseStandardOrleansNaming>
   </PropertyGroup>
+
+  <!-- Fork exit (exit-orleans-fork): the default build references stock Microsoft.Orleans.*
+       9.1.2 from nuget.org. Transitive pinning would re-pin transitive Microsoft.Orleans.*
+       dependencies to the -granville-shim versions in Directory.Packages.props, so it is
+       disabled here. The fork pipeline (UseGranvilleOrleans=true) keeps the shim pinning. -->
+  <PropertyGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
   
   <!-- Ensure RPC projects inherit versioning from parent -->
   <PropertyGroup>

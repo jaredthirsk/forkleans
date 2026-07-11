@@ -1,44 +1,122 @@
 using System;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.GrainReferences;
 using Orleans.Metadata;
 using Orleans.Runtime;
-using Orleans.Serialization;
 
 namespace Granville.Rpc
 {
     /// <summary>
-    /// RPC-specific grain factory implementation for clients.
+    /// RPC grain factory: a public-API <see cref="IGrainFactory"/> implementation over
+    /// <see cref="GrainReferenceActivator"/> and <see cref="GrainInterfaceTypeToGrainTypeResolver"/>
+    /// (mirroring Orleans' internal <c>GrainFactory</c> reference-creation logic, minus system
+    /// targets and object references, which RPC does not support).
     /// </summary>
-    internal sealed class RpcGrainFactory : GrainFactory
+    internal sealed class RpcGrainFactory : IGrainFactory
     {
-        private readonly IServiceProvider _serviceProvider;
-        private readonly ILogger<RpcGrainReference> _referenceLogger;
-        private readonly Serializer _serializer;
-        private OutsideRpcClient? _rpcClient;
+        private readonly GrainReferenceActivator _referenceActivator;
+        private readonly GrainInterfaceTypeResolver _interfaceTypeResolver;
+        private readonly GrainInterfaceTypeToGrainTypeResolver _interfaceTypeToGrainTypeResolver;
 
         public RpcGrainFactory(
-            IRuntimeClient runtimeClient,
             GrainReferenceActivator referenceActivator,
             GrainInterfaceTypeResolver interfaceTypeResolver,
-            GrainInterfaceTypeToGrainTypeResolver interfaceToTypeResolver,
-            IServiceProvider serviceProvider,
-            ILogger<RpcGrainReference> referenceLogger,
-            Serializer serializer)
-            : base(runtimeClient, referenceActivator, interfaceTypeResolver, interfaceToTypeResolver)
+            GrainInterfaceTypeToGrainTypeResolver interfaceToTypeResolver)
         {
-            _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
-            _referenceLogger = referenceLogger ?? throw new ArgumentNullException(nameof(referenceLogger));
-            _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
+            _referenceActivator = referenceActivator ?? throw new ArgumentNullException(nameof(referenceActivator));
+            _interfaceTypeResolver = interfaceTypeResolver ?? throw new ArgumentNullException(nameof(interfaceTypeResolver));
+            _interfaceTypeToGrainTypeResolver = interfaceToTypeResolver ?? throw new ArgumentNullException(nameof(interfaceToTypeResolver));
         }
 
-        private OutsideRpcClient GetRpcClient()
+        /// <inheritdoc />
+        public TGrainInterface GetGrain<TGrainInterface>(Guid primaryKey, string grainClassNamePrefix = null) where TGrainInterface : IGrainWithGuidKey
+            => (TGrainInterface)GetGrain(typeof(TGrainInterface), GrainIdKeyExtensions.CreateGuidKey(primaryKey), grainClassNamePrefix);
+
+        /// <inheritdoc />
+        public TGrainInterface GetGrain<TGrainInterface>(long primaryKey, string grainClassNamePrefix = null) where TGrainInterface : IGrainWithIntegerKey
+            => (TGrainInterface)GetGrain(typeof(TGrainInterface), GrainIdKeyExtensions.CreateIntegerKey(primaryKey), grainClassNamePrefix);
+
+        /// <inheritdoc />
+        public TGrainInterface GetGrain<TGrainInterface>(string primaryKey, string grainClassNamePrefix = null) where TGrainInterface : IGrainWithStringKey
         {
-            return _rpcClient ??= _serviceProvider.GetRequiredService<OutsideRpcClient>();
+            ArgumentException.ThrowIfNullOrWhiteSpace(primaryKey);
+            return (TGrainInterface)GetGrain(typeof(TGrainInterface), IdSpan.Create(primaryKey), grainClassNamePrefix);
         }
 
-        // We can override CreateGrainReference if needed to create RpcGrainReference instances
+        /// <inheritdoc />
+        public TGrainInterface GetGrain<TGrainInterface>(Guid primaryKey, string keyExtension, string grainClassNamePrefix = null) where TGrainInterface : IGrainWithGuidCompoundKey
+        {
+            ValidateGrainKeyExtension(keyExtension);
+            return (TGrainInterface)GetGrain(typeof(TGrainInterface), GrainIdKeyExtensions.CreateGuidKey(primaryKey, keyExtension), grainClassNamePrefix);
+        }
+
+        /// <inheritdoc />
+        public TGrainInterface GetGrain<TGrainInterface>(long primaryKey, string keyExtension, string grainClassNamePrefix = null) where TGrainInterface : IGrainWithIntegerCompoundKey
+        {
+            ValidateGrainKeyExtension(keyExtension);
+            return (TGrainInterface)GetGrain(typeof(TGrainInterface), GrainIdKeyExtensions.CreateIntegerKey(primaryKey, keyExtension), grainClassNamePrefix);
+        }
+
+        /// <inheritdoc />
+        public TGrainObserverInterface CreateObjectReference<TGrainObserverInterface>(IGrainObserver obj) where TGrainObserverInterface : IGrainObserver
+            => throw new NotSupportedException("Grain observers are not supported in RPC mode");
+
+        /// <inheritdoc />
+        public void DeleteObjectReference<TGrainObserverInterface>(IGrainObserver obj) where TGrainObserverInterface : IGrainObserver
+        {
+            // Not supported in RPC mode; nothing to delete.
+        }
+
+        /// <inheritdoc />
+        public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey)
+            => (IGrain)GetGrain(grainInterfaceType, GrainIdKeyExtensions.CreateGuidKey(grainPrimaryKey), grainClassNamePrefix: null);
+
+        /// <inheritdoc />
+        public IGrain GetGrain(Type grainInterfaceType, long grainPrimaryKey)
+            => (IGrain)GetGrain(grainInterfaceType, GrainIdKeyExtensions.CreateIntegerKey(grainPrimaryKey), grainClassNamePrefix: null);
+
+        /// <inheritdoc />
+        public IGrain GetGrain(Type grainInterfaceType, string grainPrimaryKey)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(grainPrimaryKey);
+            return (IGrain)GetGrain(grainInterfaceType, IdSpan.Create(grainPrimaryKey), grainClassNamePrefix: null);
+        }
+
+        /// <inheritdoc />
+        public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey, string keyExtension)
+            => (IGrain)GetGrain(grainInterfaceType, GrainIdKeyExtensions.CreateGuidKey(grainPrimaryKey, keyExtension), grainClassNamePrefix: null);
+
+        /// <inheritdoc />
+        public IGrain GetGrain(Type grainInterfaceType, long grainPrimaryKey, string keyExtension)
+            => (IGrain)GetGrain(grainInterfaceType, GrainIdKeyExtensions.CreateIntegerKey(grainPrimaryKey, keyExtension), grainClassNamePrefix: null);
+
+        /// <inheritdoc />
+        public TGrainInterface GetGrain<TGrainInterface>(GrainId grainId) where TGrainInterface : IAddressable
+            => (TGrainInterface)(object)_referenceActivator.CreateReference(grainId, _interfaceTypeResolver.GetGrainInterfaceType(typeof(TGrainInterface)));
+
+        /// <inheritdoc />
+        public IAddressable GetGrain(GrainId grainId) => _referenceActivator.CreateReference(grainId, default);
+
+        /// <inheritdoc />
+        public IAddressable GetGrain(GrainId grainId, GrainInterfaceType interfaceType)
+            => _referenceActivator.CreateReference(grainId, interfaceType);
+
+        private IAddressable GetGrain(Type interfaceType, IdSpan grainKey, string grainClassNamePrefix)
+        {
+            var grainInterfaceType = _interfaceTypeResolver.GetGrainInterfaceType(interfaceType);
+            var grainType = string.IsNullOrWhiteSpace(grainClassNamePrefix)
+                ? _interfaceTypeToGrainTypeResolver.GetGrainType(grainInterfaceType)
+                : _interfaceTypeToGrainTypeResolver.GetGrainType(grainInterfaceType, grainClassNamePrefix);
+            return _referenceActivator.CreateReference(GrainId.Create(grainType, grainKey), grainInterfaceType);
+        }
+
+        private static void ValidateGrainKeyExtension(string keyExt)
+        {
+            ArgumentNullException.ThrowIfNull(keyExt);
+            if (string.IsNullOrWhiteSpace(keyExt))
+            {
+                throw new ArgumentException("Key extension is empty or white space.", nameof(keyExt));
+            }
+        }
     }
 }

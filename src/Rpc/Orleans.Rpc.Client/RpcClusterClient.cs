@@ -12,8 +12,10 @@ namespace Granville.Rpc
     /// <summary>
     /// Client for communicating with RPC servers.
     /// This is a thin wrapper following Orleans' pattern of separating public API from implementation.
+    /// Implements the public <see cref="IClusterClient"/> contract; RPC has no system targets or
+    /// internal cluster surface.
     /// </summary>
-    internal class RpcClusterClient : IInternalClusterClient, IRpcClient, IHostedService
+    internal class RpcClusterClient : IRpcClient, IHostedService
     {
         private readonly OutsideRpcClient _runtimeClient;
         private readonly ILogger<RpcClusterClient> _logger;
@@ -32,9 +34,9 @@ namespace Granville.Rpc
             _runtimeClient = runtimeClient ?? throw new ArgumentNullException(nameof(runtimeClient));
             _logger = loggerFactory?.CreateLogger<RpcClusterClient>() ?? throw new ArgumentNullException(nameof(loggerFactory));
             _clusterClientLifecycle = clusterClientLifecycle ?? throw new ArgumentNullException(nameof(clusterClientLifecycle));
-            
+
             ValidateSystemConfiguration(serviceProvider);
-            
+
             // Register all lifecycle participants
             var lifecycleParticipants = ServiceProvider.GetServices<ILifecycleParticipant<IClusterClientLifecycle>>();
             foreach (var participant in lifecycleParticipants)
@@ -68,14 +70,14 @@ namespace Granville.Rpc
         public async Task StartAsync(CancellationToken cancellationToken)
         {
             _logger.LogInformation("Starting RPC client");
-            
+
             await _runtimeClient.StartAsync(cancellationToken).ConfigureAwait(false);
-            
+
             if (_clusterClientLifecycle is ILifecycleSubject lifecycleSubject)
             {
                 await lifecycleSubject.OnStart(cancellationToken).ConfigureAwait(false);
             }
-            
+
             _logger.LogInformation("RPC client started successfully");
         }
 
@@ -90,7 +92,7 @@ namespace Granville.Rpc
                 {
                     await lifecycleSubject.OnStop(cancellationToken).ConfigureAwait(false);
                 }
-                
+
                 await _runtimeClient.StopAsync(cancellationToken).ConfigureAwait(false);
             }
             finally
@@ -101,71 +103,71 @@ namespace Granville.Rpc
 
         /// <inheritdoc />
         public TGrainInterface GetGrain<TGrainInterface>(Guid primaryKey, string grainClassNamePrefix = null)
-            where TGrainInterface : IGrainWithGuidKey 
-            => _runtimeClient.InternalGrainFactory.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
+            where TGrainInterface : IGrainWithGuidKey
+            => _runtimeClient.GrainFactory.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
 
         /// <inheritdoc />
         public TGrainInterface GetGrain<TGrainInterface>(long primaryKey, string grainClassNamePrefix = null)
-            where TGrainInterface : IGrainWithIntegerKey 
-            => _runtimeClient.InternalGrainFactory.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
+            where TGrainInterface : IGrainWithIntegerKey
+            => _runtimeClient.GrainFactory.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
 
         /// <inheritdoc />
         public TGrainInterface GetGrain<TGrainInterface>(string primaryKey, string grainClassNamePrefix = null)
-            where TGrainInterface : IGrainWithStringKey 
-            => _runtimeClient.InternalGrainFactory.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
+            where TGrainInterface : IGrainWithStringKey
+            => _runtimeClient.GrainFactory.GetGrain<TGrainInterface>(primaryKey, grainClassNamePrefix);
 
         /// <inheritdoc />
         public TGrainInterface GetGrain<TGrainInterface>(Guid primaryKey, string keyExtension, string grainClassNamePrefix = null)
-            where TGrainInterface : IGrainWithGuidCompoundKey 
-            => _runtimeClient.InternalGrainFactory.GetGrain<TGrainInterface>(primaryKey, keyExtension, grainClassNamePrefix);
+            where TGrainInterface : IGrainWithGuidCompoundKey
+            => _runtimeClient.GrainFactory.GetGrain<TGrainInterface>(primaryKey, keyExtension, grainClassNamePrefix);
 
         /// <inheritdoc />
         public TGrainInterface GetGrain<TGrainInterface>(long primaryKey, string keyExtension, string grainClassNamePrefix = null)
-            where TGrainInterface : IGrainWithIntegerCompoundKey 
-            => _runtimeClient.InternalGrainFactory.GetGrain<TGrainInterface>(primaryKey, keyExtension, grainClassNamePrefix);
+            where TGrainInterface : IGrainWithIntegerCompoundKey
+            => _runtimeClient.GrainFactory.GetGrain<TGrainInterface>(primaryKey, keyExtension, grainClassNamePrefix);
 
         /// <inheritdoc />
-        public TGrainInterface GetGrain<TGrainInterface>(GrainId grainId) 
+        public TGrainInterface GetGrain<TGrainInterface>(GrainId grainId)
             where TGrainInterface : IAddressable
-            => _runtimeClient.InternalGrainFactory.GetGrain<TGrainInterface>(grainId);
+            => _runtimeClient.GrainFactory.GetGrain<TGrainInterface>(grainId);
 
         /// <inheritdoc />
         public IAddressable GetGrain(GrainId grainId)
-            => _runtimeClient.InternalGrainFactory.GetGrain(grainId);
+            => _runtimeClient.GrainFactory.GetGrain(grainId);
 
         /// <inheritdoc />
         public IAddressable GetGrain(GrainId grainId, GrainInterfaceType interfaceType)
-            => _runtimeClient.InternalGrainFactory.GetGrain(grainId, interfaceType);
+            => _runtimeClient.GrainFactory.GetGrain(grainId, interfaceType);
 
         /// <inheritdoc />
         public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey)
-            => _runtimeClient.InternalGrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey);
+            => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey);
 
         /// <inheritdoc />
         public IGrain GetGrain(Type grainInterfaceType, long grainPrimaryKey)
-            => _runtimeClient.InternalGrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey);
+            => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey);
 
         /// <inheritdoc />
         public IGrain GetGrain(Type grainInterfaceType, string grainPrimaryKey)
-            => _runtimeClient.InternalGrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey);
+            => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey);
 
         /// <inheritdoc />
-        public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey, string grainClassNamePrefix)
-            => _runtimeClient.InternalGrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey, grainClassNamePrefix);
+        public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey, string keyExtension)
+            => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey, keyExtension);
 
         /// <inheritdoc />
-        public IGrain GetGrain(Type grainInterfaceType, long grainPrimaryKey, string grainClassNamePrefix)
-            => _runtimeClient.InternalGrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey, grainClassNamePrefix);
+        public IGrain GetGrain(Type grainInterfaceType, long grainPrimaryKey, string keyExtension)
+            => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey, keyExtension);
 
         /// <inheritdoc />
-        public TGrainObserverInterface CreateObjectReference<TGrainObserverInterface>(IGrainObserver obj) 
+        public TGrainObserverInterface CreateObjectReference<TGrainObserverInterface>(IGrainObserver obj)
             where TGrainObserverInterface : IGrainObserver
         {
             throw new NotSupportedException("Grain observers are not supported in RPC mode");
         }
 
         /// <inheritdoc />
-        public void DeleteObjectReference<TGrainObserverInterface>(IGrainObserver obj) 
+        public void DeleteObjectReference<TGrainObserverInterface>(IGrainObserver obj)
             where TGrainObserverInterface : IGrainObserver
         {
             // Not supported in RPC mode
@@ -175,39 +177,6 @@ namespace Granville.Rpc
         public async Task WaitForManifestAsync(TimeSpan timeout = default)
         {
             await _runtimeClient.WaitForManifestAsync(timeout).ConfigureAwait(false);
-        }
-
-        /// <inheritdoc />
-        public TGrainObserverInterface CreateObjectReference<TGrainObserverInterface>(IAddressable obj) 
-            where TGrainObserverInterface : IAddressable
-        {
-            return _runtimeClient.InternalGrainFactory.CreateObjectReference<TGrainObserverInterface>(obj);
-        }
-
-        /// <inheritdoc />
-        public TGrainInterface GetSystemTarget<TGrainInterface>(GrainType grainType, SiloAddress destination)
-            where TGrainInterface : ISystemTarget
-        {
-            return _runtimeClient.InternalGrainFactory.GetSystemTarget<TGrainInterface>(grainType, destination);
-        }
-
-        /// <inheritdoc />
-        public TGrainInterface GetSystemTarget<TGrainInterface>(GrainId grainId)
-            where TGrainInterface : ISystemTarget
-        {
-            return _runtimeClient.InternalGrainFactory.GetSystemTarget<TGrainInterface>(grainId);
-        }
-
-        /// <inheritdoc />
-        TGrainInterface IInternalGrainFactory.Cast<TGrainInterface>(IAddressable grain)
-        {
-            return _runtimeClient.InternalGrainFactory.Cast<TGrainInterface>(grain);
-        }
-
-        /// <inheritdoc />
-        public object Cast(IAddressable grain, Type interfaceType)
-        {
-            return _runtimeClient.InternalGrainFactory.Cast(grain, interfaceType);
         }
 
         /// <inheritdoc />

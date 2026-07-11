@@ -9,7 +9,6 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Orleans.Metadata;
 using Orleans.Runtime;
-using Orleans.Runtime.Utilities;
 using Granville.Rpc.Protocol;
 
 namespace Granville.Rpc
@@ -22,8 +21,7 @@ namespace Granville.Rpc
         private readonly ILogger<MultiServerManifestProvider> _logger;
         private readonly ConcurrentDictionary<string, ClusterManifest> _serverManifests = new();
         private readonly SemaphoreSlim _updateLock = new(1, 1);
-        private readonly AsyncEnumerable<ClusterManifest> _updates;
-        
+
         // Composite manifest that represents the union of all server manifests
         private ClusterManifest _compositeManifest;
         private GrainManifest _localGrainManifest;
@@ -32,22 +30,16 @@ namespace Granville.Rpc
         public MultiServerManifestProvider(ILogger<MultiServerManifestProvider> logger)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            
+
             // Initialize with empty manifests
             _localGrainManifest = new GrainManifest(
                 ImmutableDictionary<GrainType, GrainProperties>.Empty,
                 ImmutableDictionary<GrainInterfaceType, GrainInterfaceProperties>.Empty);
-                
+
             var silos = ImmutableDictionary.CreateBuilder<SiloAddress, GrainManifest>();
             silos.Add(SiloAddress.New(System.Net.IPEndPoint.Parse("127.0.0.1:11111"), 0), _localGrainManifest);
-            
+
             _compositeManifest = new ClusterManifest(new MajorMinorVersion(++_versionCounter, 0), silos.ToImmutable());
-            
-            // Create the updates stream
-            _updates = new AsyncEnumerable<ClusterManifest>(
-                initialValue: _compositeManifest,
-                updateValidator: (previous, proposed) => false, // Never accept updates
-                onPublished: _ => { });
         }
 
         /// <summary>
@@ -114,7 +106,17 @@ namespace Granville.Rpc
 
         public GrainManifest LocalGrainManifest => _localGrainManifest;
 
-        public IAsyncEnumerable<ClusterManifest> Updates => _updates;
+        public IAsyncEnumerable<ClusterManifest> Updates => GetUpdatesAsync();
+
+        // Replaces Orleans' internal Runtime.Utilities.AsyncEnumerable<T>, which this provider
+        // configured to never accept updates: consumers observe the manifest current at
+        // iteration start and the stream then stays open (silent) until cancelled.
+        private async IAsyncEnumerable<ClusterManifest> GetUpdatesAsync(
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return _compositeManifest;
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        }
 
         private void RebuildCompositeManifest()
         {

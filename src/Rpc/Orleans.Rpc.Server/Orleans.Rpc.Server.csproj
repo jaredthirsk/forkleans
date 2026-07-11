@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- net10.0 only: OrleansInternals relies on [UnsafeAccessorType] (see the
+         orleans-integration spec / exit-orleans-fork change). -->
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>Granville.Rpc.Server</AssemblyName>
     <RootNamespace>Granville.Rpc</RootNamespace>
     <Description>Orleans RPC Server - simplified RPC-only server without clustering</Description>
@@ -11,10 +13,28 @@
     <IsOrleansFrameworkPart>false</IsOrleansFrameworkPart>
   </PropertyGroup>
 
-  <ItemGroup>
+  <!-- Fork pipeline: the OrleansInternals accessor strings must name the renamed
+       Granville.Orleans assemblies. -->
+  <PropertyGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
+    <DefineConstants>$(DefineConstants);GRANVILLE_ORLEANS</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Default: OFFICIAL Microsoft.Orleans packages from nuget.org (VersionOverride: the central
+       pins map these ids to the -granville-shim builds for other repo consumers). -->
+  <ItemGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+    <PackageReference Include="Microsoft.Orleans.Runtime" VersionOverride="9.1.2" />
+    <PackageReference Include="Microsoft.Orleans.Core" VersionOverride="9.1.2" />
+    <PackageReference Include="Microsoft.Orleans.Serialization" VersionOverride="9.1.2" />
+  </ItemGroup>
+
+  <!-- Fork pipeline: renamed Granville.Orleans packages from the local feed. -->
+  <ItemGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
     <PackageReference Include="Granville.Orleans.Runtime" />
     <PackageReference Include="Granville.Orleans.Core" />
     <PackageReference Include="Granville.Orleans.Serialization" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Orleans.Rpc.Abstractions\Orleans.Rpc.Abstractions.csproj" />
     <ProjectReference Include="..\Orleans.Rpc.Security\Orleans.Rpc.Security.csproj" />
   </ItemGroup>

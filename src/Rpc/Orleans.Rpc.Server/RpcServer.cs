@@ -414,7 +414,7 @@ namespace Granville.Rpc
                 _logger.LogDebug("Creating new RPC connection for {ConnectionId}", id);
 
                 var connectionLogger = _loggerFactory.CreateLogger<RpcConnection>();
-                var interfaceToImplementationMapping = _catalog.ServiceProvider.GetRequiredService<InterfaceToImplementationMappingCache>();
+                var interfaceToImplementationMapping = _catalog.ServiceProvider.GetRequiredService<RpcInterfaceMethodMap>();
                 var sessionFactory = _serviceProvider.GetRequiredService<RpcSerializationSessionFactory>();
 
                 // Get optional authorization filter and user accessor from DI

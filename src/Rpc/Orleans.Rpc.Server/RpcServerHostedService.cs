@@ -32,7 +32,11 @@ namespace Granville.Rpc
         public async Task StartAsync(CancellationToken cancellationToken)
         {
             _logger.LogInformation("Starting RPC server");
-            
+
+            // Fail loudly at startup (not at first grain activation) if the loaded Orleans
+            // release broke an OrleansInternals accessor binding.
+            Granville.Rpc.Runtime.OrleansInternals.VerifyAccessible();
+
             try
             {
                 var lifecycleSubject = _lifecycle as ILifecycleSubject;

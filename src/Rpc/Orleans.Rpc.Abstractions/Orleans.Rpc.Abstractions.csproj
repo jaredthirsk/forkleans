@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <!-- net10.0 only: OrleansInternals relies on [UnsafeAccessorType] (see the
+         orleans-integration spec / exit-orleans-fork change). -->
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>Granville.Rpc.Abstractions</AssemblyName>
     <RootNamespace>Granville.Rpc</RootNamespace>
     <Description>Orleans RPC abstractions - core interfaces and types for RPC functionality</Description>
@@ -9,17 +11,34 @@
     <Nullable>enable</Nullable>
     <!-- Disable automatic project references from Directory.Build.targets -->
     <IsOrleansFrameworkPart>false</IsOrleansFrameworkPart>
-    <!-- Enable code generation through package reference instead -->
     <OrleansBuildTimeCodeGen>true</OrleansBuildTimeCodeGen>
-    <Orleans_EnableAutoCodeGen>true</Orleans_EnableAutoCodeGen>
     <OrleansGenerateFieldIds>true</OrleansGenerateFieldIds>
     <OrleansGenerateSerializerAttributes>true</OrleansGenerateSerializerAttributes>
-    <!-- Ensure Granville properties don't override Orleans ones -->
-    <Granville_DesignTimeBuild>false</Granville_DesignTimeBuild>
-    <Orleans_DesignTimeBuild>true</Orleans_DesignTimeBuild>
   </PropertyGroup>
 
-  <ItemGroup>
+  <!-- Default build: stock Microsoft.Orleans code generation. -->
+  <PropertyGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+    <Orleans_DesignTimeBuild>false</Orleans_DesignTimeBuild>
+  </PropertyGroup>
+
+  <!-- Fork pipeline (UseGranvilleOrleans=true): Granville code generation, Orleans generator off. -->
+  <PropertyGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
+    <Orleans_EnableAutoCodeGen>true</Orleans_EnableAutoCodeGen>
+    <Granville_DesignTimeBuild>false</Granville_DesignTimeBuild>
+    <Orleans_DesignTimeBuild>true</Orleans_DesignTimeBuild>
+    <DefineConstants>$(DefineConstants);GRANVILLE_ORLEANS</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Default: OFFICIAL Microsoft.Orleans packages from nuget.org (VersionOverride: the central
+       pins map these ids to the -granville-shim builds for other repo consumers). -->
+  <ItemGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+    <PackageReference Include="Microsoft.Orleans.Core.Abstractions" VersionOverride="9.1.2" />
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="Microsoft.Orleans.Serialization.Abstractions" VersionOverride="9.1.2" />
+  </ItemGroup>
+
+  <!-- Fork pipeline: renamed Granville.Orleans packages from the local feed. -->
+  <ItemGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
     <PackageReference Include="Granville.Orleans.Core.Abstractions" />
     <PackageReference Include="Granville.Orleans.Sdk" />
     <PackageReference Include="Granville.Orleans.Serialization.Abstractions" />

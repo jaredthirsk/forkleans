@@ -1,6 +1,7 @@
 {
+  "//": "SDK 10 required since the fork exit (exit-orleans-fork): src/Rpc and test/Rpc target net10.0. The .NET 10 SDK still builds the remaining net8.0 fork projects.",
   "sdk": {
-    "rollForward": "major",
-    "version": "8.0.405"
+    "rollForward": "latestFeature",
+    "version": "10.0.100"
   }
 }

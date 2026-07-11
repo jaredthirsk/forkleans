@@ -85,16 +85,18 @@ namespace Granville.Rpc
             // Create the grain instance using dependency injection, with this context installed
             // as the ambient RuntimeContext so the Grain base constructor picks up its
             // GrainContext and IGrainRuntime the same way it does under Orleans.
+            // RuntimeContext is Orleans-internal; access goes through the audited
+            // OrleansInternals accessor shim (verified at server startup).
             try
             {
-                RuntimeContext.SetExecutionContext(this, out var originalContext);
+                Granville.Rpc.Runtime.OrleansInternals.SetExecutionContext(this, out var originalContext);
                 try
                 {
                     GrainInstance = ActivatorUtilities.CreateInstance(serviceProvider, grainClass);
                 }
                 finally
                 {
-                    RuntimeContext.ResetExecutionContext(originalContext);
+                    Granville.Rpc.Runtime.OrleansInternals.ResetExecutionContext(originalContext);
                 }
 
                 if (GrainInstance == null)

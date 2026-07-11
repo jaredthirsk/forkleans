@@ -126,7 +126,7 @@ namespace Granville.Rpc
             public bool DeliveringEvents;
         }
         
-        private IInternalGrainFactory _internalGrainFactory;
+        private IGrainFactory _grainFactory;
         private IZoneDetectionStrategy _zoneDetectionStrategy;
         private Serializer _serializer;
         private SerializerSessionPool _sessionPool;
@@ -136,12 +136,12 @@ namespace Granville.Rpc
 
         public bool IsInitialized => _connectionManager?.GetAllConnections().Count > 0;
         public IServiceProvider ServiceProvider => _serviceProvider;
-        public IInternalGrainFactory InternalGrainFactory 
+        public IGrainFactory GrainFactory
         {
             get
             {
                 EnsureServicesResolved();
-                return _internalGrainFactory;
+                return _grainFactory;
             }
         }
 
@@ -208,7 +208,7 @@ namespace Granville.Rpc
         {
             lock (_servicesLock)
             {
-                if (_manifestProvider != null && _internalGrainFactory != null)
+                if (_manifestProvider != null && _grainFactory != null)
                 {
                     return;
                 }
@@ -224,11 +224,11 @@ namespace Granville.Rpc
                         _logger.LogTrace("Successfully resolved IClusterManifestProvider: {Type}", _manifestProvider?.GetType().FullName ?? "null");
                     }
                     
-                    if (_internalGrainFactory == null)
+                    if (_grainFactory == null)
                     {
                         _logger.LogTrace("Attempting to resolve IGrainFactory with key 'rpc'");
-                        _internalGrainFactory = ServiceProvider.GetRequiredKeyedService<IGrainFactory>("rpc") as IInternalGrainFactory;
-                        _logger.LogTrace("Successfully resolved IGrainFactory: {Type}", _internalGrainFactory?.GetType().FullName ?? "null");
+                        _grainFactory = ServiceProvider.GetRequiredKeyedService<IGrainFactory>("rpc");
+                        _logger.LogTrace("Successfully resolved IGrainFactory: {Type}", _grainFactory?.GetType().FullName ?? "null");
                     }
                     
                     if (_zoneDetectionStrategy == null)
