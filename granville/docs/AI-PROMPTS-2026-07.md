@@ -893,6 +893,15 @@ next stage can find them without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Fix commits `50948e335`..`ea6588b36`; all six findings verified, none disputed:
+F1 (HIGH) confirmed and fixed — the multiplexer never selected a transport for its per-server
+clients, so it could not connect at all; `RpcClientMultiplexerOptions.ConfigureClient` now supplies
+it (missing → actionable error), and a new test drives a real connect + round-trip call against a
+live LiteNetLib server. F2 fixed (`GetGrainAsync` for all five typed-key shapes), F3 fixed
+(multiplexer coverage 0 → 5 tests), F4 fixed (stale `ShooterZoneDetectionStrategy` doc snippets),
+F6 fixed (`IAsyncDisposable`), F5 informational/no action. Suite: 125 passed, 1 pre-existing skip,
+0 failed. Dispositions in `granville/docs/reviews/WP-F-1.md`.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran

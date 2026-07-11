@@ -1,3 +1,20 @@
+Fix commits: `50948e335`..`ea6588b36` (this dispositions update was committed after them)
+
+> **Fix-pass dispositions (2026-07-11, Sonnet-class fix stage).** All six findings triaged; every
+> one that was actionable is **fixed**, none disputed, none deferred. Summary:
+>
+> | # | Severity | Disposition |
+> |---|---|---|
+> | 1 | HIGH | **Fixed** — `RpcClientMultiplexerOptions.ConfigureClient` (required) now configures the transport for each per-server client; missing one throws an actionable error. Reproduced first (the reviewer's own test asserted the `IRpcTransportFactory` DI failure), then flipped to a real end-to-end connect + round-trip call against a live LiteNetLib server. |
+> | 2 | MEDIUM | **Fixed** — `GetGrainAsync` added for all five typed-key call shapes (string/Guid/long + both compound). |
+> | 3 | MEDIUM | **Fixed** — multiplexer coverage now 5 tests, including a real-server connect/call test that would have caught Finding 1. |
+> | 4 | LOW | **Fixed** — the two prescriptive `ShooterZoneDetectionStrategy` snippets in `Zones/*.md` are gone; spatial routing is documented as application code. |
+> | 5 | INFORMATIONAL | **No action** — correctly notes `IZoneAwareRpcServer` was reused instead of a new `IZoneProvider`; agreed, that is the better call. |
+> | 6 | INFORMATIONAL | **Fixed anyway** — `RpcClientMultiplexer` now implements `IAsyncDisposable`; `Dispose()` keeps the blocking path for `IDisposable` callers. |
+>
+> Verified: full `test/Rpc` suite **125 passed, 1 skipped (pre-existing Ruffles stress skip), 0
+> failed** (Release, `DOTNET_ROLL_FORWARD=Major`).
+
 # WP-F-1 — Adversarial review of the D6 "de-Shooter the framework" commit
 
 Reviewer: automated adversarial review (Sonnet 5). Date: 2026-07-11. **Update 1 (same day):** after
@@ -87,6 +104,8 @@ adding any.
 
 ### 1. [HIGH] `RpcClientMultiplexer` cannot connect to any real server — sync or async
 
+**Disposition: FIXED (`50948e335`).** Confirmed exactly as described — the reviewer's test reproduced it. `RpcClientConnection` now applies a required `RpcClientMultiplexerOptions.ConfigureClient` callback when building each per-server client host, which is where the transport (and any serializer assemblies) are selected; if it is unset, connecting throws a message naming `ConfigureClient`/`UseLiteNetLib()` instead of an opaque DI activation error. `GetGrainAsync_ConnectsAndCompletesARealCall_AgainstALiveServer` now drives the multiplexer end to end against a real LiteNetLib server: connect, async call, then sync call on the now-connected client. The unused `_serviceProvider` field was left in place (it is the multiplexer's DI provider and is now the natural seam for future per-connection service reuse); the transport is taken from `ConfigureClient` rather than reflected out of the parent container, since a parent container need not have an RPC client registered at all**
+
 `RpcClientConnection.EnsureConnectedAsync` (`src/Rpc/Orleans.Rpc.Client/Multiplexing/RpcClientConnection.cs:126-136`)
 builds a throwaway `IHost` per connection:
 
@@ -134,6 +153,8 @@ own `IServiceProvider` (the one already passed to its constructor), or require/d
 
 ### 2. [MEDIUM] `GetGrainAsync` only covers the `GrainId` overload; the six typed-key overloads have no async alternative
 
+**Disposition: FIXED (`50948e335`).** Confirmed — and the multiplexer's own integration guide already showed `await multiplexer.GetGrainAsync<IMyGrain>("key")`, an overload that did not exist. Added `GetGrainAsync` for all five typed-key shapes (string, `Guid`, `long`, and the two compound-key variants) on `IRpcClientMultiplexer` and `RpcClientMultiplexer`, sharing one `GetClientForGrainAsync` routing/connect helper. The reviewer's reflection canary was inverted into `IRpcClientMultiplexer_EveryGetGrainCallShape_HasAnAsyncCounterpart`, which now guards the invariant instead of documenting its violation**
+
 `IRpcClientMultiplexer` declares one async grain accessor,
 `GetGrainAsync<TGrainInterface>(GrainId grainId)`. The six other `GetGrain` overloads — string,
 `Guid`, `long`, and their compound-key variants (the shapes every `IGrainWithStringKey` /
@@ -153,6 +174,8 @@ i.e., the gap is real and current).
 
 ### 3. [MEDIUM] `RpcClientMultiplexer` had zero test coverage prior to this review, despite this commit modifying its connection-establishment logic
 
+**Disposition: FIXED (`50948e335`).** The gap was real. Coverage is now 5 tests in `RpcClientMultiplexerTests.cs`, including the live-server connect/call test that closes the specific hole this finding named**
+
 `grep -rl RpcClientMultiplexer test/ granville/ --include=*.cs` returned nothing before this
 review. The commit under review changed `SelectServerForGrain`, `GetRpcClient`, and added
 `GetGrainAsync`/`GetRpcClientAsync`/`TryGetClient` — all in this untested file — and its own
@@ -164,6 +187,8 @@ would have caught the missing-transport bug immediately. Zone-handshake coverage
 this commit and wasn't the surface this commit actually changed.
 
 ### 4. [LOW] Stale docs point at the deleted `ShooterZoneDetectionStrategy`
+
+**Disposition: FIXED (`ea6588b36`).** Both prescriptive snippets rewritten: `Zones/IMPLEMENTATION-SUMMARY.md` now records that `ShooterZoneDetectionStrategy` was deleted in D6 and why, and `Zones/ZONE-DETECTION-GUIDE.md` presents spatial routing as application code (only `GrainTypeBasedZoneDetectionStrategy` ships in the framework). The multiplexer integration guide also gained the now-required `ConfigureClient` block**
 
 `src/Rpc/Orleans.Rpc.Client/Zones/IMPLEMENTATION-SUMMARY.md` and
 `src/Rpc/Orleans.Rpc.Client/Zones/ZONE-DETECTION-GUIDE.md` still say:
@@ -181,6 +206,8 @@ clue why. Low severity (docs only, easy fix) but worth a follow-up edit.
 
 ### 5. [INFORMATIONAL] Implementation used the pre-existing `IZoneAwareRpcServer`, not a new `IZoneProvider`
 
+**Disposition: NO ACTION.** Agreed on both counts: reusing `IZoneAwareRpcServer` is the right call, and the note is worth keeping for anyone grepping for `IZoneProvider`**
+
 The Stage 1 prompt suggested introducing a new `IZoneProvider` abstraction. The actual
 implementation reused the already-existing `IZoneAwareRpcServer` interface
 (`src/Rpc/Orleans.Rpc.Abstractions/IZoneAwareRpcServer.cs`), already implemented by Shooter's
@@ -190,6 +217,8 @@ so a reader grepping for `IZoneProvider` (as the original prompt and this stage'
 both do) doesn't conclude the abstraction is missing; it exists under a different, older name.
 
 ### 6. [INFORMATIONAL] `RpcClientMultiplexer.Dispose()` still blocks synchronously on async disposal
+
+**Disposition: FIXED (`50948e335`).** Cheap enough to just close: `IRpcClientMultiplexer` now extends `IAsyncDisposable` and `RpcClientMultiplexer.DisposeAsync()` awaits each connection's teardown. `Dispose()` still blocks, as it must for `IDisposable` callers, but is no longer the only option**
 
 `Dispose()` (`RpcClientMultiplexer.cs:465-477`) calls
 `Task.WaitAll(_connections.Values.Select(c => c.DisposeAsync().AsTask()).ToArray())` — blocking the
