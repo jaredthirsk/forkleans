@@ -857,6 +857,13 @@ to `granville/docs/reviews/WP-F-1.md`.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Shooter-code removal and zone-handshake path confirmed clean (build + full
+`test/Rpc` suite, 124/125 with 4 new multiplexer tests added); found 1 HIGH pre-existing bug
+(`RpcClientMultiplexer` can never actually connect — no transport ever selected) plus 2 MEDIUM
+scope gaps (typed-key `GetGrainAsync` overloads missing; multiplexer had zero test coverage) —
+findings in `granville/docs/reviews/WP-F-1.md`; AppHost/Silo could not be run in this sandbox
+(pre-existing net8 shim-generator limitation, not a regression). Proceeding to Stage 3.
+
 ---
 
 ## Stage 3 — Fix pass, round 1 (Sonnet 5) — only if Stage 2 found real issues
