@@ -761,18 +761,11 @@ namespace Granville.Rpc
                     handshakeAck.GrainManifest.InterfaceToGrainMappings?.Count ?? 0);
             }
             
-            // Update zone mappings if provided
-            if (handshakeAck.ZoneId.HasValue)
-            {
-                await _connectionManager.AddConnectionAsync(serverId,
-                    _connectionManager.GetConnection(serverId),
-                    handshakeAck.ZoneId.Value);
-            }
-
-            if (handshakeAck.ZoneToServerMapping != null)
-            {
-                _connectionManager.UpdateZoneMappings(handshakeAck.ZoneToServerMapping);
-            }
+            // Reconcile this server's zone mappings with the fresh acknowledgment: its claimed
+            // zones are (re)mapped and zones it no longer claims are pruned, so a server that
+            // restarts owning a different zone cannot keep receiving its old zone's traffic
+            // (validation-1 M4). The connection itself is already registered by the connect path.
+            _connectionManager.RefreshServerZoneMappings(serverId, handshakeAck.ZoneId, handshakeAck.ZoneToServerMapping);
             
             // Update the manifest provider with server's grain manifest
             if (handshakeAck.GrainManifest != null)

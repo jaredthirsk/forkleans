@@ -42,6 +42,13 @@ namespace Granville.Rpc
         /// </summary>
         public async Task AddConnectionAsync(string serverId, RpcConnection connection, int? zoneId = null)
         {
+            if (connection == null)
+            {
+                // Storing a null would make GetConnectionForRequest's IsAvailable scan throw
+                // NullReferenceException later, far from the cause (validation-1 L2).
+                throw new ArgumentNullException(nameof(connection));
+            }
+
             await _connectionLock.WaitAsync();
             try
             {
@@ -98,6 +105,66 @@ namespace Granville.Rpc
             }
 
             _logger.LogDebug("Updated zone mappings: {Count} zones mapped", zoneMappings.Count);
+        }
+
+        /// <summary>
+        /// Reconciles the zone mappings claimed by one server against a fresh handshake
+        /// acknowledgment: zones the server no longer claims are removed, its claimed zones are
+        /// added or updated, and mappings pointing at <em>other</em> servers are applied
+        /// additively (this server is only authoritative for itself). Without the pruning, a
+        /// server that restarts owning a different zone would leave its old zone mapped to it,
+        /// and zone-targeted requests would land on a server that no longer serves that zone -
+        /// silently (validation-1 M4).
+        /// </summary>
+        /// <param name="serverId">The server whose handshake acknowledgment is being applied.</param>
+        /// <param name="claimedZoneId">The zone the server claims as its own, if any.</param>
+        /// <param name="zoneToServerMapping">The server's view of zone ownership, if provided.</param>
+        public void RefreshServerZoneMappings(string serverId, int? claimedZoneId, Dictionary<int, string> zoneToServerMapping)
+        {
+            var claimed = new HashSet<int>();
+            if (claimedZoneId.HasValue)
+            {
+                claimed.Add(claimedZoneId.Value);
+            }
+
+            if (zoneToServerMapping != null)
+            {
+                foreach (var kvp in zoneToServerMapping)
+                {
+                    if (kvp.Value == serverId)
+                    {
+                        claimed.Add(kvp.Key);
+                    }
+                }
+            }
+
+            var pruned = 0;
+            foreach (var kvp in _zoneToServerMapping)
+            {
+                if (kvp.Value == serverId && !claimed.Contains(kvp.Key))
+                {
+                    // Conditional removal: only drop the exact stale pair, so a concurrent
+                    // update that re-points the zone at another server is not clobbered.
+                    if (((ICollection<KeyValuePair<int, string>>)_zoneToServerMapping).Remove(kvp))
+                    {
+                        pruned++;
+                    }
+                }
+            }
+
+            UpdateZoneMappings(zoneToServerMapping);
+
+            if (claimedZoneId.HasValue)
+            {
+                _zoneToServerMapping[claimedZoneId.Value] = serverId;
+            }
+
+            if (pruned > 0 || claimed.Count > 0)
+            {
+                _logger.LogInformation(
+                    "Refreshed zone mappings for server {ServerId}: {ClaimedCount} zone(s) claimed, {PrunedCount} stale mapping(s) removed",
+                    serverId, claimed.Count, pruned);
+            }
         }
 
         /// <summary>
