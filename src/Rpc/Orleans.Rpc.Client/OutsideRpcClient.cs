@@ -58,7 +58,10 @@ namespace Granville.Rpc
         /// Raised on every per-server connection state transition. Handlers are invoked
         /// synchronously from framework threads (transport callbacks, the reconnection loop,
         /// or the initial-connect path on the StartAsync thread) and must not block; handler
-        /// exceptions are caught and logged.
+        /// exceptions are caught and logged. Events for one server are delivered one at a
+        /// time, in transition order (see <see cref="ConnectionStateEntry.PendingEvents"/>);
+        /// when transitions race, the delivering thread may be the one that caused the
+        /// earlier transition.
         /// </summary>
         public event EventHandler<RpcConnectionStateChangedEventArgs> ConnectionStateChanged;
 
@@ -99,6 +102,20 @@ namespace Granville.Rpc
             /// Guarded by <see cref="Lock"/>.
             /// </summary>
             public bool LossDuringConnect;
+
+            /// <summary>
+            /// Per-server state-change events awaiting delivery, in transition order. Events
+            /// are enqueued at the moment their transition is decided (for guarded transitions,
+            /// while <see cref="Lock"/> is still held) and delivered FIFO by a single drainer
+            /// at a time, so delivery order always matches transition order — a loss landing
+            /// between a Connected transition and its event can no longer deliver
+            /// Connected→Reconnecting before Reconnecting→Connected (validation-2 V2-3).
+            /// Guarded by locking the queue itself; user handlers run with no lock held.
+            /// </summary>
+            public readonly Queue<RpcConnectionStateChangedEventArgs> PendingEvents = new();
+
+            /// <summary>Whether a thread is currently draining <see cref="PendingEvents"/>. Guarded by locking the queue.</summary>
+            public bool DeliveringEvents;
         }
         
         private IInternalGrainFactory _internalGrainFactory;
@@ -377,7 +394,59 @@ namespace Granville.Rpc
             return snapshot;
         }
 
-        private void RaiseConnectionStateChanged(RpcConnectionStateChangedEventArgs args)
+        /// <summary>
+        /// Queues a state-change event for in-order delivery and delivers whatever is pending.
+        /// For transitions decided under the entry lock, call <see cref="EnqueueStateChangeEvent"/>
+        /// while still holding it and <see cref="DrainStateChangeEvents"/> after releasing it, so
+        /// no competing transition can observe the new state before its event is in the queue.
+        /// </summary>
+        private void RaiseConnectionStateChanged(ConnectionStateEntry entry, RpcConnectionStateChangedEventArgs args)
+        {
+            EnqueueStateChangeEvent(entry, args);
+            DrainStateChangeEvents(entry);
+        }
+
+        private static void EnqueueStateChangeEvent(ConnectionStateEntry entry, RpcConnectionStateChangedEventArgs args)
+        {
+            lock (entry.PendingEvents)
+            {
+                entry.PendingEvents.Enqueue(args);
+            }
+        }
+
+        private void DrainStateChangeEvents(ConnectionStateEntry entry)
+        {
+            lock (entry.PendingEvents)
+            {
+                if (entry.DeliveringEvents)
+                {
+                    // The draining thread re-checks the queue before it exits, so it will
+                    // deliver anything enqueued up to this point — in order.
+                    return;
+                }
+
+                entry.DeliveringEvents = true;
+            }
+
+            while (true)
+            {
+                RpcConnectionStateChangedEventArgs next;
+                lock (entry.PendingEvents)
+                {
+                    if (entry.PendingEvents.Count == 0)
+                    {
+                        entry.DeliveringEvents = false;
+                        return;
+                    }
+
+                    next = entry.PendingEvents.Dequeue();
+                }
+
+                DeliverConnectionStateChanged(next);
+            }
+        }
+
+        private void DeliverConnectionStateChanged(RpcConnectionStateChangedEventArgs args)
         {
             _logger.LogInformation("RPC connection state changed: {Transition}", args);
 
@@ -409,10 +478,9 @@ namespace Granville.Rpc
             int attemptNumber = 0, Exception exception = null, bool isReconnection = false)
         {
             var entry = _connectionStates.GetOrAdd(serverId, _ => new ConnectionStateEntry());
-            RpcConnectionState previous;
             lock (entry.Lock)
             {
-                previous = entry.State;
+                var previous = entry.State;
                 entry.State = newState;
                 if (endpoint != null)
                 {
@@ -422,10 +490,12 @@ namespace Granville.Rpc
                 {
                     endpoint = entry.Endpoint;
                 }
+
+                EnqueueStateChangeEvent(entry, new RpcConnectionStateChangedEventArgs(
+                    serverId, endpoint, previous, newState, attemptNumber, exception, isReconnection));
             }
 
-            RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
-                serverId, endpoint, previous, newState, attemptNumber, exception, isReconnection));
+            DrainStateChangeEvents(entry);
         }
 
         /// <summary>
@@ -539,7 +609,6 @@ namespace Granville.Rpc
                 // processed but before this point must fail the attempt, not be swallowed -
                 // otherwise the client would sit Connected on a dead transport with no further
                 // loss event ever arriving (validation-1 H1b).
-                RpcConnectionState previousState;
                 lock (stateEntry.Lock)
                 {
                     if (stateEntry.LossDuringConnect)
@@ -550,13 +619,19 @@ namespace Granville.Rpc
                     }
 
                     connection.IsAvailable = true;
-                    previousState = stateEntry.State;
+                    var previousState = stateEntry.State;
                     stateEntry.State = RpcConnectionState.Connected;
                     stateEntry.Endpoint = endpoint;
+
+                    // Enqueued while the lock is still held: a loss handler cannot observe the
+                    // Connected state (it takes this lock) before this event is in the queue,
+                    // so its Connected→Reconnecting can never be delivered ahead of this
+                    // Connected event (validation-2 V2-3). Delivery happens below, lock-free.
+                    EnqueueStateChangeEvent(stateEntry, new RpcConnectionStateChangedEventArgs(
+                        serverId, endpoint, previousState, RpcConnectionState.Connected, attemptNumber, exception: null, isReconnection: isReconnection));
                 }
 
-                RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
-                    serverId, endpoint, previousState, RpcConnectionState.Connected, attemptNumber, exception: null, isReconnection: isReconnection));
+                DrainStateChangeEvents(stateEntry);
             }
             catch (Exception ex)
             {
@@ -922,6 +997,7 @@ namespace Granville.Rpc
             var reconnection = _clientOptions.Reconnection;
             var entry = _connectionStates.GetOrAdd(serverId, _ => new ConnectionStateEntry());
             CancellationTokenSource reconnectCts = null;
+            RpcConnectionLostException lostException = null;
             lock (entry.Lock)
             {
                 if (entry.State == RpcConnectionState.Connecting || entry.State == RpcConnectionState.Reconnecting)
@@ -946,6 +1022,8 @@ namespace Granville.Rpc
                 }
 
                 endpoint ??= entry.Endpoint;
+                lostException = new RpcConnectionLostException(
+                    serverId, endpoint, $"Connection to RPC server {serverId} at {endpoint} was lost.");
 
                 // Set the state before failing pending work so requests racing this handler
                 // observe the not-Connected state and fail fast rather than being sent into a
@@ -955,6 +1033,12 @@ namespace Granville.Rpc
                     entry.State = RpcConnectionState.Reconnecting;
                     reconnectCts = new CancellationTokenSource();
                     entry.ReconnectCts = reconnectCts;
+
+                    // Enqueued under the lock so this event's queue position matches the
+                    // transition's order relative to the Connected event it follows (V2-3).
+                    EnqueueStateChangeEvent(entry, new RpcConnectionStateChangedEventArgs(
+                        serverId, endpoint, RpcConnectionState.Connected, RpcConnectionState.Reconnecting,
+                        attemptNumber: 0, exception: lostException));
                 }
                 else
                 {
@@ -962,14 +1046,9 @@ namespace Granville.Rpc
                 }
             }
 
-            var lostException = new RpcConnectionLostException(
-                serverId, endpoint, $"Connection to RPC server {serverId} at {endpoint} was lost.");
-
             if (reconnection.Enabled)
             {
-                RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
-                    serverId, endpoint, RpcConnectionState.Connected, RpcConnectionState.Reconnecting,
-                    attemptNumber: 0, exception: lostException));
+                DrainStateChangeEvents(entry);
             }
             // Reconnection disabled: the Connected -> Failed event is raised below, only after
             // the cleanup it announces has completed (validation-1 H2).
@@ -1008,7 +1087,7 @@ namespace Granville.Rpc
                 // Cleanup first, then announce: a Failed handler must observe the removal the
                 // transition promises (spec: "transitions to Failed and is removed").
                 await CleanupAbandonedConnectionAsync(serverId);
-                RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                RaiseConnectionStateChanged(entry, new RpcConnectionStateChangedEventArgs(
                     serverId, endpoint, RpcConnectionState.Connected, RpcConnectionState.Failed,
                     attemptNumber: 0, exception: lostException));
                 return;
@@ -1085,7 +1164,7 @@ namespace Granville.Rpc
 
                     // Progress update for observers (state stays Reconnecting): carries the
                     // attempt number and the error, e.g. a contract-validation failure.
-                    RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+                    RaiseConnectionStateChanged(entry, new RpcConnectionStateChangedEventArgs(
                         serverId, endpoint, RpcConnectionState.Reconnecting, RpcConnectionState.Reconnecting, attempt, ex));
                 }
             }
@@ -1110,7 +1189,7 @@ namespace Granville.Rpc
             // Failed handler observes the post-removal world the transition announces.
             await CleanupAbandonedConnectionAsync(serverId);
 
-            RaiseConnectionStateChanged(new RpcConnectionStateChangedEventArgs(
+            RaiseConnectionStateChanged(entry, new RpcConnectionStateChangedEventArgs(
                 serverId, endpoint, RpcConnectionState.Reconnecting, RpcConnectionState.Failed, attempt, lastError));
         }
 
