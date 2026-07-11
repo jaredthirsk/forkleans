@@ -13,6 +13,13 @@ var transportType = args.FirstOrDefault(arg => arg.StartsWith("--transport="))?.
 // Pass environment from parent if available
 var aspnetcoreEnv = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
 
+// Shooter.Bot is a generic host (Host.CreateApplicationBuilder), so it reads DOTNET_ENVIRONMENT,
+// not ASPNETCORE_ENVIRONMENT. Without this it comes up as "Production" under Aspire while the
+// ASP.NET services come up as "Development" — and its Development-only dev-certificate bypass
+// never activates, so registering with the silo over its HTTPS endpoint fails with UntrustedRoot
+// on any host where the ASP.NET dev cert is not in the system trust store (i.e. every Linux host).
+var dotnetEnv = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? aspnetcoreEnv;
+
 // Add multiple Orleans silos to test SignalR backplane
 var silos = new List<IResourceBuilder<ProjectResource>>();
 IResourceBuilder<ProjectResource>? primarySilo = null;
@@ -163,7 +170,12 @@ for (int i = 0; i < BotCount; i++)
         .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", builder.Configuration["DOTNET_DASHBOARD_OTLP_ENDPOINT_URL"] ?? "http://localhost:19265")
         .WithReference(targetSilo)
         .WaitFor(targetSilo);
-    
+
+    if (!string.IsNullOrEmpty(dotnetEnv))
+    {
+        bot.WithEnvironment("DOTNET_ENVIRONMENT", dotnetEnv);
+    }
+
     // Wait for at least the first action server
     if (actionServers.Count > 0)
     {
