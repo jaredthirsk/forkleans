@@ -30,9 +30,15 @@ and fixed; dispositions in `openspec/changes/add-activation-semantics/reviews/va
 all confirmed and fixed in the Stage 5 pass (commits `75097ddf8`..`bb9d5cf9c`); dispositions in
 the validation-2 report. The change was archived before validation ran, so WP-D's review files live under
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/` — the Stage 3–5 prompts
-below already point there. Next per the calendar: WP-F or WP-G. Two new
-packages were added 2026-07-10 for the new ROADMAP items: **WP-P (1.8 streaming rework)** and
-**WP-Q (1.9 observer support)** — run WP-Q after both WP-P and WP-D close (it amends the
+below already point there. **WP-F is complete and closed** (round-2 fix pass `559a6c4ef`..`b8681fec8`; its three
+reserved design questions live in `granville/docs/reviews/WP-F-2.md`). **WP-G is complete** —
+fork-exit spike verdict **GO**, sanity-checked; see `granville/docs/FORK-EXIT-SPIKE.md`.
+Consequences (decided 2026-07-11): **WP-R (fork exit, ROADMAP 2.1b)** was added — **net10.0-only**
+(net8.0 support is dropped at fork exit; net8 EOLs Nov 2026) — and **WP-H was rewritten** from a
+fork merge into a post-fork-exit dependency bump. Sequencing: **WP-P → WP-R → WP-H**; WP-P/WP-Q
+carry a no-new-internal-APIs constraint so they shrink WP-R's surface instead of growing it.
+Two new packages were added 2026-07-10 for the new ROADMAP items: **WP-P (1.8 streaming rework)**
+and **WP-Q (1.9 observer support)** — run WP-Q after both WP-P and WP-D close (it amends the
 `rpc-client-resilience` spec).
 
 Tip: `granville/scripts/next-prompt.ps1` prints (or launches with `-Launch`) the first stage in
@@ -1015,11 +1021,170 @@ looping.)*
 ---
 ---
 
-# WP-H · 2.2–2.3 Orleans 10.2.x bump
+# WP-R · 2.1b Fork exit — de-internalize Orleans access (net10.0-only)
 
-`change-id: upgrade-orleans-10 (existing)` · D12
+`change-id: exit-orleans-fork` · `after WP-P; before WP-H` · D10, D11 · added 2026-07-11
 
-## Stage 1 — Implement (Opus 4.8, 1M context, extended thinking)
+## Stage 1 — Implement (Fable 5, high effort)
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/FORK-EXIT-SPIKE.md` (including its
+"Sanity-check notes" section), `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: Granville RPC uses keyed DI ("rpc") to coexist with
+Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical chunks
+with conventional messages. Definition of done: code + tests passing + a short summary
+of what changed and what you verified.
+
+Implement ROADMAP 2.1b: exit the Orleans fork. Make `src/Rpc/` build and run against
+stock `Microsoft.Orleans.*` 9.1.2 NuGet packages from nuget.org, per the GO plan in
+FORK-EXIT-SPIKE.md. Decisions already made (2026-07-11): target **net10.0 only** — do
+NOT multi-target net8.0 and do NOT write reflection fallbacks; `[UnsafeAccessorType]`
+accessors are the only internal-access mechanism. OpenSpec proposal first
+(`change-id: exit-orleans-fork`). Scope, following the spike doc's migration outline:
+(1) FIRST, extend the probe in `granville/test/fork-exit-spike/` to load
+`Microsoft.Orleans.Runtime` and verify `GrainVersionManifest.GetLocalVersion` — the one
+☑-not-✅ row (see Sanity-check notes: accessors resolve through the requesting
+assembly's ALC/TPA, so this must be probed, not assumed); if it fails, reimplement it
+from public `GrainManifest` properties instead of shimming. (2) De-internalize the P1
+surface: reimplement `RpcGrainFactory : IGrainFactory` (public) over public
+`GrainReferenceActivator` + `GrainInterfaceTypeToGrainTypeResolver`; reimplement
+`RpcProvider` as a lookup built from public `TypeManifestOptions.InterfaceProxies`;
+reimplement `RpcManifestProvider` from public `IGrainPropertiesProvider` /
+`IGrainInterfacePropertiesProvider` sets; drop the `IRuntimeClient` /
+`IInternalGrainFactory` / `IInternalClusterClient` implementations — public
+`IClusterClient` is the real contract. (3) Audit the ~20 DI registrations copied from
+Orleans' internal service defaults: delete or replace each on public APIs — do not
+blanket-register internal types via reflection. (4) Eliminate the remaining
+accessor-impossible internals: `InterfaceToImplementationMappingCache` (nested struct)
+and internal `AsyncEnumerable<T>` (closed generic) — coordinate with what WP-P already
+reworked; the streaming path should no longer need either (use own types or
+`System.Threading.Channels`). (5) Add one small `OrleansInternals` static class using
+`[UnsafeAccessorType]` for the irreducible remainder — `RuntimeContext`
+`SetExecutionContext`/`ResetExecutionContext`/`Current`, plus anything that genuinely
+survives steps 1–4 — with a startup self-check that fails loudly (clear exception
+naming the missing member) if a future Orleans release breaks a binding. Prefer
+eliminating an access over shimming it (e.g. replace the `GrainReference.Runtime`
+identity check with `reference is RpcGrainReference`). (6) Flip `src/Rpc/` and
+`test/Rpc/` package/project references to stock `Microsoft.Orleans.*` 9.1.2 and prove
+it: the full `test/Rpc/` suite green against stock packages. Do NOT delete the fork
+build machinery, shims, or repoint samples — that is ROADMAP 3.3 (WP-K) scope; the
+forked build must keep working until WP-K retires it. Budget guide: ~6–9 focused days
+per the spike (WP-K overlap removed); if the DI audit or a reimplementation balloons
+well past that, stop and write up why instead of forcing it. Gate, implement, test.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
+--
+
+---
+
+## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
+
+Report path: `openspec/changes/exit-orleans-fork/reviews/validation-1.md`
+
+--
+Adversarial review of the fork-exit implementation (WP-R / ROADMAP 2.1b, OpenSpec change
+`exit-orleans-fork`). Read the change, `granville/docs/FORK-EXIT-SPIKE.md` (including
+its Sanity-check notes), and the implementation commits (find them via
+`git log --oneline`). Verify claims, don't trust them: (1) run a Roslyn
+`GetDiagnostics()` compile of `src/Rpc/` against stock `Microsoft.Orleans.*` packages —
+plain `csc`/`dotnet build` stops before method-body binding when declaration errors
+exist and silently misses ~40% of violations (spike methodology, Appendix); the only
+permitted internal access is inside the `OrleansInternals` shim. (2) Run the full
+`test/Rpc/` suite against stock packages AND against the still-working forked build —
+behavior parity, no newly skipped tests. (3) Prove the startup self-check fails loudly:
+locally sabotage an accessor binding name and confirm the failure mode is a clear
+exception at startup, not a latent `MissingMethodException` mid-request. (4) Check the
+reimplemented `RpcGrainFactory`/`RpcProvider`/`RpcManifestProvider` for semantic drift
+against the Orleans originals they replaced (proxy selection, manifest contents,
+grain-id addressing, version stamping). (5) Check the DI audit didn't drop a
+registration something resolves lazily at runtime. (6) Confirm net10.0-only: no net8
+TFMs or reflection fallbacks remain. Rank findings by severity; do not fix anything
+unless I ask. Save your full findings verbatim to
+`openspec/changes/exit-orleans-fork/reviews/validation-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
+--
+
+---
+
+## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/FORK-EXIT-SPIKE.md`, and `CLAUDE.md` first.
+Constraints: Granville RPC uses keyed DI ("rpc"); net10.0-only (no net8 fallbacks);
+prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical chunks with
+conventional messages.
+
+Fix pass for WP-R (fork exit, OpenSpec change `exit-orleans-fork`). Read the change and
+the validator report at `openspec/changes/exit-orleans-fork/reviews/validation-1.md`.
+For each finding, in order of severity: independently verify it before changing
+anything; reproduce the failure or, if you cannot, mark it disputed in the review file
+with your reasoning and move on. Fix confirmed findings; leave out-of-scope findings
+untouched but record them. Update the review file in place with the disposition of
+every finding: fixed / rejected (why) / deferred (where tracked). Re-run the full
+`test/Rpc/` suite against stock packages as the final gate. Commit in logical chunks.
+Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual
+short SHAs of the commits you just made) to the top of the review file, so the next
+stage can find them without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
+--
+
+---
+
+## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
+
+Report path: `openspec/changes/exit-orleans-fork/reviews/validation-2.md`
+
+--
+Fresh review. Read `openspec/changes/exit-orleans-fork/reviews/validation-1.md` (now
+annotated with dispositions) and the fix commits (identify them via the
+`Fix commits: <first>..<last>` line at the top of that file; if missing, the most
+recent commits since the prior review). For each original finding, verify the claimed
+disposition: fixed items build/test green now; rejected items' reasoning holds;
+deferred items are actually tracked. Re-run the Roslyn internal-access sweep and the
+full `test/Rpc/` suite against stock `Microsoft.Orleans.*` packages once more as a
+final gate. Also probe fresh: anything the round-1 review under-covered (server-side
+`Orleans.Runtime` surface, sample smoke paths). Report anything that doesn't hold up;
+if all dispositions verify and the suite is green against stock packages, say so
+plainly. Save your full findings verbatim to
+`openspec/changes/exit-orleans-fork/reviews/validation-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
+--
+
+---
+
+## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/FORK-EXIT-SPIKE.md`, and `CLAUDE.md` first.
+Constraints: keyed DI ("rpc"); net10.0-only; conventional commits.
+
+Fix pass for WP-R, round 2 — the last automated round before this goes to a human spec
+conversation, so be thorough. Read
+`openspec/changes/exit-orleans-fork/reviews/validation-2.md` and the disposition
+history in `validation-1.md`. For each round-2 finding: independently verify before
+changing anything; fix confirmed findings; mark disputed with reasoning otherwise.
+Update `validation-2.md` in place with dispositions. Re-run the full `test/Rpc/` suite
+against stock packages. Commit in logical chunks. Then prepend a
+`Fix commits: <first-short-sha>..<last-short-sha>` line to the top of the review file.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
+--
+
+**If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
+conversation. Regardless of outcome, WP-K (machinery deletion) and WP-H (10.2.x bump) must not
+start until WP-R is closed.**
+
+---
+---
+
+# WP-H · 2.2–2.3 Orleans 10.2.x dependency bump (post-fork-exit)
+
+`change-id: upgrade-orleans-10 (existing)` · `after WP-R` · D12 · rewritten 2026-07-11 (was a fork merge; WP-R makes it a dependency upgrade)
+
+## Stage 1 — Implement (Fable 5, high effort)
 
 --
 Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
@@ -1029,21 +1194,24 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Execute the Orleans 10 upgrade. An OpenSpec change `upgrade-orleans-10` already exists
-under `openspec/changes/` — read it first and reconcile it with current reality (it may
-predate the July 2026 assessment; update its tasks rather than starting a parallel
-plan). Steps: add the `upstream` remote (`https://github.com/dotnet/orleans.git`),
-fetch, and merge the v10.2.x tag onto a branch (`orleans-10-upgrade`); resolve conflicts
-favoring upstream for untouched files and preserving our documented modifications
-(`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md` — update it as you go); fix
-Granville RPC against Orleans 10's serialization changes (ArcBuffer, codec changes —
-this is the expected break zone; if a serialization issue resists two solid attempts,
-stop and write up the failure precisely instead of hacking around it, and flag it for
-escalation to a Fable 5 session); update `VersionPrefix` to 10.2.x and reset
-`GranvilleRevision`; get `Orleans.sln` building and upstream BVT tests passing, then
-`test/Rpc/` passing, then the shim generation working. Finally write
-`granville/scripts/sync-upstream.ps1` + a checklist doc capturing the routine (ROADMAP
-2.3). Do NOT merge to main — leave the branch for review.
+Prereq: WP-R (fork exit) is closed — `src/Rpc/` builds and tests green against stock
+`Microsoft.Orleans.*` 9.1.2 packages. Execute the Orleans 10 upgrade as a **dependency
+bump, NOT a fork merge**. An OpenSpec change `upgrade-orleans-10` already exists under
+`openspec/changes/` but predates the fork exit — reconcile it first: rewrite its tasks
+from "merge the upstream tag" to "bump the package pin" (do not add an upstream remote
+or merge anything). On a branch (`orleans-10-upgrade`): bump the `Microsoft.Orleans.*`
+references in `src/Rpc/` and `test/Rpc/` from 9.1.2 to the latest stable 10.2.x; fix
+breaks — the expected break zone is Orleans 10's serialization changes (ArcBuffer,
+codec API changes), which RPC must absorb regardless of the fork exit; if a
+serialization issue resists two solid attempts, stop and write up the failure precisely
+instead of hacking around it. Re-verify the `OrleansInternals` accessor bindings
+against the pinned 10.2.x via the probe canary in `granville/test/fork-exit-spike/`
+(the spike verified 10.2.1's internal surface matches 9.1.2 — re-check whatever you
+pin; accessor bindings break at runtime, not compile time). Update `VersionPrefix` to
+10.2.x and reset `GranvilleRevision`; get `test/Rpc/` passing. Finally write
+`granville/scripts/sync-upstream.ps1` + a checklist doc capturing the per-release
+routine (ROADMAP 2.3): bump pin → run probe canary → run suite → tag. Do NOT merge to
+main — leave the branch for review.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1055,14 +1223,15 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 Report path: `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`
 
 --
-Read the OpenSpec change `openspec/changes/upgrade-orleans-10/` and
-`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`. This is a fast triage pass,
-not a deep adversarial review: build both `Orleans.sln` and the Granville build on
-branch `orleans-10-upgrade`, run the upstream BVT tests and `test/Rpc/`, diff the shim
-package contents old-vs-new (flag any unexpected type/member disappearance), and confirm
-`MODIFICATIONS-TO-UPSTREAM.md` matches `git diff` reality against the new merge base (no
-undocumented upstream file changes). Report anything broken, undocumented, or missing
-ranked by severity; do not fix anything unless I ask. Save your full findings verbatim
+Read the OpenSpec change `openspec/changes/upgrade-orleans-10/`. This is a fast triage
+pass, not a deep adversarial review: on branch `orleans-10-upgrade`, build `src/Rpc/`
+and run the full `test/Rpc/` suite against the pinned `Microsoft.Orleans.*` 10.2.x
+packages; run the probe canary in `granville/test/fork-exit-spike/` against the same
+pin (accessor bindings break at runtime, not compile time); spot-check that the
+serialization break zone (ArcBuffer/codec) was addressed with real fixes rather than
+suppressions or copy-pasted internals; and confirm `sync-upstream.ps1` + the checklist
+doc exist and describe what was actually done. Report anything broken or missing ranked
+by severity; do not fix anything unless I ask. Save your full findings verbatim
 to `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
@@ -1112,9 +1281,9 @@ session should have prepended to the top of the review file; if that note is mis
 they're the most recent commits made since the prior review) on branch
 `orleans-10-upgrade`. For each original finding, verify the claimed disposition: fixed
 items build/test green now; rejected items' reasoning holds; deferred items are actually
-tracked. Rebuild both solutions and rerun the full test matrix once more as a final
-gate. Report anything that doesn't hold up; if all dispositions verify and both
-solutions build clean with tests green, say so plainly and state that the branch is
+tracked. Rebuild `src/Rpc/`, rerun the full `test/Rpc/` suite and the probe canary
+once more as a final gate. Report anything that doesn't hold up; if all dispositions
+verify and the build is clean with tests green, say so plainly and state that the branch is
 ready for human review before merge. Save your full findings verbatim to
 `openspec/changes/upgrade-orleans-10/reviews/validation-2.md`.
 
@@ -2058,6 +2227,13 @@ streams from one client; cancellation mid-stream verified on the server side (en
 disposed); server kill mid-stream faulting the consumer promptly; and eviction/stream
 interplay. Verify with the suite in `test/Rpc/`.
 
+Fork-exit constraint (added 2026-07-11 — see `granville/docs/FORK-EXIT-SPIKE.md`):
+prefer public Orleans APIs throughout and do NOT add any new Orleans-internal-API
+dependencies. The internal `Orleans.Runtime.Utilities.AsyncEnumerable<T>` and
+`InterfaceToImplementationMappingCache` usages this rework touches are slated for
+elimination in WP-R — replace them with public or own types (e.g.
+`System.Threading.Channels`), not new internal access.
+
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
@@ -2213,6 +2389,11 @@ registration is cleaned up server-side and does not stall the grain; an unknown 
 id from the server is rejected; and the specified reconnect behavior (automatic
 re-registration or documented hook) has a test proving it. Verify with the suite in
 `test/Rpc/`.
+
+Fork-exit constraint (added 2026-07-11 — see `granville/docs/FORK-EXIT-SPIKE.md`):
+prefer public Orleans APIs throughout and do NOT add any new Orleans-internal-API
+dependencies — WP-R will move `src/Rpc/` onto stock `Microsoft.Orleans.*` packages,
+where internals are unreachable except via the small `OrleansInternals` shim.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
