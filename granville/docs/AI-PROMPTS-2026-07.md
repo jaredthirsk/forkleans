@@ -923,6 +923,7 @@ verbatim to `granville/docs/reviews/WP-F-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** All six WP-F-1 dispositions verify (F1/F2 tests confirmed to fail on pre-fix code via surgical reversion); zone routing reproduces end to end; one MEDIUM new finding (N1: fix ships only in source — Artifacts feed still has the pre-fix multiplexer under the same version 9.1.2.203) plus four LOW/INFO residuals — Stage 5 warranted.
 
 ---
 
