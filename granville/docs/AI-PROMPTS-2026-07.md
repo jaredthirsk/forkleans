@@ -985,6 +985,8 @@ is allowed and encouraged for runtime feature status.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** GO verdict: accessors alone insufficient — ~80% of the internal surface is implement/subclass + copied DI blocks needing restructure onto public APIs; irreducible remainder (`RuntimeContext` et al.) verified reachable via `UnsafeAccessorType` (net10) / reflection (net8) against stock 9.1.2 and 10.2.1; findings in `FORK-EXIT-SPIKE.md`, probe at `granville/test/fork-exit-spike/`, est. 8–13 d for the exit.
+
 ---
 
 ## Stage 2 — Sanity-check (Opus 4.8, fast mode)

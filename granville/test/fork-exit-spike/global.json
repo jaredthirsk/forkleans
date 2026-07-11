@@ -1,0 +1,7 @@
+{
+  "//": "This spike probes [UnsafeAccessorType], which needs the .NET 10 SDK/runtime; the repo-root global.json pins SDK 8. Run dotnet from this directory.",
+  "sdk": {
+    "rollForward": "latestFeature",
+    "version": "10.0.100"
+  }
+}

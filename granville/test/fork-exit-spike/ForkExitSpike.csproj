@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ROADMAP 2.1 / CRITICAL-REVIEW D10 research spike.
+       Probes whether the Orleans-internal APIs that Granville RPC depends on are reachable
+       against STOCK Microsoft.Orleans.* NuGet packages (no fork, no IVT) using
+       [UnsafeAccessor] (net8+) / [UnsafeAccessorType] (net10+) / reflection / DispatchProxy.
+       Results are summarized in granville/docs/FORK-EXIT-SPIKE.md. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <IsPackable>false</IsPackable>
+    <IsOrleansFrameworkPart>false</IsOrleansFrameworkPart>
+    <!-- UnsafeAccessor targets are resolved at runtime; keep IL as-declared. -->
+    <TieredPGO>false</TieredPGO>
+    <!-- This probe has no grain interfaces; keep the Orleans source generator out of the way
+         (it cannot reference the file-scoped ProbeGrainReference class). -->
+    <Orleans_DesignTimeBuild>true</Orleans_DesignTimeBuild>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Default = the fork's base version; probe newer stock releases with
+         dotnet run -f net10.0 -p:OrleansVersion=10.2.1 -->
+    <OrleansVersion Condition="'$(OrleansVersion)' == ''">9.1.2</OrleansVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Deliberately the OFFICIAL Microsoft packages (exact fork-base version), NOT Granville.Orleans.*. -->
+    <PackageReference Include="Microsoft.Orleans.Core" Version="$(OrleansVersion)" />
+    <PackageReference Include="Microsoft.Orleans.Serialization" Version="$(OrleansVersion)" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$([MSBuild]::ValueOrDefault('$(MediVersion)', '9.0.0'))" />
+  </ItemGroup>
+
+</Project>
