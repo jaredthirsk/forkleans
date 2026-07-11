@@ -949,6 +949,7 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** All five WP-F-2 findings fixed, none disputed or deferred (559a6c4ef..b8681fec8): packages rebuilt as 9.1.2.204 so the multiplexer fix actually ships (N1); N2's bot-HTTPS failure root-caused past the review to a real AppHost bug (generic-host Bot never got DOTNET_ENVIRONMENT, so its dev-cert bypass never activated) and fixed — the full four-zone AppHost run including the bot handshake now reproduces; async counterparts added for the untyped GetGrain shapes with an unscoped guard (N3); ConfigureClient validated at construction (N4); dead IServiceProvider removed — breaking ctor change (N5). test/Rpc 128 passed / 1 skipped / 0 failed, each new guard confirmed to fail on pre-fix code. Three design questions left for the human spec conversation (see WP-F-2.md's closing section).
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-F-2.md` to a human
 conversation rather than running a third round.**

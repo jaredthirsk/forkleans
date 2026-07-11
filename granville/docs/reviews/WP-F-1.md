@@ -365,9 +365,14 @@ valid handshake every time. `dcp`'s own internal `dcpctrl` controller-manager su
 Go process) makes an independent TLS connection to the same API and hits the identical bug, so a
 client-side-only workaround (e.g. forcing TLS 1.2 for just the `dotnet run` process via
 `OPENSSL_CONF`) fixes the AppHost↔dcp connection but not dcpctrl↔dcp, and is insufficient alone.
-**Not a dev-certificate issue**: `dotnet dev-certs https --check` already showed a valid, trusted
-cert throughout — that cert is for Kestrel/browser HTTPS endpoints, a completely different
-connection than DCP's internal API.
+**Not a dev-certificate issue**: the dev cert is for Kestrel/browser HTTPS endpoints, a completely
+different connection than DCP's internal API. (**Erratum, WP-F-2 N2:** this originally read
+"`dotnet dev-certs https --check` already showed a valid, trusted cert throughout". That was wrong —
+`--check` without `--trust` does not check trust, and on this host the cert is in fact *untrusted*,
+as .NET validates against the OpenSSL root store which `dev-certs` cannot write to without root. The
+DCP root cause above does not depend on it and stands. The cert being untrusted did, separately,
+break the bot's HTTPS registration under AppHost — root-caused in WP-F-2 to `Shooter.AppHost` not
+passing `DOTNET_ENVIRONMENT` to the generic-host Bot, and fixed there.)
 
 **Fix:** bumped `Aspire.Hosting.AppHost` to `9.3.1` in `Directory.Packages.props` (commit
 `773865ec5`), matching the already-pinned SDK version. This pulls in `dcp` `0.14.1` (built

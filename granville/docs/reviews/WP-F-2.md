@@ -1,3 +1,25 @@
+Fix commits: `559a6c4ef`..`b8681fec8` (this dispositions update was committed after them)
+
+> **Fix-pass dispositions (2026-07-11, round-2 fix stage, Opus 4.8).** All five round-2 findings
+> triaged; every one is **fixed**, none disputed, none deferred. Part 1's verification of the WP-F-1
+> dispositions needed no action — it confirms them.
+>
+> | # | Severity | Disposition |
+> |---|---|---|
+> | N1 | MEDIUM | **Fixed** — confirmed exactly as reported (`.203` package built 00:43, fix commit 03:23, `strings` over its DLL finds zero `ConfigureClient`). Revision bumped to **`.204`** and all Granville/RPC/shim packages rebuilt, so `.204` carries the fix and `.203` keeps meaning what it always meant. |
+> | N2 | LOW | **Fixed, and root-caused past where the review stopped.** The dev-cert claim in WP-F-1 is indeed wrong (`--check` without `--trust` does not check trust; corrected in `WP-F-1.md`). But the bot's HTTPS failure is **not** a host-environment quirk — it is a real bug in `Shooter.AppHost`, now fixed. The bot leg of WP-F-1's AppHost evidence reproduces again. |
+> | N3 | LOW | **Fixed** — `GetGrainAsync` added for all five *untyped* `GetGrain` shapes; the reflection guard is unscoped, so it now covers the invariant the exception message asserts rather than being scoped to make itself pass. Chose this over rewording the message. |
+> | N4 | LOW | **Fixed** — `ConfigureClient` is now validated in `RpcClientMultiplexer`'s constructor (so it fails at DI resolution / startup), not only at first connect where both registration paths swallow it into a log line. The connect-time check stays as defence in depth. |
+> | N5 | INFO | **Fixed** — the dead `_serviceProvider` is gone from `RpcClientConnection`, which made the multiplexer's own one dead too, so the public constructor no longer takes an `IServiceProvider` (**breaking API change**, see N5 below). The per-connection generic-host cost is now documented on the type. |
+>
+> Also closed: WP-F-2's caveat on WP-F-1 Finding 6 (`DisposeAsync` had no behavioural test) — there
+> is one now.
+>
+> Verified: full `test/Rpc` suite **128 passed, 1 skipped (pre-existing Ruffles stress skip), 0
+> failed**. Each of the three new guards was confirmed to fail against pre-fix behaviour by surgical
+> reversion, not merely to pass. Shooter AppHost re-run flag-free: four distinct zones **plus** a
+> successful bot registration and zone-aware handshake.
+
 # WP-F-2 — Verification review of the WP-F-1 fix pass
 
 Reviewer: automated adversarial review (Opus 4.8). Date: 2026-07-11.
@@ -189,6 +211,15 @@ unrelated to any reviewed code.
 
 ### N1 [MEDIUM] The multiplexer fix is not in the packaged output; `9.1.2.203` now means two different things
 
+**Disposition: FIXED.** Reproduced exactly: the `.203` package's mtime was `Jul 11 00:43`, commit
+`50948e335` landed `03:23:51`, and `strings lib/net8.0/Granville.Rpc.Client.dll | grep -c
+ConfigureClient` → `0`. So the local feed really was shipping the pre-fix, cannot-connect multiplexer
+under the version number HEAD claimed was fixed. Bumped `GranvilleRevision` 203 → **204** with
+`granville/scripts/bump-granville-version.ps1` and rebuilt the Granville Orleans assemblies, the
+type-forwarding shims and the RPC packages. `.204` now carries the fix (verified by unzipping
+`Granville.Rpc.Client.9.1.2.204.nupkg` and confirming `ConfigureClient` *is* present in the DLL);
+`.203` is left alone. Note this rebuild also picks up the API changes made for N3/N4/N5.
+
 `Artifacts/Release/Granville.Rpc.Client.9.1.2.203.nupkg` has an mtime of `Jul 11 00:43`. The fix
 commit `50948e335` landed at `2026-07-11 03:23:51`. Unzipping the package and running `strings` over
 `lib/net8.0/Granville.Rpc.Client.dll` finds **zero** occurrences of `ConfigureClient`.
@@ -213,6 +244,38 @@ compile the fixed source), and the Shooter sample doesn't consume the multiplexe
 stale is harmless *today*. It is a release-hygiene defect, not a runtime one.
 
 ### N2 [LOW] WP-F-1's "valid, trusted cert throughout" claim does not hold
+
+**Disposition: FIXED — and the review stopped one step short of the actual bug.** The narrow claim is
+confirmed: `dotnet dev-certs https --check --trust` on this host reports *"The following certificates
+were found, but none of them is trusted"*, so WP-F-1's "valid, trusted cert throughout" is wrong.
+That sentence is now corrected in `WP-F-1.md` (the DCP/Aspire root cause it was supporting is
+untouched and still stands).
+
+But the conclusion drawn from it — that the bot's HTTPS registration failure is a host-environment
+matter "unrelated to any reviewed code" — is **not** right, and the giveaway is in the review's own
+evidence: the ActionServers registered with the Silo over the *same* HTTPS endpoint and succeeded,
+while only the Bot failed. The reason is that every Shooter service bypasses dev-cert validation when
+`IHostEnvironment.IsDevelopment()`, and `Shooter.Bot` is a **generic host**
+(`Host.CreateApplicationBuilder`), whose environment comes from `DOTNET_ENVIRONMENT` — not
+`ASPNETCORE_ENVIRONMENT`, which is what `Shooter.AppHost` forwards (and only to the Silo and the
+ActionServers, never to the Bot). So the Bot alone came up as `Production` under Aspire, its bypass
+never activated, and it hit `UntrustedRoot` on any host whose OpenSSL trust store lacks the dev cert
+— i.e. every Linux host, since `dev-certs --trust` cannot write there without root.
+
+Fixed in `Shooter.AppHost/Program.cs` by forwarding `DOTNET_ENVIRONMENT` to the bot resources.
+Re-verified with a flag-free `dotnet run` in `Shooter.AppHost`: four ActionServers on distinct zones
+((0,0)/(1,0)/(0,1)/(1,1)) **and** the bot registering successfully, connecting over LiteNetLib, and
+completing the zone-aware handshake — with no `SSL connection could not be established` in any log:
+
+```
+Registering bot LiteNetLibTest0 with unique ID: bf739e1c-...
+[HEALTH_MONITOR] Connected to server for zone (0,0)
+Player bf739e1c-... successfully connected to server action-server-77f60e34...
+Granville.Rpc.RpcServer: Server is zone-aware (via IZoneAwareRpcServer), assigned to ZoneId: 1000
+```
+
+So WP-F-1's update-2 evidence (four-zone AppHost run *including* the bot's handshake) reproduces in
+full again; it was blocked by a real bug in the sample, which this round found and fixed.
 
 WP-F-1's update-2 states, while ruling out a dev-cert root cause for the DCP failure:
 
@@ -244,6 +307,20 @@ reproduces regardless, so nothing substantive is lost.
 
 ### N3 [LOW] Finding 2 is only partly closed: the five *untyped* `GetGrain` shapes still point at an async API that doesn't exist
 
+**Disposition: FIXED.** Confirmed by reading the interface: all five untyped overloads route through
+`GetRpcClient`, whose message promises an async API they did not have, and the guard's
+`m.IsGenericMethodDefinition` filter excluded exactly those five — a guard scoped to make itself
+pass. Took the fuller of the two suggested closes rather than the cheaper one: added `GetGrainAsync`
+counterparts for all five untyped shapes, so the exception message is now true for every call shape,
+and unscoped the reflection guard (`Shape()` now distinguishes generic from non-generic, and the
+assertion covers both) so it fails if any future `GetGrain` overload is added without one.
+
+The async untyped path is not just declared — `GetGrainAsync_UntypedTypeAndStringKeyOverload_
+ConnectsAndCompletesARealCall` drives `GetGrainAsync(typeof(IHelloGrain), "untyped-player")` against
+a live LiteNetLib server and completes a real round trip through the returned reference. Verified the
+widened guard has teeth by commenting out one of the five new interface methods: it failed with
+`GetGrain overloads with no GetGrainAsync counterpart: Type,String`.
+
 `IRpcClientMultiplexer` declares five non-generic overloads with no async counterpart:
 
 ```csharp
@@ -270,6 +347,22 @@ promise an async API to callers who don't have one, or add the five async overlo
 
 ### N4 [LOW] `ConfigureClient` is "required" but is not enforced at registration, and is silently swallowed under `EagerConnect`
 
+**Disposition: FIXED.** Confirmed: `RegisterServerAsync` catches into `LogWarning`, `RegisterServer`
+is a fire-and-forget `Task.Run` that catches into `LogError`, so the actionable message was never the
+one an eager-connect user saw — they saw "not connected yet, register it with EagerConnect enabled",
+advice they had already followed. Took the reviewer's suggested placement: `ConfigureClient` is now
+validated in `RpcClientMultiplexer`'s constructor, which also covers the DI entry point
+(`AddRpcClientMultiplexer` falls back to `new RpcClientMultiplexerOptions()` when no options are
+configured, so resolving `IRpcClientMultiplexer` without a `ConfigureClient` now throws there).
+Two tests cover it: `ConstructingWithoutConfigureClient_ThrowsAnActionableError` and
+`ResolvingFromDiWithoutConfigureClient_ThrowsAnActionableError`.
+
+The connect-time check in `EnsureConnectedAsync` is kept as defence in depth, because
+`RpcClientMultiplexerOptions` is mutable after construction. The remaining swallowing of *genuine*
+connect failures during registration is left as-is and is intentional: a server being down at
+registration time is an expected, recoverable condition, unlike a misconfiguration that can never
+succeed.
+
 The null-check lives in `EnsureConnectedAsync`, i.e. at first *connect*, not at registration. Both
 registration paths swallow the resulting exception:
 
@@ -288,6 +381,24 @@ place to check it is `RpcClientMultiplexer`'s constructor (or `AddRpcClientMulti
 fails loudly at startup instead of as a warning-shaped log during registration.
 
 ### N5 [INFO] Two residual smells in the touched file, both pre-existing but now load-bearing
+
+**Disposition: FIXED (both).** Took removal over a comment for the dead field, and documentation for
+the host cost.
+
+- The dead `RpcClientConnection._serviceProvider` is gone. Removing it exposed a second, larger piece
+  of the same dead seam: the multiplexer's `IServiceProvider` existed *only* to be passed to
+  `RpcClientConnection`, so it was dead too. **`RpcClientMultiplexer`'s public constructor therefore
+  no longer takes an `IServiceProvider`** — a breaking API change, taken deliberately: the type it
+  breaks is one that could never connect in any shipped package (`.203` and earlier), has no
+  consumers in this repository, and is being re-published as `.204` in this same pass. The class
+  remark now states positively that the consuming application's container is not consulted, which is
+  the actual design (an app hosting the multiplexer need not have an RPC client registered at all).
+- The per-connection generic-host cost is documented in a `<remarks>` on `RpcClientConnection`:
+  N servers means N complete hosts, each with its own container, configuration, serializer and
+  logging, with `ConfigureClient` re-invoked per host. Left as-is behaviourally — it is the current
+  cost of per-server transport isolation — but it is now stated at the point of definition rather
+  than only in a review file, and named as the thing to revisit if multiplexer startup or memory
+  becomes a concern.
 
 - `RpcClientConnection._serviceProvider` is now **genuinely dead**: assigned, null-checked, never
   read. The disposition explicitly kept it as "the natural seam for future per-connection service
@@ -319,3 +430,50 @@ feed still ships the pre-fix, cannot-connect build under the identical version n
 so the HIGH finding the fix pass closed is still, as far as any package consumer is concerned, open.
 Bump the revision and rebuild the RPC packages. N3–N5 are small residuals worth a follow-up but
 nothing that blocks.
+
+---
+
+## Round-2 fix pass — what changed (2026-07-11)
+
+All five findings closed; see the dispositions table at the top of this file for the per-finding
+detail. Summary of the work:
+
+- **N1** — revision bumped `203` → `204`, all Granville Orleans / shim / RPC packages rebuilt.
+  `Granville.Rpc.Client.9.1.2.204.nupkg`'s DLL now contains `ConfigureClient` and the `GetGrainAsync`
+  overloads; `GranvilleSamples.sln` builds against `.204` with 0 warnings / 0 errors.
+- **N2** — the dev-cert claim in `WP-F-1.md` is corrected, **and** the failure it caused turned out to
+  be a real bug rather than host environment: `Shooter.AppHost` never gave the generic-host Bot a
+  `DOTNET_ENVIRONMENT`, so its dev-cert bypass never activated. Fixed; the bot leg of WP-F-1's
+  AppHost evidence reproduces again.
+- **N3** — `GetGrainAsync` added for the five untyped `GetGrain` shapes; the reflection guard is
+  unscoped so it covers every call shape.
+- **N4** — `ConfigureClient` validated in the constructor, so it fails at DI resolution instead of
+  being swallowed into a log line by the eager-connect paths.
+- **N5** — dead `IServiceProvider` removed (a **breaking change** to `RpcClientMultiplexer`'s public
+  constructor, taken deliberately — see N5); per-connection host cost documented on the type.
+- Also closed the WP-F-2 caveat on WP-F-1 Finding 6: `DisposeAsync` now has a behavioural test, not
+  just teardown usage.
+
+**Verification.** `test/Rpc`: **128 passed, 1 skipped, 0 failed** (Release, `DOTNET_ROLL_FORWARD=Major`;
+up from 125 — three net-new tests). The three new guards were each confirmed to *fail* against pre-fix
+behaviour by surgical reversion, so none of them passes vacuously. The untyped async path is driven
+end to end against a live LiteNetLib server. A flag-free `dotnet run` in `Shooter.AppHost` produced
+four distinct zones and a successful bot registration + zone-aware handshake, with no SSL error
+anywhere in the logs.
+
+**Left for the human spec conversation** (nothing here was silently deferred — these are judgement
+calls above the pay grade of a fix pass):
+
+- The per-connection generic host (N5, second bullet) is documented, not changed. Whether the
+  multiplexer should share one host/serializer across servers is a design question with real
+  trade-offs (transport isolation vs. N-fold startup cost) and is the obvious next thing to look at
+  in this file.
+- `RpcClientMultiplexer` still has **no consumers in this repository** — the Shooter sample does not
+  use it. It is now tested and functional, but nothing dogfoods it. That is worth deciding on
+  explicitly: either the sample should use it (which would exercise it under real multi-zone load) or
+  the docs should be honest that it is a supported-but-unexercised feature.
+- `src/Rpc/docs/multiplexer/{ARCHITECTURE,INTEGRATION-GUIDE}.md` still contain design-sketch snippets
+  that do not match the real API (e.g. `new RpcClientMultiplexer(options => ...)`, a
+  `GetGrainAsync<T>(key, context)` overload that has never existed). Out of scope for these findings,
+  but they will mislead the same way the `ShooterZoneDetectionStrategy` snippets did (WP-F-1
+  Finding 4).
