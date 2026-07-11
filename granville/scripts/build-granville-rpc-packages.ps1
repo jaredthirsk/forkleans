@@ -36,15 +36,17 @@ $rpcProjects = @(
 foreach ($project in $rpcProjects) {
     Write-Host "`nBuilding and packing $project..." -ForegroundColor Cyan
 
-    # Build the project with BuildAsGranville to ensure Orleans dependencies get -granville-shim suffix
-    dotnet build $project -c $Configuration -p:BuildAsGranville=true
+    # Build the project with BuildAsGranville to ensure Orleans dependencies get -granville-shim suffix.
+    # UseGranvilleOrleans=true selects the Granville.Orleans.* package references (fork pipeline);
+    # since the fork exit (exit-orleans-fork) the default build uses stock Microsoft.Orleans.*.
+    dotnet build $project -c $Configuration -p:BuildAsGranville=true -p:UseGranvilleOrleans=true
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Build failed for $project"
         exit 1
     }
 
     # Pack the project with BuildAsGranville to ensure Orleans dependencies get -granville-shim suffix
-    dotnet pack $project -c $Configuration -o $OutputPath --no-build -p:BuildAsGranville=true
+    dotnet pack $project -c $Configuration -o $OutputPath --no-build -p:BuildAsGranville=true -p:UseGranvilleOrleans=true
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Pack failed for $project"
         exit 1
