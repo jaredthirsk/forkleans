@@ -23,7 +23,7 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
 Status as of 2026-07-10: **WP-A, WP-B, WP-C are complete** (see each package's status lines).
 **WP-E is complete and closed** — all five stages ran; round-2's one finding (V2-1) was confirmed
 and fixed; dispositions in `openspec/changes/add-activation-semantics/reviews/validation-2.md`.
-**WP-D is mid-flight: Stages 1–2 are done; Stage 3 (fix pass, round 1) is the next prompt to
+**WP-D is mid-flight: Stages 1–3 are done; Stage 4 (re-validate, round 2) is the next prompt to
 run.** The change was archived before validation ran, so WP-D's review files live under
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/` — the Stage 3–5 prompts
 below already point there. After WP-D closes, next per the calendar: WP-F or WP-G. Two new
@@ -560,6 +560,14 @@ Commit in logical chunks. Then prepend a `Fix commits:
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
 --
+
+**Status: done.** Fix commits `e1dd8ef82`..`d6c2eddff` (report committed first as
+`5ccc9d475`, dispositions as `edb08c9a1`). H1, H2, M1–M4, L1–L3, L5, L6 fixed — the three
+adversarial tests committed green plus new `ReconnectionPolicyUnitTests` (option validation,
+backoff NaN saturation, stale-zone pruning); H3+L4 deferred to ROADMAP 1.8 (spec requirement
+struck until the streaming path is wired); M5/M6 deferred to new ROADMAP 1.3b. Post-fix:
+Orleans.Rpc.Tests 110 passed / 1 pre-existing skip; Security 12/12. Dispositions inline in
+validation-1.md.
 
 ---
 
