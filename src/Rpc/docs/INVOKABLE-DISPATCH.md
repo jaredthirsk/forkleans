@@ -10,10 +10,11 @@ itself uses; Granville reuses it across its UDP transport.
    generated `IInvokable` for the target method — a `[GenerateSerializer]` object whose
    concrete type encodes the interface and exact method signature (overloads included) and
    whose fields are the typed arguments.
-2. `RpcGrainReferenceRuntime` (or `OutsideRpcRuntimeClient.SendRequest` on the fallback
-   path) hands the invokable to `OutsideRpcClient.InvokeAsync`, which serializes it as a
-   single polymorphic object with **one fresh `SerializerSession`** into
-   `RpcRequest.InvokablePayload`.
+2. `RpcGrainReferenceRuntime` hands the invokable to `OutsideRpcClient.InvokeAsync`,
+   which serializes it as a single polymorphic object with **one fresh
+   `SerializerSession`** into `RpcRequest.InvokablePayload`. (The former
+   `OutsideRpcRuntimeClient.SendRequest` fallback path was deleted with the fork exit —
+   see `openspec/changes/exit-orleans-fork/`.)
 3. The server (`RpcConnection.ProcessRequestAsync`) deserializes the invokable with an
    isolated session, runs the authorization filter against `invokable.GetMethod()`,
    resolves the target activation, calls `SetTarget(grainContext)` and

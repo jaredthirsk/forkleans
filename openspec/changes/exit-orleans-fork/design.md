@@ -36,8 +36,9 @@ over the same public primitives):
 - `CreateObjectReference` / `DeleteObjectReference`: `NotSupportedException` (unchanged —
   observers arrive with WP-Q).
 - Key-extension grains use public `GrainIdKeyExtensions` + `GrainId.Create`.
-- `grainClassNamePrefix` parameters: rejected with `ArgumentException` when non-null (they were
-  silently passed into Orleans' internal factory before; RPC has no class-prefix routing).
+- `grainClassNamePrefix` parameters: supported exactly as Orleans does — the public
+  `GrainInterfaceTypeToGrainTypeResolver.GetGrainType(interfaceType, prefix)` overload exists,
+  so no behavior change was needed.
 
 `RpcClusterClient` implements `IClusterClient` (public) + `IRpcClient` + `IHostedService` and
 delegates `IGrainFactory` members to the RPC factory. `IInternalClusterClient`,
@@ -137,10 +138,12 @@ Client (`DefaultRpcClientServices`):
 | `IGrainCancellationTokenRuntime`/`GrainCancellationTokenRuntime` (×2 dupes) | internal | no | delete |
 | `ClientProviderRuntime` / `IProviderRuntime` | internal | no | delete |
 | `MessageFactory` | internal | no | delete |
-| `TypeNameGrainPropertiesProvider` | internal | manifest | replace (D-6) |
+| `TypeNameGrainPropertiesProvider` | internal | no (client builds no manifest) | delete |
 | `GrainVersionManifest` | internal | reference activation | replace (D-7) |
+| `DefaultGrainTypeOptionsProvider` | internal | **yes** — `GrainTypeOptions.Interfaces` feeds handshake contract validation (`OutsideRpcClient.GetLocalGrainInterfacesById`); caught by `AdversarialDispatchTests.Server_Published_Contract_Hash_Keys_Align_With_Client_Local_Keys` | replace with own `RpcClientGrainTypeOptionsProvider` |
 | `MigrationContext.SerializationHooks` | internal | no | delete |
-| `ClusterOptions`/`GrainTypeOptions` formatters, `OnDeserializedCallbacks`, `OrleansJsonSerializer` + configurator, `GrainBindingsResolver`, `GrainInterfaceTypeResolver`, attribute providers, `GrainReferenceActivator`, keyed manifest/resolver | public | various | keep |
+| `GrainTypeResolver`, `AttributeGrainTypeProvider`, `GrainBindingsResolver`, options formatters (`ConfigureFormatter<>` calls), `Configure<TypeManagementOptions>` | public | no client-side consumer | delete (dead registrations/config, D3 policy) |
+| `OnDeserializedCallbacks`, `OrleansJsonSerializer` + configurator, `GrainInterfaceTypeResolver` + attribute provider, `GrainReferenceActivator`, keyed manifest/resolver, `GrainPropertiesResolver` | public | various | keep |
 
 Server (`DefaultRpcServerServices`), beyond the shared rows above:
 

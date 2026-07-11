@@ -1,5 +1,12 @@
 # Orleans and RPC Coexistence Details
 
+> **Note (2026-07-11, fork exit):** this analysis predates the `exit-orleans-fork` change.
+> Granville RPC no longer registers or references any Orleans-*internal* type
+> (`GrainVersionManifest`, `GrainFactory`, `IRuntimeClient`, …); the current registrations
+> live in `DefaultRpcClientServices`/`DefaultRpcServerServices` and use public Orleans APIs
+> plus RPC-owned replacements. The keyed-service coexistence strategy described here still
+> applies. Kept for background.
+
 ## Overview
 
 This document provides detailed information about Orleans classes, their dependencies, and the strategy for ensuring Orleans client and RPC server can coexist in the same application without service registration conflicts.

@@ -1075,6 +1075,8 @@ well past that, stop and write up why instead of forcing it. Gate, implement, te
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** `src/Rpc`+`test/Rpc` build and pass against stock `Microsoft.Orleans.*` 9.1.2 from nuget.org, net10.0-only, zero IVT (suite 126 passed / 1 skipped on both flavors — the 2 reconnection failures are pre-existing env-timing failures on unmodified main): probe extended first (`GetLocalVersion` + Orleans.Runtime ALC row now ✅ against 9.1.2 and 10.2.1); P1 reimplemented on public APIs; all ~20 internal DI registrations deleted/replaced (one deletion — `DefaultGrainTypeOptionsProvider` — turned out load-bearing for handshake contract validation and became the RPC-owned `RpcClientGrainTypeOptionsProvider`, caught by the suite); mapping cache + `AsyncEnumerable<T>` replaced with own types; `OrleansInternals` (`RuntimeContext` accessors) + loud startup self-check; fork pipeline retained via `-p:UseGranvilleOrleans=true` (packaging verified to scratch — do NOT rebuild the `9.1.2.204` feed packages until WP-K bumps the revision and the Shooter TFM, since Granville.Rpc assets are now net10.0-only). Commits `404b33974`..`f69d4bf01` + docs; change `exit-orleans-fork` validated `--strict`.
+
 ---
 
 ## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
