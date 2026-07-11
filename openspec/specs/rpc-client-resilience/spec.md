@@ -185,6 +185,35 @@ traffic through a stale mapping.
 - **THEN** zone→server mappings and the manifest reflect the fresh handshake data and
   zone-targeted requests to S succeed again
 
+### Requirement: Zone-Targeted Requests Never Fall Back Across Zones
+
+A request that targets a specific zone — explicitly via a target zone id, or through the
+configured zone-detection strategy — SHALL only ever be sent to a server mapped to that zone.
+When no connected server maps the target zone (because the zone's server transitioned to
+`Failed` or `Closed` and its mappings were removed, or because the zone was never announced),
+the request SHALL fail promptly with `RpcZoneUnavailableException`, which SHALL identify the
+zone; it SHALL NOT be routed to a server that does not serve the zone. The
+first-available-connection fallback applies only to zone-agnostic requests (no explicit target
+zone and no zone resolved by the detection strategy). Together with the retention requirement
+above this makes the outage story for a zone's traffic total: `Reconnecting` → fail fast with
+`RpcConnectionLostException` via the retained placeholder; mapping removed → fail with
+`RpcZoneUnavailableException`; in neither case is the request silently answered by a different
+zone's server.
+
+#### Scenario: Zone-targeted request after the zone's server failed
+
+- **WHEN** zone Z was mapped to server S, S exhausted its reconnection attempts and
+  transitioned to `Failed` (removing its zone mappings), another healthy connection to a
+  different server exists, and a request targets zone Z
+- **THEN** the request fails with `RpcZoneUnavailableException` identifying zone Z and is not
+  executed by the other server
+
+#### Scenario: Zone-targeted request for a zone no server announced
+
+- **WHEN** a request targets a zone that no connected server has ever claimed
+- **THEN** the request fails with `RpcZoneUnavailableException` rather than being sent to an
+  arbitrary connected server
+
 ### Requirement: Configurable Transport Disconnect Detection (LiteNetLib)
 
 The LiteNetLib transport SHALL expose `LiteNetLibOptions.DisconnectTimeoutMs` (default 5000,

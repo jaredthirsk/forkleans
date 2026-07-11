@@ -135,10 +135,13 @@ While a connection is `Reconnecting`, its zone→server mappings and manifest en
 **retained**: a request targeting one of its zones fails fast with
 `RpcConnectionLostException` rather than being silently rerouted to a different zone's server
 by the first-available fallback (the fallback also prefers healthy connections for requests
-with no zone affinity). On `Failed`/`Closed` the mappings and manifest are removed, restoring
-the pre-existing "no server for zone" behavior. On a successful reconnect the mappings are
-reconciled with the fresh handshake: zones the server no longer claims are pruned, so a server
-that restarts owning a different zone does not keep receiving its old zone's traffic.
+with no zone affinity). On `Failed`/`Closed` the mappings and manifest are removed; a
+zone-targeted request whose zone no longer has (or never had) a mapped server then fails with
+`RpcZoneUnavailableException` — it is never quietly executed by a server that does not serve
+the zone (validation-2 V2-1). The first-available fallback applies only to zone-agnostic
+requests. On a successful reconnect the mappings are reconciled with the fresh handshake:
+zones the server no longer claims are pruned, so a server that restarts owning a different
+zone does not keep receiving its old zone's traffic.
 
 ## What this replaces
 

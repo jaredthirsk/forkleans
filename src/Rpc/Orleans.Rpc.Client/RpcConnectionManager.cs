@@ -192,7 +192,14 @@ namespace Granville.Rpc
         }
 
         /// <summary>
-        /// Gets the best connection for a request, considering zone routing.
+        /// Gets the best connection for a request, considering zone routing. A zone-targeted
+        /// request (explicit target zone, or a zone resolved by the detection strategy) whose
+        /// zone has no mapped server fails with <see cref="RpcZoneUnavailableException"/>: the
+        /// mapping is gone once that zone's server transitions to Failed/Closed, and quietly
+        /// executing the request on whichever server happens to be available would land it on a
+        /// server that does not serve the target zone — the misrouting the zone-retention
+        /// requirement exists to prevent (validation-2 V2-1). Only zone-agnostic requests take
+        /// the first-available fallback below.
         /// </summary>
         public RpcConnection GetConnectionForRequest(RpcRequest request)
         {
@@ -202,14 +209,13 @@ namespace Granville.Rpc
                 var connection = GetConnectionForZone(request.TargetZoneId.Value);
                 if (connection != null)
                 {
-                    _logger.LogDebug("Routing request to explicit zone {ZoneId} via server {ServerId}", 
-                        request.TargetZoneId.Value, 
+                    _logger.LogDebug("Routing request to explicit zone {ZoneId} via server {ServerId}",
+                        request.TargetZoneId.Value,
                         _zoneToServerMapping.GetValueOrDefault(request.TargetZoneId.Value));
                     return connection;
                 }
 
-                _logger.LogWarning("No server found for explicit zone {ZoneId}, will try zone detection strategy", 
-                    request.TargetZoneId.Value);
+                throw ZoneUnavailable(request.TargetZoneId.Value, "explicitly targeted by the request");
             }
 
             // Try to determine zone using the zone detection strategy
@@ -221,22 +227,21 @@ namespace Granville.Rpc
                     var connection = GetConnectionForZone(detectedZoneId.Value);
                     if (connection != null)
                     {
-                        _logger.LogDebug("Zone detection strategy routed grain {GrainId} to zone {ZoneId} via server {ServerId}", 
-                            request.GrainId, 
+                        _logger.LogDebug("Zone detection strategy routed grain {GrainId} to zone {ZoneId} via server {ServerId}",
+                            request.GrainId,
                             detectedZoneId.Value,
                             _zoneToServerMapping.GetValueOrDefault(detectedZoneId.Value));
                         return connection;
                     }
 
-                    _logger.LogWarning("Zone detection strategy returned zone {ZoneId} but no server found for that zone", 
-                        detectedZoneId.Value);
+                    throw ZoneUnavailable(detectedZoneId.Value, $"resolved for grain {request.GrainId} by the zone detection strategy");
                 }
             }
 
-            // Fall back to the first usable connection, preferring healthy ones over entries
-            // that are mid-reconnection (kept registered as routing placeholders). If none is
-            // healthy, return a placeholder so the caller fails fast with a typed
-            // connection-lost error rather than "no connections".
+            // Zone-agnostic request: fall back to the first usable connection, preferring
+            // healthy ones over entries that are mid-reconnection (kept registered as routing
+            // placeholders). If none is healthy, return a placeholder so the caller fails fast
+            // with a typed connection-lost error rather than "no connections".
             var firstConnection = _connections.Values.FirstOrDefault(c => c.IsAvailable)
                 ?? _connections.Values.FirstOrDefault();
             if (firstConnection == null)
@@ -244,9 +249,18 @@ namespace Granville.Rpc
                 throw new InvalidOperationException("No RPC connections available");
             }
 
-            _logger.LogDebug("No zone routing available, using first available connection to server {ServerId}", 
+            _logger.LogDebug("No zone routing available, using first available connection to server {ServerId}",
                 firstConnection.ServerId);
             return firstConnection;
+        }
+
+        private RpcZoneUnavailableException ZoneUnavailable(int zoneId, string how)
+        {
+            _logger.LogWarning("No server currently maps zone {ZoneId} ({How}); failing the request instead of routing it to another zone's server",
+                zoneId, how);
+            return new RpcZoneUnavailableException(zoneId,
+                $"No RPC server currently serves zone {zoneId} ({how}); the request was not sent. " +
+                "The zone's server may have exhausted reconnection attempts (Failed) or never announced this zone.");
         }
 
         /// <summary>
