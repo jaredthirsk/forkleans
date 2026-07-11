@@ -1,7 +1,11 @@
 # rpc-client-resilience Specification
 
 ## Purpose
-TBD - created by archiving change add-client-reconnection. Update Purpose after archive.
+Define the client-side connection resilience contract for Granville RPC: the per-server
+connection state model and its events, automatic reconnection policy, the fate of in-flight
+and new work during an outage, the application re-registration hook, and the interaction with
+zone-aware routing. Established by change `add-client-reconnection` (ROADMAP 1.3 /
+critical-review D4); amended by its validation-1 fix pass.
 ## Requirements
 ### Requirement: Connection State Model
 
@@ -11,8 +15,10 @@ The RPC client SHALL track a state per configured server connection, with the st
 server (serverId and endpoint), the previous and new state, the reconnect attempt number where
 applicable, the triggering exception where one exists, and — for transitions to `Connected` —
 whether the connection is a reconnection (`IsReconnection`). The current state of each connection
-SHALL be queryable from `IRpcClient`. Event handlers run on background threads; a handler
-exception SHALL be caught and logged and SHALL NOT disrupt client operation.
+SHALL be queryable from `IRpcClient`. Event handlers are invoked synchronously from framework
+threads — transport callbacks, the reconnection loop, or (for the initial connection) the thread
+running `StartAsync` — so handlers MUST NOT block; a handler exception SHALL be caught and
+logged and SHALL NOT disrupt client operation.
 
 #### Scenario: Initial connection lifecycle
 
@@ -31,7 +37,9 @@ exception SHALL be caught and logged and SHALL NOT disrupt client operation.
 
 - **WHEN** the client is stopped via `StopAsync` or disposed
 - **THEN** each connection transitions to `Closed` and no `Reconnecting` or `Failed` transition
-  is raised for it
+  is raised for it — including when the stop lands while a reconnect attempt is in flight
+  (the stop waits for reconnection activity to cease before the `Closed` transitions, so no
+  state event trails the shutdown)
 
 ### Requirement: Automatic Reconnection with Exponential Backoff and Jitter
 
@@ -42,13 +50,22 @@ default `true`). The delay before attempt *n* SHALL be
 factor in `[1 − JitterFactor, 1 + JitterFactor]`. Defaults: `InitialDelayMs = 500`,
 `BackoffMultiplier = 2.0`, `MaxDelayMs = 30000`, `JitterFactor = 0.2`, `MaxAttempts = 10`
 (`-1` = unlimited). Each attempt SHALL perform a full connection sequence: new transport,
-handshake, protocol/contract validation, and manifest update. At most one reconnection loop
-SHALL run per server at a time. On success the connection transitions to `Connected` with
-`IsReconnection = true`; the `Connected` event SHALL fire only after handshake validation and
-manifest update complete, so handlers can immediately issue grain calls. When `MaxAttempts` is
-exhausted, the connection transitions to `Failed` and is removed (connection entry, zone
-mappings, and server manifest). Reconnection SHALL NOT engage for initial connection attempts:
-`ConnectToServerAsync`/`StartAsync` failures propagate to the caller unchanged.
+handshake, protocol/contract validation, and manifest update; each phase of the sequence
+(transport connect, handshake-acknowledgment wait) SHALL be bounded by
+`RpcClientOptions.ConnectionTimeoutMs`, so a half-open peer (transport reachable, handshake
+never acknowledged) cannot stall an attempt beyond the configured budget. A transport-level
+loss observed while an attempt is in flight SHALL fail that attempt rather than being ignored —
+including a loss that arrives after handshake validation but before the transition to
+`Connected`, which would otherwise leave the client `Connected` on a dead transport with no
+further loss event ever arriving. At most one reconnection loop SHALL run per server at a
+time. On success the connection transitions to `Connected` with `IsReconnection = true`; the
+`Connected` event SHALL fire only after handshake validation and manifest update complete, so
+handlers can immediately issue grain calls. When `MaxAttempts` is exhausted, the connection
+transitions to `Failed` and is removed (connection entry, zone mappings, and server manifest);
+the removal SHALL complete before the `Failed` transition event is raised, so a handler
+observes the cleaned-up state the transition announces. Reconnection SHALL NOT engage for
+initial connection attempts: `ConnectToServerAsync`/`StartAsync` failures propagate to the
+caller unchanged.
 
 #### Scenario: Server restart mid-traffic
 
@@ -107,19 +124,22 @@ timeouts only); retry across a connection loss is the caller's decision.
 - **WHEN** `MaxRetryAttempts > 0` and a request fails with `RpcConnectionLostException`
 - **THEN** the exception propagates to the caller without additional attempts
 
-### Requirement: Async-Enumerable Operations Fault on Connection Loss
+### Requirement: Reconnection Options Are Validated at Startup
 
-Active `IAsyncEnumerable` operations whose requests were routed to a connection SHALL be
-associated with that connection's serverId, and on loss of that connection SHALL complete
-exceptionally with `RpcConnectionLostException` rather than waiting indefinitely for further
-items. Operations associated with other, healthy connections SHALL be unaffected.
+`RpcClientOptions` — including its `Reconnection` options — SHALL be validated when the client
+is constructed, failing fast with a configuration error naming the offending property for
+values that would silently degrade the reconnection policy: `JitterFactor` outside `[0, 1)`
+(at 1.0 or above the computed delays collapse to zero — a self-inflicted reconnect storm),
+`BackoffMultiplier` below 1.0, negative delays, non-positive timeouts, and `MaxAttempts`
+values other than `-1` (unlimited) or a positive count (disable reconnection via `Enabled`,
+not `MaxAttempts = 0`). A backoff computation that overflows at extreme attempt counts SHALL
+saturate at `MaxDelayMs` rather than fault the reconnection loop.
 
-#### Scenario: Active stream on lost connection
+#### Scenario: Invalid jitter factor fails fast
 
-- **WHEN** a client is consuming an async-enumerable stream from a server and that server's
-  connection is lost
-- **THEN** the pending or next `MoveNextAsync` throws `RpcConnectionLostException` instead of
-  hanging
+- **WHEN** the client is built with `Reconnection.JitterFactor = 1.5`
+- **THEN** client construction fails with a configuration error identifying `JitterFactor`
+  and its valid range, before any connection is attempted
 
 ### Requirement: Application Re-Registration Hook After Reconnect
 
@@ -147,7 +167,9 @@ the reconnecting connection and fail fast with `RpcConnectionLostException` inst
 back to a different zone's server, and existing grain references remain resolvable. On
 transition to `Failed` or `Closed`, the mappings and manifest entry SHALL be removed. On
 successful reconnection, zone mappings and the manifest SHALL be refreshed from the new
-handshake acknowledgment.
+handshake acknowledgment, and zone mappings the server no longer claims SHALL be removed — a
+server that restarts owning a different zone must not keep receiving its previous zone's
+traffic through a stale mapping.
 
 #### Scenario: Zone-targeted request during an outage
 

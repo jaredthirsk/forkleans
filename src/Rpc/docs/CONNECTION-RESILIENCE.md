@@ -44,9 +44,11 @@ client.ConnectionStateChanged += (_, e) =>
 var state = client.GetConnectionState(serverId);   // or client.GetConnectionStates()
 ```
 
-Handlers run on background threads and must not block; exceptions thrown by handlers are caught
-and logged. While the state is `Reconnecting`, repeated `Reconnecting → Reconnecting` progress
-events report each failed attempt (number + exception).
+Handlers are invoked synchronously from framework threads — transport callbacks, the
+reconnection loop, or (for the initial connection) the thread running `StartAsync` — so they
+must not block; exceptions thrown by handlers are caught and logged. While the state is
+`Reconnecting`, repeated `Reconnecting → Reconnecting` progress events report each failed
+attempt (number + exception).
 
 ## Reconnection policy
 
@@ -62,10 +64,19 @@ Configured via `RpcClientOptions.Reconnection` (`RpcReconnectionOptions`):
 | `MaxAttempts` | 10 | per outage; `-1` = retry forever |
 
 Each attempt is a full connection sequence: new transport, handshake, protocol/contract
-validation, manifest refresh, zone-mapping refresh. Loss detection latency for *silent* UDP loss
-is the transport's disconnect timeout — configurable for LiteNetLib via
-`LiteNetLibOptions.DisconnectTimeoutMs` (default 5000 ms); a graceful server shutdown is
-detected immediately via its disconnect packet.
+validation, manifest refresh, zone-mapping refresh (mappings for zones the server no longer
+claims are pruned). Each phase of an attempt — the transport connect and the wait for the
+handshake acknowledgment — is bounded by `RpcClientOptions.ConnectionTimeoutMs`, so a half-open
+peer (transport reachable, handshake never acknowledged) costs at most roughly twice that
+budget per attempt. A transport-level loss during an attempt fails the attempt immediately.
+Loss detection latency for *silent* UDP loss is the transport's disconnect timeout —
+configurable for LiteNetLib via `LiteNetLibOptions.DisconnectTimeoutMs` (default 5000 ms); a
+graceful server shutdown is detected immediately via its disconnect packet.
+
+Options are validated at client construction: `JitterFactor` outside `[0, 1)`,
+`BackoffMultiplier` below 1.0, negative delays, non-positive timeouts, and `MaxAttempts`
+values other than `-1` or a positive count fail fast with a configuration error (disable
+reconnection with `Enabled = false`, not `MaxAttempts = 0`).
 
 ## In-flight requests fail fast — deliberately
 
@@ -76,10 +87,12 @@ When a connection is lost:
   request timeout.
 - New requests **routed to it** while `Reconnecting` throw `RpcConnectionLostException`
   immediately — they are not queued, delayed, or rerouted to a different server.
-- Active `IAsyncEnumerable` streams carried by it fault with `RpcConnectionLostException`
-  instead of hanging.
 - Connection-lost failures are **never retried automatically**, even with
   `RpcClientOptions.MaxRetryAttempts > 0` (that policy applies to timeouts only).
+
+> `IAsyncEnumerable` streaming is not currently reachable from generated proxies (the client
+> entry point is unwired — ROADMAP 1.8). The plumbing to fault active streams on connection
+> loss exists and will be covered by the spec again when 1.8 wires the streaming path.
 
 Why fail-fast instead of transparent replay: replay silently converts every grain method to
 at-least-once execution; a request replayed seconds later is usually stale for game traffic;
@@ -123,19 +136,32 @@ While a connection is `Reconnecting`, its zone→server mappings and manifest en
 `RpcConnectionLostException` rather than being silently rerouted to a different zone's server
 by the first-available fallback (the fallback also prefers healthy connections for requests
 with no zone affinity). On `Failed`/`Closed` the mappings and manifest are removed, restoring
-the pre-existing "no server for zone" behavior.
+the pre-existing "no server for zone" behavior. On a successful reconnect the mappings are
+reconciled with the fresh handshake: zones the server no longer claims are pruned, so a server
+that restarts owning a different zone does not keep receiving its old zone's traffic.
 
 ## What this replaces
 
 The Shooter sample's hand-rolled resilience layer (`ConnectionResilienceManager`, heartbeat
 probes, poll watchdogs, reflection-based `IsConnected` sniffing, string-matched disconnect
 detection) was the requirements source for this feature; see
-`openspec/changes/add-client-reconnection/proposal.md` for the list of sample code these
-framework capabilities make deletable.
+`openspec/changes/archive/2026-07-10-add-client-reconnection/proposal.md` for the list of
+sample code these framework capabilities make deletable.
 
 ## Test coverage
 
-`test/Rpc/Orleans.Rpc.Tests/ReconnectionTests.cs` (server kill/restart mid-traffic, in-flight
-fail-fast, reconnecting-window fail-fast + retry-policy bypass, attempt exhaustion, disabled
-reconnection, deliberate stop) and `UdpDropReconnectionTests.cs` (silent UDP blackhole via an
-in-test proxy, detection within `DisconnectTimeoutMs`, recovery when traffic resumes).
+- `test/Rpc/Orleans.Rpc.Tests/ReconnectionTests.cs` — server kill/restart mid-traffic,
+  in-flight fail-fast, reconnecting-window fail-fast + retry-policy bypass, attempt
+  exhaustion, disabled reconnection, deliberate stop from `Connected`.
+- `UdpDropReconnectionTests.cs` — silent UDP blackhole via an in-test proxy, detection within
+  `DisconnectTimeoutMs`, recovery when traffic resumes.
+- `ReconnectionAdversarialTests.cs` — half-open peer (attempt bounded by
+  `ConnectionTimeoutMs`), stop landing mid-reconnect-attempt (no state events after `Closed`),
+  cleanup-before-`Failed`-event ordering.
+- `ReconnectionPolicyUnitTests.cs` — option validation, backoff formula and overflow
+  saturation, stale-zone pruning on handshake refresh, typed exception from a disposed
+  placeholder connection.
+
+Known gaps (tracked in ROADMAP 1.3b): no test asserts the initial `Connecting` transition,
+contract mismatch on reconnect, that reconnection never engages for initial connects, jitter
+decorrelation under a reconnect storm, or multi-server zone retention end to end.

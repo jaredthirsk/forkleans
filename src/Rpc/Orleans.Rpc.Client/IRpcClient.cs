@@ -25,8 +25,10 @@ namespace Granville.Rpc
         /// <see cref="RpcConnectionStateChangedEventArgs.IsReconnection"/> <c>true</c> is the
         /// hook for re-registering application-level subscriptions: it fires after the
         /// handshake and manifest are ready, so grain calls made from the handler go over the
-        /// new connection. Handlers run on background threads and must not block; handler
-        /// exceptions are caught and logged.
+        /// new connection. Handlers are invoked synchronously from framework threads
+        /// (transport callbacks, the reconnection loop, or — for the initial connection — the
+        /// thread running <c>StartAsync</c>) and must not block; handler exceptions are caught
+        /// and logged.
         /// </summary>
         event EventHandler<RpcConnectionStateChangedEventArgs> ConnectionStateChanged;
 
