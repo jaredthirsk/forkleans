@@ -166,6 +166,16 @@ namespace Granville.Rpc
                     context = entry.Value;
                     await context.EnsureActivatedAsync(cancellationToken).ConfigureAwait(false);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // Only this caller's wait was cancelled; the shared single-flight activation
+                    // may still be in progress and succeed for other callers. Removing the entry
+                    // here would let a later request create a second live activation for the
+                    // grain id while this one is still activating. Unreachable today (every RPC
+                    // entry point passes CancellationToken.None) — guarded for any future
+                    // per-request token (validation-1 F3 / validation-2 note).
+                    throw;
+                }
                 catch
                 {
                     _activations.TryRemove(new KeyValuePair<GrainId, Lazy<SimpleRpcGrainContext>>(grainId, entry));
