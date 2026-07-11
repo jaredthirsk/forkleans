@@ -10,16 +10,10 @@ The zone detection strategy allows RPC clients to route grain calls to specific 
 
 ### 1. Built-in Strategies
 
-#### Shooter Zone Detection Strategy
-```csharp
-// In your client configuration
-builder.UseZoneDetectionStrategy<ShooterZoneDetectionStrategy>();
-```
-
-This strategy:
-- Maps a 1000x1000 game world into 100 zones (10x10 grid)
-- Each zone covers a 100x100 area
-- Zone IDs start at 1000 (zones 1000-1099)
+The framework ships one built-in strategy, `GrainTypeBasedZoneDetectionStrategy`. Spatial
+(position-based) routing is inherently application-specific — the framework has no knowledge of your
+world layout — so implement it in your own code as a custom strategy (see below). The Shooter sample
+does exactly that.
 
 #### Grain Type Based Strategy
 ```csharp
@@ -116,8 +110,8 @@ public class DynamicZoneDetectionStrategy : IZoneDetectionStrategy
         var position = _positionTracker.GetPosition(grainId);
         if (position != null)
         {
-            return ShooterZoneDetectionStrategy.CalculateZoneFromPosition(
-                position.X, position.Y);
+            // Your own world-to-zone mapping, e.g. a fixed-size grid:
+            return CalculateZoneFromPosition(position.X, position.Y);
         }
         
         return null;
@@ -133,7 +127,7 @@ Combine multiple strategies:
 public class HybridZoneDetectionStrategy : IZoneDetectionStrategy
 {
     private readonly GrainTypeBasedZoneDetectionStrategy _typeStrategy;
-    private readonly ShooterZoneDetectionStrategy _spatialStrategy;
+    private readonly MySpatialZoneDetectionStrategy _spatialStrategy;  // your own, see above
     
     public int? GetZoneId(GrainId grainId)
     {

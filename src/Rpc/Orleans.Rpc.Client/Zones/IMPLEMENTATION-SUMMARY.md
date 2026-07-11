@@ -14,13 +14,11 @@ We have successfully implemented a zone detection strategy system for Granville 
   - `GetZoneId(GrainId grainId)` - Using Orleans GrainId
   - `GetZoneId(GrainType grainType, string grainKey)` - Using separate type and key
 
-#### ShooterZoneDetectionStrategy
-- Location: `/src/Rpc/Orleans.Rpc.Client/Zones/ShooterZoneDetectionStrategy.cs`
-- Shooter game-specific implementation
-- Maps 1000x1000 world into 100 zones (10x10 grid)
-- Includes helper methods:
-  - `CalculateZoneFromPosition(float x, float y)` - Converts world coordinates to zone ID
-  - `GetZoneBounds(int zoneId)` - Returns world bounds for a zone
+#### ShooterZoneDetectionStrategy (removed)
+A `ShooterZoneDetectionStrategy` (a 10x10 spatial grid over the Shooter sample's 1000x1000 world)
+originally lived here. It was deleted in ROADMAP 1.6 / D6 ("de-Shooter the framework"): spatial
+zone mapping is application knowledge and does not belong in the framework. Applications that need
+it implement `IZoneDetectionStrategy` in their own code.
 
 #### GrainTypeBasedZoneDetectionStrategy
 - Location: `/src/Rpc/Orleans.Rpc.Client/Zones/GrainTypeBasedZoneDetectionStrategy.cs`
@@ -82,8 +80,8 @@ builder.UseZoneDetectionStrategy<GrainTypeBasedZoneDetectionStrategy>(strategy =
     strategy.AddMapping("IEnemyGrain", 1002);
 });
 
-// Or use the Shooter-specific strategy
-builder.UseZoneDetectionStrategy<ShooterZoneDetectionStrategy>();
+// Or plug in your own application-specific (e.g. spatial) strategy
+builder.UseZoneDetectionStrategy<MySpatialZoneDetectionStrategy>();
 ```
 
 ## Future Enhancements

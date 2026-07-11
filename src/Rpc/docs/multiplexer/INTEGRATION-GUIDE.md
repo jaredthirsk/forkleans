@@ -49,6 +49,14 @@ services.AddSerializer(/* ... */);
 // Add multiplexer with configuration
 services.AddRpcClientMultiplexerWithBuilder(options =>
 {
+    // Required: configures each per-server client the multiplexer builds. The RPC client
+    // registers no default transport, so without this no connection can be established.
+    options.ConfigureClient = rpc =>
+    {
+        rpc.UseLiteNetLib();
+        rpc.Services.AddSerializer(s => s.AddAssembly(typeof(IMyGrain).Assembly));
+    };
+
     options.EnableHealthChecks = true;
     options.HealthCheckInterval = TimeSpan.FromSeconds(30);
 })
