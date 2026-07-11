@@ -1107,6 +1107,8 @@ unless I ask. Save your full findings verbatim to
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Mechanism verified (Roslyn 0 errors on stock 9.1.2 with a positive control; suite 128/0/1 on both flavors; sabotaged accessor fails loudly at startup; net10.0-only) but parity is not — 11 findings in `validation-1.md`, 3 High: `"Rpc"`-in-the-name is now a fatal undocumented contract (proven), `GrainCancellationToken` throws via the lazily-activated Orleans codec the DI audit missed (proven), and both package flavors ship as `Granville.Rpc.* 9.1.2.204`.
+
 ---
 
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
