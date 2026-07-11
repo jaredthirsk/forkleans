@@ -1,4 +1,33 @@
+Fix commits: e1dd8ef82..d6c2eddff
+
 # Adversarial validation — `add-client-reconnection` (validation-1)
+
+> **Fix-pass dispositions (2026-07-10, Fable 5 session).** Every finding was independently
+> re-verified before any change; all three adversarial tests reproduced exactly as reported
+> and are committed green in `test/Rpc/Orleans.Rpc.Tests/ReconnectionAdversarialTests.cs`.
+> New unit coverage: `ReconnectionPolicyUnitTests.cs`. Full `Orleans.Rpc.Tests` suite after
+> the fixes: 110 passed / 1 pre-existing intentional skip (Ruffles); `Orleans.Rpc.Security.Tests`
+> 12/12. Summary (details inline at each finding):
+>
+> | Finding | Disposition |
+> |---|---|
+> | H1 (a+b) | **Fixed** — `e1dd8ef82` (handshake wait bounded by `ConnectionTimeoutMs`; loss during Connecting/Reconnecting faults the attempt; guarded Connected transition) |
+> | H2 | **Fixed** — `e1dd8ef82` (cleanup precedes the Failed event in both paths; de-flakes the shipped exhaustion test) |
+> | H3 | **Deferred** — ROADMAP 1.8 (path unreachable; spec requirement struck in `d6c2eddff` until 1.8 wires it) |
+> | M1 | **Fixed** — `e1dd8ef82` (loop exits silently on stop; transport preserves cancellation; NRE race fixed) |
+> | M2 | **Fixed** — `e1dd8ef82` (loss-handling tasks retained; StopAsync/Dispose await them bounded) |
+> | M3 | **Fixed** — `106a89bcd` (startup options validator) + `e1dd8ef82` (backoff NaN saturation) |
+> | M4 | **Fixed** — `fefca984e` (stale zone claims pruned on handshake refresh; unit-tested) |
+> | M5 | **Deferred** — API design follow-up, tracked in ROADMAP 1.3b |
+> | M6 | **Deferred** — API design follow-up, tracked in ROADMAP 1.3b (interacts with 1.9 observers) |
+> | L1 | **Fixed** — `d6c2eddff` (docs corrected; the inline-invocation behavior is intentional, the claim was the bug) |
+> | L2 | **Fixed** — `fefca984e` (null-store call site removed; `AddConnectionAsync` rejects null; unit test) |
+> | L3 | **Fixed** — `e1dd8ef82` (abandoned completion sources marked observed; by construction, see inline note) |
+> | L4 | **Deferred** — ROADMAP 1.8 alongside H3 (same unreachable path) |
+> | L5 | **Fixed** — `e1dd8ef82` (typed `RpcConnectionLostException` from disposed placeholder; unit test) |
+> | L6 | **Fixed** — `d6c2eddff` (archive link + honest test-coverage section) |
+>
+> Remaining test-coverage gaps from the table at the bottom are recorded in ROADMAP 1.3b.
 
 **Reviewer:** adversarial code review, 2026-07-09
 **Change:** `openspec/changes/archive/2026-07-10-add-client-reconnection/` (archived on 88da2fb29;
@@ -109,6 +138,21 @@ Both defects share one root cause and one fix direction: `OnConnectionClosed` mu
 `_handshakeCompletions[serverId]` and treat the loss as attempt failure when the state is `Connecting`
 or `Reconnecting`; and the handshake wait should be bounded by a configurable budget.
 
+> **Disposition: FIXED** (`e1dd8ef82`). Verified: the adversarial test reproduced (33.0s vs 10s
+> budget) before the fix. (a) The handshake wait is now bounded by
+> `RpcClientOptions.ConnectionTimeoutMs` (default 30 000 ms, so default behavior is unchanged);
+> spec and options doc updated to state each attempt phase is bounded by it. (b)
+> `HandleConnectionLossAsync` now faults the pending handshake completion when the state is
+> `Connecting`/`Reconnecting` and sets a per-entry `LossDuringConnect` flag; the connect path
+> consumes the flag and performs the `Connected` transition atomically under the entry lock, so
+> the wedge window is closed by construction. (b) has no dedicated test: the race window
+> (loss landing between `HandleHandshakeAck`'s completion and the `Connected` transition) cannot
+> be staged deterministically from the public surface without a fault-injection seam, and the
+> finding was undisputed — the mechanism was verified by code reading and shares its root cause
+> (and its reproducing test) with (a). The lock-ordering argument: whichever of the loss handler
+> and the connect path takes the entry lock first, the outcome is correct (flag → attempt fails;
+> transition → normal Connected-loss handling).
+
 ---
 
 ### H2 — The `Failed` transition is announced before the cleanup it promises — CONFIRMED by test, and it makes a shipped test flaky
@@ -152,6 +196,14 @@ giving `CleanupAbandonedConnectionAsync` time to finish; under load it does not.
 carries a flaky test introduced by this change, and the API contract it guards is genuinely violated.
 Fix: complete cleanup, then raise the event.
 
+> **Disposition: FIXED** (`e1dd8ef82`). Verified: the adversarial test reproduced
+> (`RpcConnectionLostException` observed at Failed-event time). Cleanup now precedes the event in
+> both the attempts-exhausted path and the reconnection-disabled path; the state is set to
+> `Failed` under the entry lock *before* cleanup, so requests racing the cleanup still fail fast
+> with the typed exception. The spec now states the ordering explicitly. The shipped
+> `Exhausted_Attempts_...` test is deterministic again (its expected `InvalidOperationException`
+> is guaranteed once the event has fired).
+
 ---
 
 ### H3 — The async-enumerable fault-on-loss requirement is implemented on unreachable code
@@ -177,6 +229,14 @@ starts the send `Task.Run` (which reaches `AssociateServer`) at line 57, but reg
 failure the requirement forbids. There is no synchronization between the two.
 
 Either revive and test the path, or strike the requirement from the published spec and the doc.
+
+> **Disposition: CONFIRMED, DEFERRED to ROADMAP 1.8** (spec/doc updated in `d6c2eddff`).
+> Verified: repo-wide grep finds no caller of `InvokeAsyncEnumerableMethodAsync`. Reviving is
+> ROADMAP 1.8's scope (streaming rework, 2–3 d — decided 2026-07-09 as keep-and-finish), so the
+> requirement was struck from the published spec and the guide notes the path is unwired; 1.8's
+> ROADMAP entry is amended to restore the requirement, fix the `CreateStream`-after-send
+> registration race called out here, and close L4's hardening gaps in the same change. The
+> `FailOperationsForServer`/association plumbing is retained for 1.8 to build on.
 
 ---
 
@@ -209,6 +269,15 @@ Related, same file: `LiteNetLibClientTransport.StopAsync` sets `_netManager = nu
 concurrent `ConnectAsync` may still execute `_netManager.Stop()` in its cancellation catch (`:108`) →
 `NullReferenceException`.
 
+> **Disposition: FIXED** (`e1dd8ef82`). Verified: the adversarial test reproduced
+> (`Reconnecting->Reconnecting (attempt 1)` after `StopAsync`). Three layers: the reconnect
+> loop's generic catch now returns silently when `_stopping` or the loop token is set (no
+> progress event for a cancelled attempt); `LiteNetLibClientTransport.ConnectAsync` preserves
+> caller cancellation as `OperationCanceledException` instead of rewriting it to
+> `TimeoutException`; and `StopAsync` awaits the loop before the `Closed` transitions (see M2),
+> which serializes the remaining race. The related NRE is fixed by holding the `NetManager` in a
+> local across `ConnectAsync`.
+
 ---
 
 ### M2 — `StopAsync` never awaits the reconnect loop
@@ -227,6 +296,15 @@ Consequences:
 
 Fix: retain the loop `Task` on `ConnectionStateEntry` and await it (with a bounded timeout) in
 `StopAsync`.
+
+> **Disposition: FIXED** (`e1dd8ef82`). Implemented essentially as suggested, keyed alongside
+> the entry: `OnConnectionClosed`'s `Task.Run` is retained in a per-server map (composed with
+> `Task.WhenAll` when a short no-op loss handler races a running loop, so the loop is never
+> displaced from tracking), and both `StopAsync` and `Dispose` await the set with a 10 s
+> backstop before `DisconnectAllAsync` — closing the transport-leak and `Closed → Connected`
+> windows and observing the tasks' faults. Covered by the M1 adversarial test (the post-`Closed`
+> event symptom); the socket-leak variant has no dedicated test (noted in ROADMAP 1.3b's
+> coverage list).
 
 ---
 
@@ -249,6 +327,17 @@ nothing checks it.
   entry is stranded in `Reconnecting` forever — no `Failed`, no cleanup, and no new loop can start
   because `HandleConnectionLossAsync` requires state `Connected`.
 
+> **Disposition: FIXED** (`106a89bcd`, NaN saturation in `e1dd8ef82`). New
+> `RpcClientOptionsValidator` (registered as `IConfigurationValidator`, executed by
+> `RpcClusterClient`'s constructor) rejects `JitterFactor` outside `[0, 1)`,
+> `BackoffMultiplier < 1.0`, negative delays, non-positive timeouts, negative
+> `MaxRetryAttempts`, and `MaxAttempts` other than `-1` or a positive count — `MaxAttempts = 0`
+> is rejected with a pointer to `Enabled = false` rather than given ad-hoc semantics.
+> `ComputeReconnectDelay` saturates an overflowed (NaN) backoff at `MaxDelayMs` (still reachable
+> with the valid `InitialDelayMs = 0`). Spec gained an options-validation requirement. Tests:
+> `ReconnectionPolicyUnitTests` (validation matrix; formula bounds; overflow saturation across
+> attempts 1..int.MaxValue).
+
 ---
 
 ### M4 — Zone mappings are refreshed additively; stale zones are never pruned
@@ -266,6 +355,17 @@ written to prevent, moved from the outage window to the post-recovery window.
 
 Untested: there is **no zone test anywhere in `test/Rpc/`** (`grep -rl Zone test/Rpc/Orleans.Rpc.Tests/` → no matches).
 
+> **Disposition: FIXED** (`fefca984e`). `RpcConnectionManager.RefreshServerZoneMappings`
+> reconciles one server's zone claims against each handshake ack: zones the server no longer
+> claims are pruned (conditional pair-removal so a concurrent re-point to another server isn't
+> clobbered); other servers' mappings stay additive (a server is authoritative only for
+> itself). `HandleHandshakeAck` uses it for both initial and reconnect acks. Spec updated to
+> require the pruning. Tests: four `ReconnectionPolicyUnitTests` cases (prune on zone change,
+> retain claimed, other-server isolation, zone-less restart) — the first zone tests in
+> `test/Rpc/`. A multi-server end-to-end retention test remains a gap (a single-server test
+> cannot distinguish stale-mapping routing from first-available fallback); tracked in ROADMAP
+> 1.3b.
+
 ---
 
 ### M5 — `Failed` is terminal, with no public recovery path (and no way to follow a moved server)
@@ -281,6 +381,12 @@ original `IPEndPoint` captured at loss time (`:929`, `:958`), and no public API 
 supply a new endpoint. A server that comes back on a different port is unreachable without recreating
 the client. Neither the spec nor the design acknowledges this; `MaxAttempts = -1` (retry forever) is the
 only way to avoid the dead end, and it trades it for an unbounded retry loop.
+
+> **Disposition: CONFIRMED, DEFERRED** — ROADMAP 1.3b. This is a public-API design decision
+> (a `ReconnectAsync(serverId[, endpoint])`-shaped entry point, or documenting
+> `MaxAttempts = -1` as the long-outage strategy), not a defect in shipped behavior: the spec
+> never promised recovery from `Failed`. It deserves its own small design round rather than an
+> API invented inside a fix pass.
 
 ---
 
@@ -308,6 +414,11 @@ Adding a monotonically increasing `ConnectionGeneration` to the event args and t
 applications discard stale work. Untested; no scenario in the spec covers concurrent reconnects during
 re-registration.
 
+> **Disposition: CONFIRMED, DEFERRED** — ROADMAP 1.3b. Real gap, but it is additive public API
+> (event-args + `IRpcClient` surface) and interacts with ROADMAP 1.9's observer support, which
+> will need the same generation concept for automatic observer re-registration — designing it
+> once, there, beats bolting it on here.
+
 ---
 
 ### L1 — "Handlers run on background threads" is false for the initial connect
@@ -318,6 +429,13 @@ on the `IHost.StartAsync` thread (`StartAsync` → `ConnectToInitialServersAsync
 `RpcConnectionStateChangedEventArgs` assert otherwise. A blocking handler stalls host startup rather than
 a background thread.
 
+> **Disposition: FIXED** (`d6c2eddff`) — as a documentation defect: inline invocation is the
+> intended behavior (it is what makes the Connected(IsReconnection) ordering guarantee cheap);
+> the false claim was the bug. Spec, guide, and the XML docs on `IRpcClient`,
+> `RpcConnectionStateChangedEventArgs`, and `OutsideRpcClient.ConnectionStateChanged` now state
+> that handlers run synchronously on framework threads, including the `StartAsync` thread for
+> the initial connect, and must not block.
+
 ### L2 — Null connection can be stored in `RpcConnectionManager`
 
 `HandleHandshakeAck:689-691` passes `_connectionManager.GetConnection(serverId)` straight into
@@ -326,11 +444,26 @@ a background thread.
 `_connections.Values.FirstOrDefault(c => c.IsAvailable)` (`:173`) would `NullReferenceException`.
 Currently unreachable only because a removed connection is also disposed and unsubscribed.
 
+> **Disposition: FIXED** (`fefca984e`). The hazardous call site no longer exists — the M4
+> rewiring replaced the `AddConnectionAsync(GetConnection(...))` round-trip with
+> `RefreshServerZoneMappings`, which touches only the zone map. `AddConnectionAsync` also
+> rejects a null connection outright (unit-tested), so the class-level invariant holds for any
+> future caller.
+
 ### L3 — Unobserved faulted task in the loss/send race
 
 `FailPendingRequestsForServer` (`:1029-1044`) can `TrySetException` on a `TaskCompletionSource` that
 `SendRequestAttemptAsync`'s post-registration re-check (`:1135-1140`) then abandons by throwing its own
 exception. The faulted `Task` is never awaited → `TaskScheduler.UnobservedTaskException`.
+
+> **Disposition: FIXED** (`e1dd8ef82`), by construction rather than by test. Every path that
+> abandons a registered completion source by throwing a competing exception (the
+> post-registration re-check, the timeout catch, and the generic catch, in both send overloads)
+> now attaches an `OnlyOnFaulted` continuation that observes the exception — correct whether
+> the sweep's `TrySetException` lands before or after the attach. No test: demonstrating the
+> absence of `UnobservedTaskException` requires winning a narrow race and then forcing
+> finalization, which is inherently non-deterministic; the fix is a total covering of the
+> abandonment sites, verifiable by inspection.
 
 ### L4 — `SendRequestAsync(RpcMessage)` lacks the hardening of `SendRequestAttemptAsync`
 
@@ -341,6 +474,11 @@ also selects `connections.Values.First()` (`:1242`) — an arbitrary connection,
 server's `Reconnecting` placeholder, which then fails the cancel with a connection-lost error for a
 server the stream never used. Both paths are currently unreachable (H3).
 
+> **Disposition: DEFERRED to ROADMAP 1.8** with H3 — same unreachable path, and 1.8's rework
+> of the streaming send/cancel flow is the right place to add the state re-check, the typed
+> translation, and a per-stream connection choice for cancels; 1.8's ROADMAP entry now names
+> these gaps explicitly.
+
 ### L5 — A disposed `RpcConnection` stays registered between reconnect attempts
 
 `ConnectToServerCoreAsync`'s reconnect-failure path disposes the connection (`:493`) but deliberately
@@ -349,15 +487,32 @@ leaves it registered in `RpcConnectionManager` as the routing placeholder until 
 first; any future caller that reaches `RpcConnection.SendAsync` gets `ObjectDisposedException` instead of
 `RpcConnectionLostException`.
 
+> **Disposition: FIXED** (`e1dd8ef82`). `RpcConnection.SendAsync` now throws the typed
+> `RpcConnectionLostException` (carrying serverId/endpoint) when disposed — a disposed
+> connection is only reachable as the between-attempts routing placeholder, so the typed
+> loss contract is the truthful one. Unit-tested in `ReconnectionPolicyUnitTests`.
+
 ### L6 — Documentation drift
 
 `src/Rpc/docs/CONNECTION-RESILIENCE.md` links `openspec/changes/add-client-reconnection/proposal.md`,
 which moved to `openspec/changes/archive/2026-07-10-add-client-reconnection/` in `88da2fb29`. Its
 "Test coverage" section also overstates what the suite verifies (see below).
 
+> **Disposition: FIXED** (`d6c2eddff`). Link points at the archive path; the test-coverage
+> section now itemizes each suite's actual coverage (including the two suites added by this
+> fix pass) and lists the known gaps with a pointer to ROADMAP 1.3b.
+
 ---
 
 ## Test-coverage gaps
+
+> **Fix-pass note:** rows resolved by the pass — half-open peers (H1 test committed green),
+> stopping while `Reconnecting` (M1 test), option validation (M3 unit tests), zone-mapping
+> pruning at the unit level (M4). Still open and tracked in ROADMAP 1.3b: initial `Connecting`
+> lifecycle, contract-mismatch on reconnect, "SHALL NOT engage for initial attempts",
+> reconnect-storm jitter decorrelation, multi-server zone retention end-to-end, and the M6
+> concurrent re-registration scenario. The async-enumerable row is void until ROADMAP 1.8
+> (requirement struck with H3).
 
 Every published requirement mapped against `test/Rpc/`:
 
