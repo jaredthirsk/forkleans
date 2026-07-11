@@ -38,7 +38,7 @@ namespace Granville.Rpc.Hosting
                     ?? new RpcClientMultiplexerOptions();
                 var logger = provider.GetRequiredService<ILogger<RpcClientMultiplexer>>();
                 
-                return new RpcClientMultiplexer(options, provider, logger);
+                return new RpcClientMultiplexer(options, logger);
             });
             
             return services;
@@ -63,7 +63,7 @@ namespace Granville.Rpc.Hosting
                 var logger = provider.GetRequiredService<ILogger<RpcClientMultiplexer>>();
                 var routingStrategy = routingStrategyFactory(provider);
                 
-                var multiplexer = new RpcClientMultiplexer(options, provider, logger);
+                var multiplexer = new RpcClientMultiplexer(options, logger);
                 multiplexer.SetRoutingStrategy(routingStrategy);
                 
                 return multiplexer;
@@ -138,7 +138,7 @@ namespace Granville.Rpc.Hosting
                 var logger = provider.GetRequiredService<ILogger<RpcClientMultiplexer>>();
                 var zoneStrategy = provider.GetRequiredService<ZoneBasedRoutingStrategy>();
                 
-                var multiplexer = new RpcClientMultiplexer(options, provider, logger);
+                var multiplexer = new RpcClientMultiplexer(options, logger);
                 multiplexer.SetRoutingStrategy(zoneStrategy);
                 
                 // Register servers from DI
@@ -168,7 +168,7 @@ namespace Granville.Rpc.Hosting
                 
                 configure?.Invoke(serviceStrategy);
                 
-                var multiplexer = new RpcClientMultiplexer(options, provider, logger);
+                var multiplexer = new RpcClientMultiplexer(options, logger);
                 multiplexer.SetRoutingStrategy(serviceStrategy);
                 
                 // Register servers from DI
@@ -198,7 +198,7 @@ namespace Granville.Rpc.Hosting
                 
                 configure?.Invoke(compositeStrategy);
                 
-                var multiplexer = new RpcClientMultiplexer(options, provider, logger);
+                var multiplexer = new RpcClientMultiplexer(options, logger);
                 multiplexer.SetRoutingStrategy(compositeStrategy);
                 
                 // Register servers from DI

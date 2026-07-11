@@ -22,7 +22,6 @@ namespace Granville.Rpc.Multiplexing
         private IGrainRoutingStrategy _routingStrategy;
         private readonly RpcClientMultiplexerOptions _options;
         private readonly ConcurrentDictionary<string, RpcClientConnection> _connections;
-        private readonly IServiceProvider _serviceProvider;
         private readonly SemaphoreSlim _connectionLock;
         private IRoutingContext _routingContext;
         private readonly Timer _healthCheckTimer;
@@ -30,14 +29,33 @@ namespace Granville.Rpc.Multiplexing
 
         public event EventHandler<ServerHealthChangedEventArgs> ServerHealthChanged;
 
+        /// <remarks>
+        /// Takes no <see cref="IServiceProvider"/>: each per-server connection builds its own client
+        /// host and container, configured by <see cref="RpcClientMultiplexerOptions.ConfigureClient"/>.
+        /// The consuming application's container is deliberately not consulted — it need not have an
+        /// RPC client registered at all.
+        /// </remarks>
         public RpcClientMultiplexer(
             RpcClientMultiplexerOptions options,
-            IServiceProvider serviceProvider,
             ILogger<RpcClientMultiplexer> logger)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _options = options ?? throw new ArgumentNullException(nameof(options));
-            _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+
+            // ConfigureClient is what selects the transport for each per-server client, and the RPC
+            // client stack registers no default one. Check it here rather than at first connect:
+            // both registration paths report connection failures as a log line only (EagerConnect
+            // swallows, RegisterServer is fire-and-forget), so a misconfiguration caught later
+            // surfaces as an unrelated "server is not connected yet" error at the first GetGrain.
+            if (_options.ConfigureClient is null)
+            {
+                throw new ArgumentException(
+                    "RpcClientMultiplexerOptions.ConfigureClient is not set, so the multiplexer cannot build a " +
+                    "client for any server: the RPC client stack registers no default transport. Set it when " +
+                    "registering the multiplexer, e.g. options.ConfigureClient = rpc => rpc.UseLiteNetLib();",
+                    nameof(options));
+            }
+
             _routingStrategy = new DefaultRoutingStrategy(_logger); // Default strategy
             _connections = new ConcurrentDictionary<string, RpcClientConnection>();
             _connectionLock = new SemaphoreSlim(1, 1);
@@ -70,7 +88,7 @@ namespace Granville.Rpc.Multiplexing
                     return false;
                 }
 
-                var connection = new RpcClientConnection(server, _serviceProvider, _options, _logger);
+                var connection = new RpcClientConnection(server, _options, _logger);
                 _connections[server.ServerId] = connection;
                 
                 // Eagerly connect if configured
@@ -420,6 +438,41 @@ namespace Granville.Rpc.Multiplexing
             return client.GetGrain<TGrainInterface>(primaryKey, keyExtension, grainClassNamePrefix);
         }
 
+        /// <inheritdoc />
+        public async Task<IAddressable> GetGrainAsync(GrainId grainId)
+        {
+            var client = await GetClientForGrainAsync(typeof(IAddressable), grainId.ToString());
+            return client.GetGrain(grainId);
+        }
+
+        /// <inheritdoc />
+        public async Task<IAddressable> GetGrainAsync(GrainId grainId, GrainInterfaceType interfaceType)
+        {
+            var client = await GetClientForGrainAsync(typeof(IAddressable), grainId.ToString());
+            return client.GetGrain(grainId, interfaceType);
+        }
+
+        /// <inheritdoc />
+        public async Task<IGrain> GetGrainAsync(Type grainInterfaceType, Guid grainPrimaryKey)
+        {
+            var client = await GetClientForGrainAsync(grainInterfaceType, grainPrimaryKey.ToString());
+            return client.GetGrain(grainInterfaceType, grainPrimaryKey);
+        }
+
+        /// <inheritdoc />
+        public async Task<IGrain> GetGrainAsync(Type grainInterfaceType, long grainPrimaryKey)
+        {
+            var client = await GetClientForGrainAsync(grainInterfaceType, grainPrimaryKey.ToString());
+            return client.GetGrain(grainInterfaceType, grainPrimaryKey);
+        }
+
+        /// <inheritdoc />
+        public async Task<IGrain> GetGrainAsync(Type grainInterfaceType, string grainPrimaryKey)
+        {
+            var client = await GetClientForGrainAsync(grainInterfaceType, grainPrimaryKey);
+            return client.GetGrain(grainInterfaceType, grainPrimaryKey);
+        }
+
         /// <summary>
         /// Routes to a server and awaits its connection without ever blocking a thread. Shared by
         /// the GetGrainAsync overloads.
@@ -481,7 +534,7 @@ namespace Granville.Rpc.Multiplexing
         {
             if (serverDescriptor == null) throw new ArgumentNullException(nameof(serverDescriptor));
             
-            var connection = new RpcClientConnection(serverDescriptor, _serviceProvider, _options, _logger);
+            var connection = new RpcClientConnection(serverDescriptor, _options, _logger);
             
             if (_connections.TryAdd(serverDescriptor.ServerId, connection))
             {

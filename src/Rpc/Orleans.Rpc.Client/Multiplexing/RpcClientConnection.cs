@@ -13,10 +13,16 @@ namespace Granville.Rpc.Multiplexing
     /// <summary>
     /// Manages a single RPC client connection to a server.
     /// </summary>
+    /// <remarks>
+    /// Each connection builds its own generic host, and therefore its own DI container, configuration
+    /// sources, serializer and logging pipeline. A client multiplexing across N servers consequently
+    /// runs N complete hosts and invokes <see cref="RpcClientMultiplexerOptions.ConfigureClient"/>
+    /// once per host. That is the current cost of per-server transport isolation; it is the main
+    /// thing to revisit if multiplexer startup time or memory becomes a concern.
+    /// </remarks>
     internal sealed class RpcClientConnection : IAsyncDisposable
     {
         private readonly IServerDescriptor _serverDescriptor;
-        private readonly IServiceProvider _serviceProvider;
         private readonly RpcClientMultiplexerOptions _options;
         private readonly ILogger _logger;
         private readonly SemaphoreSlim _connectionLock;
@@ -31,12 +37,10 @@ namespace Granville.Rpc.Multiplexing
 
         public RpcClientConnection(
             IServerDescriptor serverDescriptor,
-            IServiceProvider serviceProvider,
             RpcClientMultiplexerOptions options,
             ILogger logger)
         {
             _serverDescriptor = serverDescriptor ?? throw new ArgumentNullException(nameof(serverDescriptor));
-            _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
             _options = options ?? throw new ArgumentNullException(nameof(options));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _connectionLock = new SemaphoreSlim(1, 1);
@@ -100,6 +104,8 @@ namespace Granville.Rpc.Multiplexing
                     }
                 }
 
+                // Normally already rejected by RpcClientMultiplexer's constructor; re-checked here
+                // because RpcClientMultiplexerOptions is mutable after construction.
                 if (_options.ConfigureClient is null)
                 {
                     throw new InvalidOperationException(

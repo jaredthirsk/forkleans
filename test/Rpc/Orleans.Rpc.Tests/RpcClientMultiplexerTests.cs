@@ -30,7 +30,18 @@ namespace Granville.Rpc.Tests
     {
         private static ILogger<RpcClientMultiplexer> NullLogger() => NullLogger<RpcClientMultiplexer>.Instance;
 
-        private static IServiceProvider EmptyServices() => new ServiceCollection().BuildServiceProvider();
+        /// <summary>Options with the required ConfigureClient set. Tests that never actually connect
+        /// still need it: it is validated at construction (see
+        /// <see cref="ConstructingWithoutConfigureClient_ThrowsAnActionableError"/>).</summary>
+        private static RpcClientMultiplexerOptions Options(bool healthChecks = false) => new()
+        {
+            EnableHealthChecks = healthChecks,
+            ConfigureClient = rpc =>
+            {
+                rpc.UseLiteNetLib();
+                rpc.Services.AddSerializer(s => s.AddAssembly(typeof(IHelloGrain).Assembly));
+            }
+        };
 
         private sealed class FakeServer : IServerDescriptor
         {
@@ -58,7 +69,7 @@ namespace Granville.Rpc.Tests
         [Fact]
         public async Task GetGrain_StringKeyOverload_FailsFastInsteadOfBlocking_WhenServerNotConnected()
         {
-            var mux = new RpcClientMultiplexer(new RpcClientMultiplexerOptions(), EmptyServices(), NullLogger());
+            var mux = new RpcClientMultiplexer(Options(), NullLogger());
             await mux.RegisterServerAsync(new FakeServer()); // EagerConnect defaults to false
 
             var sw = Stopwatch.StartNew();
@@ -79,7 +90,7 @@ namespace Granville.Rpc.Tests
         [Fact]
         public async Task GetGrain_ThrowsClearException_WhenRoutingStrategyIsGenuinelyAsynchronous()
         {
-            var mux = new RpcClientMultiplexer(new RpcClientMultiplexerOptions(), EmptyServices(), NullLogger());
+            var mux = new RpcClientMultiplexer(Options(), NullLogger());
             await mux.RegisterServerAsync(new FakeServer());
             mux.SetRoutingStrategy(new DelayedRoutingStrategy());
 
@@ -94,14 +105,18 @@ namespace Granville.Rpc.Tests
         }
 
         /// <summary>
-        /// WP-F-1 Finding 2 (fixed): every typed-key sync GetGrain call shape must have an async
-        /// counterpart, since the sync overloads' fail-fast message tells callers to "use the
-        /// async grain APIs instead". Guards against a new sync overload being added without one.
+        /// WP-F-1 Finding 2 / WP-F-2 N3 (fixed): <em>every</em> sync GetGrain call shape must have an
+        /// async counterpart, since the sync overloads' fail-fast message tells callers to "use the
+        /// async grain APIs instead". WP-F-1's version of this guard was scoped to the generic
+        /// overloads only, which let the five untyped GetGrain shapes keep pointing at an async API
+        /// that did not exist for them. It is now unscoped: a new sync overload cannot be added
+        /// without one.
         /// </summary>
         [Fact]
         public void IRpcClientMultiplexer_EveryGetGrainCallShape_HasAnAsyncCounterpart()
         {
             static string Shape(System.Reflection.MethodInfo m) =>
+                (m.IsGenericMethodDefinition ? "<T>" : "") +
                 string.Join(",", m.GetParameters().Select(p => p.ParameterType.Name));
 
             var asyncShapes = typeof(IRpcClientMultiplexer).GetMethods()
@@ -109,15 +124,14 @@ namespace Granville.Rpc.Tests
                 .Select(Shape)
                 .ToHashSet();
 
-            // Only the generic (TGrainInterface-typed) overloads are in scope: the untyped
-            // GetGrain(Type, key) / GetGrain(GrainId, GrainInterfaceType) shapes are reflection
-            // helpers, not the application-facing API the exception message points at.
             var syncShapes = typeof(IRpcClientMultiplexer).GetMethods()
-                .Where(m => m.Name == "GetGrain" && m.IsGenericMethodDefinition)
+                .Where(m => m.Name == "GetGrain")
                 .ToList();
 
-            Assert.True(syncShapes.Count > 1,
+            Assert.True(syncShapes.Count(m => m.IsGenericMethodDefinition) > 1,
                 "Expected multiple typed-key GetGrain overloads (string/Guid/long/compound).");
+            Assert.True(syncShapes.Any(m => !m.IsGenericMethodDefinition),
+                "Expected the untyped GetGrain(Type, key) / GetGrain(GrainId, ...) overloads to be in scope.");
 
             var uncovered = syncShapes.Where(m => !asyncShapes.Contains(Shape(m))).Select(Shape).ToList();
             Assert.True(uncovered.Count == 0,
@@ -153,17 +167,7 @@ namespace Granville.Rpc.Tests
                     .Build();
                 await serverHost.StartAsync();
 
-                var options = new RpcClientMultiplexerOptions
-                {
-                    EnableHealthChecks = false,
-                    ConfigureClient = rpc =>
-                    {
-                        rpc.UseLiteNetLib();
-                        rpc.Services.AddSerializer(s => s.AddAssembly(typeof(IHelloGrain).Assembly));
-                    }
-                };
-
-                mux = new RpcClientMultiplexer(options, EmptyServices(), NullLogger());
+                mux = new RpcClientMultiplexer(Options(), NullLogger());
                 await mux.RegisterServerAsync(new FakeServer { ServerId = "s1", HostName = "127.0.0.1", Port = port });
 
                 // The server is real and reachable, but was never eagerly connected — the sync
@@ -188,29 +192,97 @@ namespace Granville.Rpc.Tests
         }
 
         /// <summary>
-        /// The transport is not optional and the framework registers no default one, so a
-        /// multiplexer configured without ConfigureClient must say exactly that, rather than
-        /// surfacing an opaque "unable to resolve IRpcTransportFactory" DI activation error.
+        /// WP-F-2 N3 (fixed): the untyped GetGrain(Type, key) shapes now have async counterparts
+        /// too, and they are not merely declared — this drives GetGrainAsync(Type, string) against
+        /// the same live server and completes a real call through the returned reference.
         /// </summary>
         [Fact]
-        public async Task ConnectingWithoutConfigureClient_ThrowsAnActionableError()
+        public async Task GetGrainAsync_UntypedTypeAndStringKeyOverload_ConnectsAndCompletesARealCall()
         {
-            var mux = new RpcClientMultiplexer(
-                new RpcClientMultiplexerOptions { EnableHealthChecks = false }, EmptyServices(), NullLogger());
+            const int port = 11914;
+            IHost serverHost = null;
+            RpcClientMultiplexer mux = null;
             try
             {
-                await mux.RegisterServerAsync(new FakeServer());
+                serverHost = Host.CreateDefaultBuilder()
+                    .ConfigureLogging(l => { l.ClearProviders(); l.AddConsole(); l.SetMinimumLevel(LogLevel.Warning); })
+                    .UseOrleansRpc(rpc =>
+                    {
+                        rpc.ConfigureEndpoint(port);
+                        rpc.UseLiteNetLib();
+                        rpc.AddAssemblyContaining<HelloGrain>()
+                           .AddAssemblyContaining<IHelloGrain>();
+                    })
+                    .Build();
+                await serverHost.StartAsync();
 
-                var ex = await Assert.ThrowsAsync<InvalidOperationException>(
-                    () => mux.GetGrainAsync<IHelloGrain>("player-1"));
+                mux = new RpcClientMultiplexer(Options(), NullLogger());
+                await mux.RegisterServerAsync(new FakeServer { ServerId = "s1", HostName = "127.0.0.1", Port = port });
 
-                Assert.Contains("ConfigureClient", ex.Message);
-                Assert.Contains("UseLiteNetLib", ex.Message);
+                var grain = await mux.GetGrainAsync(typeof(IHelloGrain), "untyped-player");
+                var reply = await ((IHelloGrain)grain).SayHello("untyped");
+                Assert.Contains("untyped", reply);
             }
             finally
             {
-                await mux.DisposeAsync();
+                if (mux != null) await mux.DisposeAsync();
+                if (serverHost != null) { try { await serverHost.StopAsync(); } catch { } serverHost.Dispose(); }
             }
+        }
+
+        /// <summary>
+        /// WP-F-2 N4 (fixed): the transport is not optional and the framework registers no default
+        /// one, so a multiplexer built without ConfigureClient must fail loudly at construction.
+        /// It used to be checked only at first connect, where both registration paths swallow the
+        /// exception into a log line — leaving the caller to hit an unrelated "not connected yet"
+        /// error at their first GetGrain, which tells them to enable EagerConnect they already have.
+        /// </summary>
+        [Fact]
+        public void ConstructingWithoutConfigureClient_ThrowsAnActionableError()
+        {
+            var ex = Assert.Throws<ArgumentException>(() => new RpcClientMultiplexer(
+                new RpcClientMultiplexerOptions { EnableHealthChecks = false }, NullLogger()));
+
+            Assert.Contains("ConfigureClient", ex.Message);
+            Assert.Contains("UseLiteNetLib", ex.Message);
+        }
+
+        /// <summary>
+        /// Same check through the DI entry point an adopter actually uses: registering the
+        /// multiplexer without ConfigureClient must fail when it is resolved, not silently produce
+        /// a multiplexer that can never connect.
+        /// </summary>
+        [Fact]
+        public void ResolvingFromDiWithoutConfigureClient_ThrowsAnActionableError()
+        {
+            var services = new ServiceCollection()
+                .AddLogging()
+                .AddRpcClientMultiplexer()
+                .BuildServiceProvider();
+
+            var ex = Assert.Throws<ArgumentException>(() => services.GetRequiredService<IRpcClientMultiplexer>());
+            Assert.Contains("ConfigureClient", ex.Message);
+        }
+
+        /// <summary>
+        /// WP-F-1 Finding 6 / WP-F-2's caveat on it: DisposeAsync was only ever exercised as test
+        /// teardown, which proves it does not throw — not that it disposes. This asserts the
+        /// multiplexer is actually disposed afterwards, and that a subsequent synchronous Dispose()
+        /// (the IDisposable path) is a safe no-op rather than a double-teardown.
+        /// </summary>
+        [Fact]
+        public async Task DisposeAsync_DisposesTheMultiplexer_AndASubsequentDisposeIsSafe()
+        {
+            var mux = new RpcClientMultiplexer(Options(), NullLogger());
+            await mux.RegisterServerAsync(new FakeServer());
+
+            await mux.DisposeAsync();
+
+            Assert.Throws<ObjectDisposedException>(() => mux.GetRegisteredServers());
+            Assert.Throws<ObjectDisposedException>(() => mux.GetGrain<IHelloGrain>("player-1"));
+
+            mux.Dispose();              // IDisposable path after IAsyncDisposable: must not throw
+            await mux.DisposeAsync();   // and must stay idempotent
         }
     }
 }

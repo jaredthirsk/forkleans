@@ -115,9 +115,19 @@ namespace Granville.Rpc.Multiplexing
         IAddressable GetGrain(GrainId grainId);
 
         /// <summary>
+        /// Async equivalent of <see cref="GetGrain(GrainId)"/>.
+        /// </summary>
+        Task<IAddressable> GetGrainAsync(GrainId grainId);
+
+        /// <summary>
         /// Gets an untyped grain reference with interface type.
         /// </summary>
         IAddressable GetGrain(GrainId grainId, GrainInterfaceType interfaceType);
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain(GrainId, GrainInterfaceType)"/>.
+        /// </summary>
+        Task<IAddressable> GetGrainAsync(GrainId grainId, GrainInterfaceType interfaceType);
 
         /// <summary>
         /// Gets a grain reference by type and GUID key.
@@ -125,15 +135,30 @@ namespace Granville.Rpc.Multiplexing
         IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey);
 
         /// <summary>
+        /// Async equivalent of <see cref="GetGrain(Type, Guid)"/>.
+        /// </summary>
+        Task<IGrain> GetGrainAsync(Type grainInterfaceType, Guid grainPrimaryKey);
+
+        /// <summary>
         /// Gets a grain reference by type and integer key.
         /// </summary>
         IGrain GetGrain(Type grainInterfaceType, long grainPrimaryKey);
 
         /// <summary>
+        /// Async equivalent of <see cref="GetGrain(Type, long)"/>.
+        /// </summary>
+        Task<IGrain> GetGrainAsync(Type grainInterfaceType, long grainPrimaryKey);
+
+        /// <summary>
         /// Gets a grain reference by type and string key.
         /// </summary>
         IGrain GetGrain(Type grainInterfaceType, string grainPrimaryKey);
-        
+
+        /// <summary>
+        /// Async equivalent of <see cref="GetGrain(Type, string)"/>.
+        /// </summary>
+        Task<IGrain> GetGrainAsync(Type grainInterfaceType, string grainPrimaryKey);
+
         // Context management
         /// <summary>
         /// Sets the routing context for grain requests.
