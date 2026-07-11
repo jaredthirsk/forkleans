@@ -75,14 +75,17 @@ The fork's server DI used Orleans' internal `GrainReferenceRuntime` +
 `GrainReferenceActivatorProvider` + `UntypedGrainReferenceActivatorProvider` for
 `RpcGrainFactory`-created references (grain-to-grain calls inside an RPC server). All three are
 internal. Replacement: a server-side `IGrainReferenceRuntime` implementation
-(`RpcServerGrainReferenceRuntime`) that dispatches through the server's local `RpcCatalog`
-activation path (same-process invoke, mirroring what the deleted Orleans plumbing did via
-`RpcRuntimeClient.SendRequest` — which threw `NotImplementedException`, i.e. server-side
-grain-to-grain references never worked in the fork either). To stay behavior-faithful and
-low-risk, the server registers the RPC activator provider creating plain `GrainReference`s
-bound to that runtime; the runtime throws the same "use RPC transport directly"
-`NotSupportedException` the fork produced when actually invoked. (Making server-side
-grain-to-grain calls work is future scope; this change must not silently promise it.)
+(`RpcServerGrainReferenceRuntime`) whose invoke methods throw a clear "RPC servers dispatch
+incoming requests directly; use the RPC transport" `NotSupportedException` — behavior-faithful
+to the fork, where the deleted Orleans plumbing reached `RpcRuntimeClient.SendRequest`, which
+threw `NotImplementedException`, i.e. server-side grain-to-grain references never worked in
+the fork either. (Making server-side grain-to-grain calls work is future scope; this change
+must not silently promise it.) The server registers the RPC activator provider, which creates
+proxy-backed references (so `GetGrain<T>` stays typed) stamped with the manifest interface
+version and the grain's `Unordered` property, mirroring Orleans' provider *(validation-1 F5
+fix)*; a typed reference whose interface has no generated proxy fails with an actionable error
+naming the interface and pointing at code generation, instead of yielding a wrong-typed plain
+reference that surfaces as `InvalidCastException` at the call site *(validation-1 F6 fix)*.
 
 ### D-5. `GrainReference.Runtime` check and Orleans fallback removed
 
@@ -91,8 +94,9 @@ instances RPC constructed (proxy dispatch goes through `Shared.Runtime`), so the
 `reference.Runtime != this` internal-property check is dead-by-construction on the invoke path:
 the RPC path is taken unconditionally. The fallback delegation to Orleans' internal
 `GrainReferenceRuntime` (client `Cast` of non-RPC interfaces, misrouted invokes) is deleted;
-`Cast` of a non-RPC interface through the RPC runtime throws `NotSupportedException` naming the
-interface and pointing at the Orleans client. This removes the last `GrainReference.Runtime`
+`Cast` binds through the RPC-owned keyed activator (see D-12) — on the client, an interface
+with no generated proxy falls back to a plain `RpcGrainReference` (with a logged warning); on
+the server it throws the D-4 actionable error. This removes the last `GrainReference.Runtime`
 access (spike P3 row "better: eliminate").
 
 ### D-6. Manifest building: own `RpcManifestProvider`, no `SiloManifestProvider` base
@@ -133,15 +137,15 @@ Client (`DefaultRpcClientServices`):
 | Orleans `GrainFactory` (unkeyed + keyed) + `IInternalGrainFactory` | internal | via `InternalGrainFactory` | replace with own `RpcGrainFactory` (D-1) |
 | `InterfaceToImplementationMappingCache` | internal | no (client) | delete |
 | Orleans `GrainReferenceRuntime` | internal | fallback (D-5) | delete |
-| `GrainReferenceActivatorProvider`, `UntypedGrainReferenceActivatorProvider` | internal | fallback activation | delete (RPC provider only) |
+| `GrainReferenceActivatorProvider`, `UntypedGrainReferenceActivatorProvider` | internal | **yes** — pre-fork they were the working fallback for grain interfaces without `"Rpc"` in the name (they bound the container's `IGrainReferenceRuntime`, which resolved to the RPC runtime, so those references dispatched over RPC correctly — the original "fallback activation → delete" rationale was wrong, validation-1 F1) | delete, and make the RPC provider bind every grain/interface pair through the keyed activator (D-12) so no name heuristic remains |
 | `OrleansRpcProviderAdapter : RpcProvider` | internal base | proxy lookup | replace (D-3) |
-| `IGrainCancellationTokenRuntime`/`GrainCancellationTokenRuntime` (×2 dupes) | internal | no | delete |
+| `IGrainCancellationTokenRuntime`/`GrainCancellationTokenRuntime` (×2 dupes) | internal | **yes, lazily** — Orleans' `[RegisterSerializer]` `GrainCancellationTokenCodec` is activated through `CodecProvider`'s `ActivatorUtilities` path on first (de)serialization of a `GrainCancellationToken` and requires this registration (the original "no" cell missed the lazy-codec path, validation-1 F2) | delete + register `GrainCancellationTokenNotSupportedCodec` in `TypeManifestOptions.FieldCodecs` on both hosts: `GrainCancellationToken` is explicitly unsupported over RPC with an actionable `NotSupportedException` (use `CancellationToken`; see D-13) |
 | `ClientProviderRuntime` / `IProviderRuntime` | internal | no | delete |
 | `MessageFactory` | internal | no | delete |
 | `TypeNameGrainPropertiesProvider` | internal | no (client builds no manifest) | delete |
 | `GrainVersionManifest` | internal | reference activation | replace (D-7) |
 | `DefaultGrainTypeOptionsProvider` | internal | **yes** — `GrainTypeOptions.Interfaces` feeds handshake contract validation (`OutsideRpcClient.GetLocalGrainInterfacesById`); caught by `AdversarialDispatchTests.Server_Published_Contract_Hash_Keys_Align_With_Client_Local_Keys` | replace with own `RpcClientGrainTypeOptionsProvider` |
-| `MigrationContext.SerializationHooks` | internal | no | delete |
+| `MigrationContext.SerializationHooks` | internal | no live consumer, but the same lazy-codec path as `IGrainCancellationTokenRuntime` applies: asking `CodecProvider` for a `MigrationContext` codec fails with a DI error (validation-1 F9) | delete — accepted: RPC has no dehydration/rehydration path, the RPC *server* never registered it even pre-fork, and nothing in an RPC process serializes `MigrationContext` |
 | `GrainTypeResolver`, `AttributeGrainTypeProvider`, `GrainBindingsResolver`, options formatters (`ConfigureFormatter<>` calls), `Configure<TypeManagementOptions>` | public | no client-side consumer | delete (dead registrations/config, D3 policy) |
 | `OnDeserializedCallbacks`, `OrleansJsonSerializer` + configurator, `GrainInterfaceTypeResolver` + attribute provider, `GrainReferenceActivator`, keyed manifest/resolver, `GrainPropertiesResolver` | public | various | keep |
 
@@ -202,6 +206,50 @@ a `DefineConstants` addition tied to the property.
   type names are identical — `OrleansCodeGen.<AssemblyNameSansDots>` — so the
   `Metadata_GranvilleRpcAbstractions` force-load keeps working); fork build keeps
   `Granville.Orleans.Sdk`.
+
+### D-12. Explicit reference binding via a keyed activator (validation-1 fix pass, F1/F4)
+
+Reference binding is explicit and never name-based. Each RPC host registers a **keyed
+(`"rpc"`) `GrainReferenceActivator`** (public type, public ctor) constructed with exactly the
+RPC activator provider; `RpcGrainFactory`, the RPC reference runtimes, and every RPC-internal
+resolution use the keyed activator and concrete RPC runtime types. The RPC activator provider
+binds every grain/interface pair (proxy-backed when a generated proxy exists in
+`TypeManifestOptions.InterfaceProxies` — the fork-era `"Rpc"`-substring heuristic is deleted).
+No RPC `IGrainReferenceActivatorProvider` and no RPC `IGrainReferenceRuntime` is registered as
+an unkeyed service, so an Orleans client/silo in the same container can never see RPC
+providers inside its own activator chain, and RPC reference dispatch can never accidentally
+bind an Orleans runtime: the keyed-DI boundary decides ownership. Residual coexistence
+surface: the unkeyed `GrainReferenceActivator` (and `IGrainFactory`) remain `TryAdd`-aliased
+to the RPC ones for standalone hosts (public Orleans components such as `OrleansJsonSerializer`
+resolve them lazily), so in a co-hosted process whichever system registers first owns the
+unkeyed aliases — first-registration-wins, same class of hazard as the fork era, resolved for
+real by ROADMAP 2.4's keyed-only/standalone-mode cleanup.
+
+### D-13. `GrainCancellationToken`: explicitly unsupported (validation-1 fix pass, F2)
+
+Chosen: **explicit unsupported-with-clear-error**, not an accessor/`DispatchProxy` bridge for
+the internal `IGrainCancellationTokenRuntime`. Rationale: a bridge would restore only
+*serialization* — cancellation propagation runs over Orleans' `ICancellationSourcesExtension`
+grain-extension messaging, which does not exist over RPC transports (and the fork's server
+never registered the extension), so a token carried over RPC could never cancel anything;
+restoring fork-era behavior would restore a silent trap. Both hosts add
+`GrainCancellationTokenNotSupportedCodec` to `TypeManifestOptions.FieldCodecs` (which takes
+precedence over the `Serializers`-discovered Orleans codec in `CodecProvider`), producing a
+`NotSupportedException` that names the type and directs consumers to plain
+`CancellationToken`. **For WP-P's cancellation design:** RPC cancellation is
+`CancellationToken`-based end-to-end; if WP-P ever wants `GrainCancellationToken`
+compatibility, it needs both a codec (single documented internal registration via the
+accessor shim, self-check covered) *and* an RPC-native propagation channel — the codec alone
+is not support.
+
+### D-14. Two-flavor package identity (validation-1 fix pass, F3)
+
+Until WP-K deletes the fork flavor, the default (stock) build packs as
+`$(VersionPrefix).$(GranvilleRevision)-stock` while `UseGranvilleOrleans=true` keeps the plain
+`x.y.z.N` version the published fork packages and the Shooter pin use. The two flavors differ
+in TFM and in their entire Orleans dependency closure, so they must never share an id+version
+(NuGet's global cache keys on id+version and would silently serve whichever was extracted
+first). WP-K drops the suffix when the stock packages become the only flavor.
 
 ## Risks / Trade-offs
 

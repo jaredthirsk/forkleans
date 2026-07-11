@@ -40,8 +40,8 @@ from "grant us access" into "bless this ~1-API surface".
   - The `GrainReference.Runtime` internal-property identity check and the fallback delegation to
     Orleans' internal `GrainReferenceRuntime` are removed: RPC's `IGrainReferenceRuntime` is only
     ever invoked through `GrainReferenceShared` instances RPC itself created, so the RPC path is
-    taken unconditionally; casting a non-RPC interface through the RPC runtime now fails fast
-    with a clear exception instead of half-working via Orleans plumbing.
+    taken unconditionally; `Cast` binds through the RPC-owned activator (server-side, a
+    proxy-less interface fails with an actionable error naming the interface).
 - **`OrleansInternals` accessor shim**: one static class using `[UnsafeAccessor]` /
   `[UnsafeAccessorType]` for the irreducible remainder — `RuntimeContext.SetExecutionContext` /
   `ResetExecutionContext` / `Current` — plus a startup self-check that fails loudly (exception
@@ -70,11 +70,22 @@ from "grant us access" into "bless this ~1-API surface".
   - Grain timers in RPC mode: previously registered Orleans' internal `TimerRegistry` whose
     timers could not fire correctly (RPC's `IGrainContext.Scheduler` throws); now
     `IGrainRuntime.TimerRegistry` throws `NotSupportedException` with a clear message.
-  - `GrainCancellationToken` plumbing (internal `IGrainCancellationTokenRuntime` /
-    `CancellationSourcesExtension`): registrations deleted; RPC cancellation uses plain
-    `CancellationToken` (per WP-B) — `GrainCancellationToken` was never supported over RPC.
-  - Non-`Rpc`-named grain interfaces in standalone RPC mode: previously fell through to
-    Orleans' internal reference-activator providers (whose references only half-worked over the
-    RPC transport); those internal providers can no longer be registered, so the RPC activator
-    provider (which keeps its `"Rpc"`-in-the-name coexistence heuristic) is the only provider
-    and unmatched interfaces now fail at reference creation with a clear error.
+  - **BREAKING:** `GrainCancellationToken` can no longer be serialized over RPC. Orleans' own
+    codec is activated lazily and requires the internal `IGrainCancellationTokenRuntime` the
+    RPC hosts no longer register, so both hosts register an explicit
+    `GrainCancellationTokenNotSupportedCodec` that throws `NotSupportedException` with
+    guidance to use plain `CancellationToken` (per WP-B). In the fork the token *did*
+    serialize (the registrations existed), but its cancellation never propagated over RPC —
+    propagation runs over Orleans' `ICancellationSourcesExtension` grain-extension messaging,
+    which RPC transports lack and whose server-side extension the fork never registered — so
+    fork-era "support" was a silent trap, not a working feature. *(Validation-1 F2 fix;
+    decision recorded for WP-P's cancellation design.)*
+  - Grain-reference binding is now explicit and name-agnostic *(validation-1 F1 fix)*: each
+    RPC host owns a keyed (`"rpc"`) `GrainReferenceActivator` containing exactly the RPC
+    activator provider, which binds every grain/interface pair (proxy-backed when a generated
+    proxy exists). The fork-era `"Rpc"`-in-the-name heuristic is gone; in Orleans-coexistence
+    hosts the keyed-DI boundary — never type names — decides which system binds a reference,
+    and no RPC provider or reference runtime is registered as an unkeyed service that could
+    capture references inside an Orleans host's activator. Requesting a typed server-side
+    reference whose interface has no generated proxy fails with an actionable error naming
+    the interface and pointing at code generation.

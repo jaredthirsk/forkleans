@@ -27,6 +27,57 @@ build configuration.
 - **THEN** the same sources compile against `Granville.Orleans.*` packages, preserving the
   forked distribution channel until it is retired
 
+#### Scenario: The two build flavors never share a package identity
+
+- **WHEN** a `src/Rpc` project is packed in the default (stock) flavor
+- **THEN** the produced package version carries a `-stock` prerelease suffix, distinct from the
+  plain `x.y.z.N` version the fork flavor produces, so neither flavor can overwrite the other
+  in a feed or in the NuGet global cache
+
+### Requirement: Grain-reference binding is explicit and name-agnostic
+
+RPC grain-reference binding SHALL NOT depend on type-name conventions. Each RPC host SHALL own
+a keyed (`"rpc"`) `GrainReferenceActivator` containing exactly the RPC activator provider,
+which binds every grain/interface pair; in Orleans-coexistence hosts the keyed-DI boundary
+decides which system binds a reference, and no RPC reference-activation provider or reference
+runtime SHALL be registered as an unkeyed service.
+
+#### Scenario: Conventionally-named interfaces bind and dispatch
+
+- **WHEN** a standalone RPC client calls `GetGrain<T>` for a grain interface with no `"Rpc"`
+  substring anywhere in its fully-qualified name (e.g. `MyApp.Grains.IOrderGrain`)
+- **THEN** a proxy-backed RPC reference is created and its calls dispatch over the RPC
+  transport
+
+#### Scenario: Typed server-side reference without a generated proxy fails actionably
+
+- **WHEN** server-side code requests a typed grain reference for an interface that has no
+  code-generated proxy in `TypeManifestOptions.InterfaceProxies`
+- **THEN** reference creation fails with an error that names the interface and points at
+  Orleans code generation, rather than returning a reference that does not implement the
+  requested interface
+
+#### Scenario: Server-side references carry manifest metadata
+
+- **WHEN** server-side code creates a typed grain reference
+- **THEN** the reference carries the interface's `[Version]` from the RPC manifest and the
+  grain's `Unordered` property, matching Orleans' reference-activation semantics
+
+### Requirement: GrainCancellationToken is explicitly unsupported
+
+Serializing or deserializing a `GrainCancellationToken` over Granville RPC SHALL fail with a
+`NotSupportedException` that names the type and directs the consumer to plain
+`System.Threading.CancellationToken`, rather than failing with a dependency-injection error.
+(Orleans' own codec requires the internal `IGrainCancellationTokenRuntime`; RPC cancellation
+is `CancellationToken`-based.)
+
+#### Scenario: Clear error instead of a DI failure
+
+- **WHEN** an RPC client or server serializes a grain call argument of type
+  `GrainCancellationToken`
+- **THEN** the call fails with a `NotSupportedException` recommending `CancellationToken`, not
+  an `InvalidOperationException` about resolving `IGrainCancellationTokenRuntime`
+
 ### Requirement: Orleans internal access confined to an audited accessor shim
 
 All access to Orleans-internal APIs SHALL be confined to a single `OrleansInternals` static

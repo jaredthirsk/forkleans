@@ -1,3 +1,5 @@
+Fix commits: 6fa13e4b2..694e30331
+
 # Validation 1 — adversarial review of the fork exit (WP-R / ROADMAP 2.1b)
 
 **Change:** `exit-orleans-fork`
@@ -5,6 +7,41 @@
 **Reviewer:** automated adversarial pass, 2026-07-11
 **Grounding docs:** `openspec/changes/exit-orleans-fork/{proposal,design,tasks}.md`,
 `granville/docs/FORK-EXIT-SPIKE.md` (incl. Sanity-check notes)
+
+## Fix-pass disposition (2026-07-11)
+
+Every finding was independently re-verified before any change: F1, F2, and F9 were reproduced
+with a scratch console app against the real RPC client container (identical output to the
+proofs below); F3 was reproduced structurally by packing `Orleans.Rpc.Abstractions` in both
+flavors; F4–F8, F10, F11 were confirmed by code inspection against the cited lines. No finding
+was disputed — the review's claims all held.
+
+| Finding | Disposition |
+|---|---|
+| F1 (HIGH, `"Rpc"`-name contract) | **Fixed.** The substring heuristic is deleted, and per the fix-pass addendum the deleted Orleans fallback was *not* restored in kind: binding is now explicit — each host owns a keyed (`"rpc"`) `GrainReferenceActivator` containing exactly the RPC provider, which binds every grain/interface pair (proxy-backed when a generated proxy exists); coexistence relies on the keyed-DI boundary, never type names (design D-12). No RPC provider or reference runtime is registered unkeyed anymore. Regression-tested end-to-end with `TestApp.Contracts.IPlainNamedGrain` (no `"Rpc"` anywhere in the fq name): `ReferenceBindingTests.PlainNamed_Interface_Binds_And_Dispatches_EndToEnd` + the `GetGrain<T>(GrainId)` deserialization-shaped path. |
+| F2 (HIGH, `GrainCancellationToken` DI failure) | **Fixed** — option (b), explicit unsupported-with-clear-error (design D-13). Both hosts register `GrainCancellationTokenNotSupportedCodec` via `TypeManifestOptions.FieldCodecs` (which deterministically overrides the `Serializers`-discovered Orleans codec in `CodecProvider.ConsumeMetadata`); (de)serialization now throws `NotSupportedException` naming the type and pointing at `CancellationToken`. Rationale for (b) over an accessor bridge: a bridge restores only serialization — propagation runs over `ICancellationSourcesExtension` silo messaging RPC lacks (and the fork's server never registered the extension), so fork-era behavior was a silent trap, not support. Moved to the proposal's BREAKING list; the false "never supported" assertion and the D-8 row are corrected; choice recorded for WP-P's cancellation design in D-13. The copier path was also probed: `DeepCopier.Copy(token)` works (no DI failure), so only the codec needed intercepting. Test: `ReferenceBindingTests.GrainCancellationToken_Fails_With_Clear_Unsupported_Error`. |
+| F3 (HIGH, package identity collision) | **Fixed.** Stock-flavor packs now carry a `-stock` prerelease suffix (`src/Rpc/Directory.Build.props`, design D-14): `dotnet pack` default → `Granville.Rpc.*.9.1.2.204-stock.nupkg` with `Microsoft.Orleans.* 9.1.2` deps and `lib/net10.0`; `-p:UseGranvilleOrleans=true` → plain `9.1.2.204` with `Granville.Orleans.*` deps, unchanged for the Shooter pin. Verified by packing `Orleans.Rpc.Abstractions` both ways and diffing the nuspecs. WP-K drops the suffix when it deletes the fork flavor. |
+| F4 (MEDIUM, co-hosted DI hijack) | **Fixed for the two cited vectors; residual hazard documented and deferred to ROADMAP 2.4.** The always-true `RpcServerGrainReferenceActivatorProvider` is no longer registered as an unkeyed `IGrainReferenceActivatorProvider` (it lives only inside the keyed activator), and `RpcServerGrainReferenceRuntime` is no longer registered as the unkeyed `IGrainReferenceRuntime` (concrete + keyed `"rpc"` only) — so an RPC-server-first registration order can no longer install a throwing runtime or a greedy provider into an Orleans host's activator chain. Residual: the unkeyed `GrainReferenceActivator`/`IGrainFactory` `TryAdd` aliases remain first-registration-wins for standalone-host compatibility (public Orleans components resolve them lazily); that ordering hazard is written down in design D-12 and is ROADMAP 2.4's scope (keyed-only when Orleans present, fail-fast diagnostic). |
+| F5 (MEDIUM, version/`Unordered` dropped server-side) | **Fixed.** The server activator provider now stamps `GrainReferenceShared` with the manifest interface version (new server-side `RpcInterfaceVersionProvider`, keyed-manifest-backed) and `InvokeMethodOptions.Unordered` from the grain's `unordered` property, mirroring Orleans' `GrainReferenceActivatorProvider` (via `TryGetGrainProperties`, so unknown grain types stay `None` instead of throwing). Test: `ReferenceBindingTests.ServerSide_Reference_Carries_Manifest_Interface_Version` (`[Version(3)]`). Note: the *client* stamping `InvokeMethodOptions.None` is pre-existing fork behavior (the fork-era client RPC provider also used `None` for every `"Rpc"`-named interface), not a regression of this change; both options remain wire-latent as the finding says. |
+| F6 (MEDIUM, wrong-typed reference on missing proxy) | **Fixed.** A typed server-side reference request whose interface has no generated proxy now throws `InvalidOperationException` naming the interface and grain type and pointing at Orleans code generation, instead of returning an `RpcServerGrainReference` that surfaces as `InvalidCastException` at the call site. Untyped (default-interface) references keep the plain activator. Test: `ReferenceBindingTests.ServerSide_Missing_Proxy_Fails_With_Actionable_Error`. |
+| F7 (LOW, silent `DeleteObjectReference`) | **Fixed.** `DeleteObjectReference` now throws `NotSupportedException` like `CreateObjectReference` in all three implementations (client `RpcGrainFactory`, server `RpcGrainFactory`, `RpcClusterClient`), matching design D-1. Test: `ReferenceBindingTests.Observer_Apis_Throw_NotSupported_On_Both_Halves`. |
+| F8 (LOW, design.md vs code) | **Fixed (docs).** D-4's "dispatches through the server's local `RpcCatalog` activation path" clause is struck (the runtime throws, as the code does); D-5 now describes the actual `Cast` behavior under the new binding model (client: proxy or plain-reference fallback; server: actionable no-proxy error). |
+| F9 (LOW, `MigrationContext.SerializationHooks`) | **Accepted / noted, per the review's own recommendation.** Reproduced alongside F2. Not fixed: RPC has no dehydration/rehydration path, the RPC server never registered the hooks even pre-fork, and nothing in an RPC process serializes `MigrationContext`. The D-8 row now records the lazy-codec caveat so the audit method's blind spot is documented; F2+F9 were confirmed as the complete set of `[RegisterSerializer]`/`[SerializationCallbacks]` casualties by the review's own sweep. |
+| F10 (LOW, commit-message claim) | **Recorded; not amendable.** The commit message of `f69d4bf01` is history and cannot be corrected in place. The accurate record is this review + this disposition: `Orleans.sln` has zero compile errors under SDK 10 but fails NuGet audit (`NU1902`/`NU1903`, MessagePack) in `src/Orleans.Serialization.MessagePack` and `test/Benchmarks` under `TreatWarningsAsErrors=true` — pre-existing at `404b33974`, unrelated to the fork exit. Fixing the audit failures is upstream-hygiene work outside this change's scope. |
+| F11 (LOW, `Updates` iterator hangs without a token) | **Accepted / noted, per the review's own recommendation.** Behavior-faithful to the fork's never-updating `AsyncEnumerable<T>` configuration and currently dead code (no consumer of `IClusterManifestProvider.Updates` in `src/Rpc` or any Orleans type RPC registers). WP-P's streaming rework owns this path; revisit there if `Updates` gains a consumer. |
+
+Regression tests for the fix pass live in `test/Rpc/Orleans.Rpc.Tests/ReferenceBindingTests.cs`
+(with `TestApp.Contracts.IPlainNamedGrain` / `TestApp.Grains.PlainNamedGrain` deliberately
+outside any `"Rpc"`-containing namespace, so the suite is no longer structurally blind to F1's
+class of bug). Full `test/Rpc` suite re-run against stock packages as the fix-pass gate:
+`Granville.Rpc.Tests` **132 passed / 2 failed / 1 skipped of 135 total** (129 baseline + 6 new)
+— the 2 failures are exactly the two documented environment-flaky reconnection tests
+(`Exhausted_Attempts_Transition_To_Failed_And_Clean_Up`,
+`Failed_Event_Is_Not_Raised_Before_The_Cleanup_It_Announces`) with their known signature
+(`Failed` never fires within 60 s because UDP connects to the dead port don't fail fast on this
+box; per the recorded baseline they flip between passing and failing across runs on identical
+code) — `Orleans.Rpc.Security.Tests` **12/12**. The fork flavor (`UseGranvilleOrleans=true`)
+re-verified to compile, and both pack flavors inspected (F3).
 
 ## Verdict
 

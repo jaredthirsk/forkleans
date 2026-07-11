@@ -61,3 +61,19 @@
 - [x] 7.1 Update `FORK-EXIT-SPIKE.md` dispositions (done for probe rows) and
   `src/Rpc/docs/` where they reference deleted types.
 - [x] 7.2 Mark WP-R Stage 1 done in `granville/docs/AI-PROMPTS-2026-07.md`.
+
+## 8. Validation-1 fix pass (reviews/validation-1.md)
+- [x] 8.1 F1: delete the `"Rpc"`-substring binding heuristic; keyed (`"rpc"`)
+  `GrainReferenceActivator` on both hosts with the RPC provider binding every pair (D-12);
+  no unkeyed RPC provider/runtime registrations (also covers F4's hijack vectors).
+- [x] 8.2 F2: `GrainCancellationTokenNotSupportedCodec` registered via
+  `TypeManifestOptions.FieldCodecs` on both hosts (D-13); D-8 row and proposal corrected.
+- [x] 8.3 F3: stock-flavor packs carry a `-stock` prerelease suffix (D-14).
+- [x] 8.4 F5: server references stamped with manifest `[Version]` + `Unordered` (server
+  `RpcInterfaceVersionProvider`).
+- [x] 8.5 F6: typed server reference without a proxy fails with an actionable error.
+- [x] 8.6 F7: `DeleteObjectReference` throws `NotSupportedException` (both factories +
+  `RpcClusterClient`).
+- [x] 8.7 F8: design D-4/D-5 corrected to match the code.
+- [x] 8.8 Regression tests: `ReferenceBindingTests` + plain-named test grain
+  (`TestApp.Contracts.IPlainNamedGrain`); full `test/Rpc` suite green on stock packages.

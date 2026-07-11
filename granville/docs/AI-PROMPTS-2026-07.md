@@ -1134,6 +1134,8 @@ stage can find them without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** All 11 findings independently re-verified (F1/F2/F9 reproduced with a live repro, none disputed) and dispositioned in `validation-1.md` (fix commits `6fa13e4b2..694e30331`): F1 fixed per the addendum — keyed ("rpc") `GrainReferenceActivator` binds every resolvable interface, no name heuristics, coexistence = keyed-DI boundary (kills F4's hijack vectors too); F2 = explicit unsupported-with-clear-error codec (choice recorded for WP-P in design D-13); F3 = stock packs get `-stock` suffix; F5/F6/F7/F8 fixed; F9/F10/F11 recorded; 6 regression tests added (incl. a deliberately non-"Rpc"-named grain); stock gate 132 passed / 2 known-flaky / 1 skipped of 135 + Security 12/12, fork flavor compiles.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
