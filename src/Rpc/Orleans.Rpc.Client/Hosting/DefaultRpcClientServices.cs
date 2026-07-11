@@ -159,6 +159,13 @@ namespace Granville.Rpc.Hosting
                 // Register VoidTaskResult codec as a safety net
                 serializer.Services.AddSingleton<IFieldCodec<object>, Granville.Rpc.Serialization.VoidTaskResultCodec>();
             });
+
+            // GrainCancellationToken is explicitly unsupported over RPC (use CancellationToken):
+            // override Orleans' codec — whose activation needs the internal
+            // IGrainCancellationTokenRuntime — with one that throws an actionable error.
+            // FieldCodecs entries take precedence over Serializers-discovered codecs.
+            services.Configure<TypeManifestOptions>(options =>
+                options.FieldCodecs.Add(typeof(Granville.Rpc.Serialization.GrainCancellationTokenNotSupportedCodec)));
             services.AddSingleton<ITypeNameFilter, AllowGranvilleTypes>();
             services.AddSingleton<OnDeserializedCallbacks>();
             services.AddSingleton<IPostConfigureOptions<OrleansJsonSerializerOptions>, ConfigureOrleansJsonSerializerOptions>();
