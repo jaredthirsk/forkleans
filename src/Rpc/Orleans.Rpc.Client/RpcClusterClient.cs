@@ -170,7 +170,7 @@ namespace Granville.Rpc
         public void DeleteObjectReference<TGrainObserverInterface>(IGrainObserver obj)
             where TGrainObserverInterface : IGrainObserver
         {
-            // Not supported in RPC mode
+            throw new NotSupportedException("Grain observers are not supported in RPC mode");
         }
 
         /// <inheritdoc />

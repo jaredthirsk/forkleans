@@ -63,9 +63,7 @@ namespace Granville.Rpc
 
         /// <inheritdoc />
         public void DeleteObjectReference<TGrainObserverInterface>(IGrainObserver obj) where TGrainObserverInterface : IGrainObserver
-        {
-            // Not supported in RPC mode; nothing to delete.
-        }
+            => throw new NotSupportedException("Grain observers are not supported in RPC mode");
 
         /// <inheritdoc />
         public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey)
