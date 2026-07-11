@@ -38,9 +38,13 @@ namespace Granville.Rpc
         }
 
         /// <summary>
-        /// Adds or updates a connection to a server.
+        /// Adds or updates a connection to a server. Zone mappings are not touched here: they
+        /// are owned by <see cref="RefreshServerZoneMappings"/>, which reconciles (prunes as
+        /// well as adds) against each handshake acknowledgment. This method used to take an
+        /// optional insert-only zone id — exactly the non-pruning trap validation-1 M4 was
+        /// about — with no remaining caller using it (validation-2 V2-5).
         /// </summary>
-        public async Task AddConnectionAsync(string serverId, RpcConnection connection, int? zoneId = null)
+        public async Task AddConnectionAsync(string serverId, RpcConnection connection)
         {
             if (connection == null)
             {
@@ -76,15 +80,7 @@ namespace Granville.Rpc
                     }
                 }
 
-                // Update zone mapping if provided
-                if (zoneId.HasValue)
-                {
-                    _zoneToServerMapping[zoneId.Value] = serverId;
-                    _logger.LogInformation("Mapped zone {ZoneId} to server {ServerId}", zoneId.Value, serverId);
-                }
-
-                _logger.LogInformation("Added connection to server {ServerId} (zone: {ZoneId})", 
-                    serverId, zoneId?.ToString() ?? "none");
+                _logger.LogInformation("Added connection to server {ServerId}", serverId);
             }
             finally
             {
@@ -109,11 +105,15 @@ namespace Granville.Rpc
 
         /// <summary>
         /// Reconciles the zone mappings claimed by one server against a fresh handshake
-        /// acknowledgment: zones the server no longer claims are removed, its claimed zones are
-        /// added or updated, and mappings pointing at <em>other</em> servers are applied
-        /// additively (this server is only authoritative for itself). Without the pruning, a
-        /// server that restarts owning a different zone would leave its old zone mapped to it,
-        /// and zone-targeted requests would land on a server that no longer serves that zone -
+        /// acknowledgment: the zones it claims (its own claimed zone id plus any entries in its
+        /// reported mapping that point at itself) are added or updated, and zones it no longer
+        /// claims are removed. A server is authoritative only for itself: entries in its ack
+        /// that point at <em>other</em> servers are ignored — applying them additively would
+        /// let server S re-point zone Z at server T with nothing ever reconciling it, the same
+        /// never-pruned trap in cross-server form (validation-2 V2-5; the RPC server does not
+        /// currently populate the cross-server mapping at all). Without the pruning, a server
+        /// that restarts owning a different zone would leave its old zone mapped to it, and
+        /// zone-targeted requests would land on a server that no longer serves that zone -
         /// silently (validation-1 M4).
         /// </summary>
         /// <param name="serverId">The server whose handshake acknowledgment is being applied.</param>
@@ -152,11 +152,9 @@ namespace Granville.Rpc
                 }
             }
 
-            UpdateZoneMappings(zoneToServerMapping);
-
-            if (claimedZoneId.HasValue)
+            foreach (var zoneId in claimed)
             {
-                _zoneToServerMapping[claimedZoneId.Value] = serverId;
+                _zoneToServerMapping[zoneId] = serverId;
             }
 
             if (pruned > 0 || claimed.Count > 0)

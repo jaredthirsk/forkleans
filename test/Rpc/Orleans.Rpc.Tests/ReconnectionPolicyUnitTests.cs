@@ -152,7 +152,8 @@ namespace Granville.Rpc.Tests
         public async Task Refresh_Prunes_Zones_The_Server_No_Longer_Claims()
         {
             using var manager = CreateManager();
-            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111), zoneId: 1);
+            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111));
+            manager.UpdateZoneMappings(new Dictionary<int, string> { [1] = "s1" });
 
             Assert.Equal("s1", manager.GetZoneMappings()[1]);
 
@@ -168,7 +169,8 @@ namespace Granville.Rpc.Tests
         public async Task Refresh_Retains_Zones_The_Server_Still_Claims()
         {
             using var manager = CreateManager();
-            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111), zoneId: 1);
+            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111));
+            manager.UpdateZoneMappings(new Dictionary<int, string> { [1] = "s1" });
 
             manager.RefreshServerZoneMappings("s1", claimedZoneId: 1,
                 zoneToServerMapping: new Dictionary<int, string> { [1] = "s1", [7] = "s1" });
@@ -182,8 +184,9 @@ namespace Granville.Rpc.Tests
         public async Task Refresh_Does_Not_Touch_Other_Servers_Mappings()
         {
             using var manager = CreateManager();
-            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111), zoneId: 1);
-            await manager.AddConnectionAsync("s2", CreateConnection("s2", 2222), zoneId: 2);
+            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111));
+            await manager.AddConnectionAsync("s2", CreateConnection("s2", 2222));
+            manager.UpdateZoneMappings(new Dictionary<int, string> { [1] = "s1", [2] = "s2" });
 
             // s1's refresh claims zone 3 and reports s2 still owning zone 2; s2's mapping must
             // survive untouched and s1's stale zone 1 must go.
@@ -197,11 +200,31 @@ namespace Granville.Rpc.Tests
         }
 
         [Fact]
+        public async Task Refresh_Ignores_Claims_An_Ack_Makes_About_Other_Servers()
+        {
+            using var manager = CreateManager();
+            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111));
+            await manager.AddConnectionAsync("s2", CreateConnection("s2", 2222));
+            manager.UpdateZoneMappings(new Dictionary<int, string> { [2] = "s2" });
+
+            // s1's ack asserts zone 2 belongs to s3 and zone 9 to s2. A server is authoritative
+            // only for itself (validation-2 V2-5): neither cross-server claim may be applied —
+            // an applied re-point would never be reconciled by any later refresh.
+            manager.RefreshServerZoneMappings("s1", claimedZoneId: 1,
+                zoneToServerMapping: new Dictionary<int, string> { [1] = "s1", [2] = "s3", [9] = "s2" });
+
+            var mappings = manager.GetZoneMappings();
+            Assert.Equal("s1", mappings[1]);
+            Assert.Equal("s2", mappings[2]);
+            Assert.False(mappings.ContainsKey(9));
+        }
+
+        [Fact]
         public async Task Refresh_With_No_Claimed_Zones_Prunes_All_Of_That_Servers_Zones()
         {
             using var manager = CreateManager();
-            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111), zoneId: 1);
-            manager.UpdateZoneMappings(new Dictionary<int, string> { [5] = "s1", [6] = "s2" });
+            await manager.AddConnectionAsync("s1", CreateConnection("s1", 1111));
+            manager.UpdateZoneMappings(new Dictionary<int, string> { [1] = "s1", [5] = "s1", [6] = "s2" });
 
             // A restart into a zone-less configuration: the ack carries no zone information.
             manager.RefreshServerZoneMappings("s1", claimedZoneId: null, zoneToServerMapping: null);
@@ -219,7 +242,7 @@ namespace Granville.Rpc.Tests
         {
             using var manager = CreateManager();
             await Assert.ThrowsAsync<ArgumentNullException>(
-                () => manager.AddConnectionAsync("s1", null, zoneId: 1));
+                () => manager.AddConnectionAsync("s1", null));
         }
 
         // ---- Disposed placeholder connection (validation-1 L5) ----
