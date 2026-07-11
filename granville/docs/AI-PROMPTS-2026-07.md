@@ -15,6 +15,9 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
   skip the rest of that package's stages and move to the next package.
 - If round 2 validation still has real findings, stop — do not paste a "round 3" prompt (none is
   provided, deliberately). Bring it to a human spec conversation per the fix-loop rule.
+- Each stage prompt ends by telling the session to mark itself done in this file (a
+  `**Status: done.** ...` line under its stage) — `granville/scripts/next-prompt.ps1` relies on
+  those markers to find the next pending stage. If a session forgets, add the line by hand.
 - No commit-range placeholders need filling in. Every stage that reviews commits is told to
   find them itself via `git log --oneline`, and every fix-pass stage is told to prepend a
   `Fix commits: <first>..<last>` line to the top of the review file it edits, so the next
@@ -23,8 +26,7 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
 Status as of 2026-07-10: **WP-A, WP-B, WP-C are complete** (see each package's status lines).
 **WP-E is complete and closed** — all five stages ran; round-2's one finding (V2-1) was confirmed
 and fixed; dispositions in `openspec/changes/add-activation-semantics/reviews/validation-2.md`.
-**WP-D is mid-flight: Stages 1–3 are done; Stage 4 (re-validate, round 2) is the next prompt to
-run.** The change was archived before validation ran, so WP-D's review files live under
+**WP-D is mid-flight: Stages 1–4 are done; Stage 5 (fix pass, round 2) is the next prompt to run** (round-2 found V2-1, confirmed). The change was archived before validation ran, so WP-D's review files live under
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/` — the Stage 3–5 prompts
 below already point there. After WP-D closes, next per the calendar: WP-F or WP-G. Two new
 packages were added 2026-07-10 for the new ROADMAP items: **WP-P (1.8 streaming rework)** and
@@ -591,6 +593,15 @@ findings verbatim to
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-2.md`.
 --
 
+**Status: done.** All 16 round-1 dispositions verified, no regressions; 4 new findings —
+V2-1 (Medium-High: after `Failed`, a zone-targeted request is silently executed by a different
+zone's server — same misrouting M4 fixed for the reconnect window), V2-2 (rejected transport
+connect reported as success), V2-3 (`Connected` event raised outside the state lock), V2-4
+(`StopAsync` bounded wait ignores its token). Report at the path above; the report and the
+reviewer's 4 new test files (`ZoneRetentionTests.cs`, `FreshChaosProbes.cs`,
+`ReconnectionLossDuringAttemptTests.cs`, `ShutdownLatencyProbes.cs`) were left **untracked** —
+Stage 5 commits them. Stage 5 IS needed (V2-1 confirmed).
+
 ---
 
 ## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
@@ -606,7 +617,10 @@ of done: code + tests passing + a short summary of what changed and what you ver
 Fix pass for WP-D, round 2 — this is the last automated round before this goes to a
 human spec conversation, so be thorough. Read
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-2.md`
-and the disposition history in `validation-1.md` (same directory). For each round-2
+and the disposition history in `validation-1.md` (same directory). The validation-2
+report and the reviewer's new test files
+(`test/Rpc/Orleans.Rpc.Tests/{ZoneRetentionTests,FreshChaosProbes,ReconnectionLossDuringAttemptTests,ShutdownLatencyProbes}.cs`)
+are untracked in the working tree — commit them as part of this pass. For each round-2
 finding: independently verify before
 changing anything; reproduce with a failing test or mark disputed with reasoning; fix
 confirmed findings with tests. Update `validation-2.md` in place with dispositions.
@@ -614,6 +628,8 @@ Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -793,6 +809,8 @@ for more. Replace zone detection with an `IZoneProvider` abstraction the host re
 (`GetAwaiter().GetResult()` on routing paths) with proper async flow. Gate: `grep -ri
 shooter src/Rpc/` returns nothing; Shooter sample still builds and zone routing still
 works.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -813,6 +831,8 @@ coverage for `IZoneProvider`. Build the solution, run the test suite under `test
 and write at least two new tests that attempt to break the change. Report findings
 ranked by severity; do not fix anything unless I ask. Save your full findings verbatim
 to `granville/docs/reviews/WP-F-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -838,6 +858,8 @@ finding: fixed / rejected (why) / deferred (where tracked). Commit in logical ch
 Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
 SHAs of the commits you just made) to the top of the review file you just edited, so the
 next stage can find them without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -858,6 +880,8 @@ for regressions, re-run the Shooter zone-routing check, and do one more adversar
 as if this were a first review. Report anything that doesn't hold up; if all
 dispositions verify and no new issues appear, say so plainly. Save your full findings
 verbatim to `granville/docs/reviews/WP-F-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -881,6 +905,8 @@ with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-F-2.md` to a human
@@ -913,6 +939,8 @@ against our target frameworks. Deliverable: `granville/docs/FORK-EXIT-SPIKE.md` 
 table (API → reachable? → mechanism → caveats), the prototype under `granville/test/`,
 and a go/no-go recommendation with migration outline and effort estimate. Web research
 is allowed and encouraged for runtime feature status.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -930,6 +958,8 @@ outline is plausible given what WP-K (build machinery consolidation) and WP-H (O
 hold up? No file output needed — a direct response is fine unless you find something
 worth recording, in which case append it to `granville/docs/FORK-EXIT-SPIKE.md` under a
 "Sanity-check notes" section.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 *(No fix/re-validate rounds for this package — it's a research deliverable, not shipped code. If
@@ -968,6 +998,8 @@ escalation to a Fable 5 session); update `VersionPrefix` to 10.2.x and reset
 `test/Rpc/` passing, then the shim generation working. Finally write
 `granville/scripts/sync-upstream.ps1` + a checklist doc capturing the routine (ROADMAP
 2.3). Do NOT merge to main — leave the branch for review.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -986,6 +1018,8 @@ package contents old-vs-new (flag any unexpected type/member disappearance), and
 undocumented upstream file changes). Report anything broken, undocumented, or missing
 ranked by severity; do not fix anything unless I ask. Save your full findings verbatim
 to `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1014,6 +1048,8 @@ in logical chunks on the `orleans-10-upgrade` branch (do not merge to main). The
 prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs
 of the commits you just made) to the top of the review file you just edited, so the next
 stage can find them without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1035,6 +1071,8 @@ gate. Report anything that doesn't hold up; if all dispositions verify and both
 solutions build clean with tests green, say so plainly and state that the branch is
 ready for human review before merge. Save your full findings verbatim to
 `openspec/changes/upgrade-orleans-10/reviews/validation-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1058,6 +1096,8 @@ Update `validation-2.md` in place with dispositions. Commit in logical chunks (d
 merge to main). Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line
 (the actual short SHAs of the commits you just made) to the top of the review file you
 just edited, so the next stage can find them without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -1094,6 +1134,8 @@ constructor-injection vs post-construction `ConsumeServices()` patterns (CLAUDE.
 on circular dependencies). Update the Shooter sample and `Differences-from-Orleans.md`.
 Tests: Orleans-then-RPC, RPC-then-Orleans, and standalone registration orders all
 resolve the correct services.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1113,6 +1155,8 @@ on ambiguous registration and confirm it does NOT false-positive on the three do
 supported orders. Build the solution, run the test suite under `test/Rpc/`. Report
 findings ranked by severity; do not fix anything unless I ask. Save your full findings
 verbatim to `granville/docs/reviews/WP-I-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1137,6 +1181,8 @@ the disposition of every finding. Commit in logical chunks. Then prepend a `Fix 
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1155,6 +1201,8 @@ holds, check for regressions, and try one more DI registration-order combination
 own as if this were a first review. Report anything that doesn't hold up; if all
 dispositions verify and no new issues appear, say so plainly. Save your full findings
 verbatim to `granville/docs/reviews/WP-I-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1178,6 +1226,8 @@ with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-I-2.md` to a human
@@ -1209,6 +1259,8 @@ Change sample package pins from exact revisions (e.g. `9.1.2.203`) to tolerant r
 — in a pristine `git worktree`, run only `bootstrap.ps1` and confirm HelloRpc runs; fix
 everything that gets in the way; document any genuinely unavoidable prerequisite (e.g.
 Aspire workload) in the README it prints.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1228,6 +1280,8 @@ never seen this repo. Then, having gotten it running, review
 instructive, free of debugging cruft? Report findings ranked by severity; do not fix
 anything unless I ask. Save your full findings verbatim to
 `granville/docs/reviews/WP-J-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1253,6 +1307,8 @@ Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1270,6 +1326,8 @@ confirm each previously reported friction point is actually gone. Report any rem
 or new friction. If the experience was smooth end-to-end and nothing from round 1
 recurred, say so plainly. Save your full findings verbatim to
 `granville/docs/reviews/WP-J-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1291,6 +1349,8 @@ disposition history in `WP-J-1.md`. Fix confirmed remaining friction points; upd
 Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
 SHAs of the commits you just made) to the top of the review file you just edited, so the
 next stage can find them without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real friction: stop. Bring `WP-J-2.md` to a human conversation — a
@@ -1324,6 +1384,8 @@ the committed `.exe`); reconcile the `Directory.Build.targets` variants story
 (`.original`/`.compatibility`/`.pack`) into documented, selectable configurations rather
 than file-swapping. Prove the consolidated pipeline by producing packages and running
 WP-J's `bootstrap.ps1` from clean.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1344,6 +1406,8 @@ any missing files, types, or metadata. Confirm nothing under `historical/` is si
 still depended on by a live script (grep for cross-references). Report findings ranked
 by severity; do not fix anything unless I ask. Save your full findings verbatim to
 `granville/docs/reviews/WP-K-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1368,6 +1432,8 @@ Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1386,6 +1452,8 @@ the most recent commits made since the prior review). Re-run every canonical scr
 for regressions, and diff package contents once more. Report anything that doesn't hold
 up; if everything verifies clean, say so plainly. Save your full findings verbatim to
 `granville/docs/reviews/WP-K-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1407,6 +1475,8 @@ disposition history in `WP-K-1.md`. Fix confirmed remaining findings; update
 Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
 SHAs of the commits you just made) to the top of the review file you just edited, so the
 next stage can find them without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-K-2.md` to a human
@@ -1438,6 +1508,8 @@ bug-diary/historical docs under `historical/`; refresh `src/Rpc/README.md` (stal
 July-2025 benchmark framing, Quick Start code accuracy) and sample READMEs; ensure
 `granville/README.md` status section reflects Phase 1–2 outcomes. Alpha honesty: every
 user-facing doc states what is and isn't Orleans semantics and current limitations.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1459,6 +1531,8 @@ changed). Confirm the alpha-honesty requirement: limitations and Orleans-semanti
 differences are stated plainly, not buried. Report findings ranked by severity; do not
 fix anything unless I ask. Save your full findings verbatim to
 `granville/docs/reviews/WP-L-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1483,6 +1557,8 @@ disposition of every finding. Commit in logical chunks. Then prepend a `Fix comm
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1500,6 +1576,8 @@ recent commits made since the prior review). Re-verify every claim in the touche
 against code/tests once more, independent of the round-1 list. Report anything still
 unverifiable or stale; if everything checks out, say so plainly. Save your full findings
 verbatim to `granville/docs/reviews/WP-L-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1521,6 +1599,8 @@ with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real issues: stop. Bring `WP-L-2.md` to a human conversation. Remember:
@@ -1552,6 +1632,8 @@ logging and reflection probes. (3) Chase remaining criticals (client hang 42–4
 zone-transition deadlock) using `granville/samples/Rpc/docs/` debugging guides; use the
 `sh:*` skills to run and analyze. Goal: `run-tests.sh --simple` green + a 15-minute
 3-bot soak with zero deadlocks/hangs in logs.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1572,6 +1654,8 @@ decomposition didn't silently drop functionality (compare behavior, not just lin
 count). Report findings ranked by severity, including any issue that was marked closed
 but isn't; do not fix anything unless I ask. Save your full findings verbatim to
 `granville/docs/reviews/WP-M-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1596,6 +1680,8 @@ place with the disposition of every finding. Commit in logical chunks. Then prep
 `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the
 commits you just made) to the top of the review file you just edited, so the next stage
 can find them without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1613,6 +1699,8 @@ made since the prior review). Re-run the 15-minute 3-bot soak once more and
 `run-tests.sh --simple`. Verify each original finding's disposition holds. Report
 anything that doesn't hold up; if everything verifies clean, say so plainly. Save your
 full findings verbatim to `granville/docs/reviews/WP-M-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1634,6 +1722,8 @@ dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings (especially a still-open critical): stop.
@@ -1666,6 +1756,8 @@ multi-connection correctness; check nonce/replay handling in the AES-GCM usage. 
 proposal first (`change-id: enforce-psk-encryption`) since this changes security
 behavior. Tests: unauthenticated client is rejected; downgrade attempt fails; wrong-PSK
 fails cleanly; replayed handshake fails.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1688,6 +1780,8 @@ when it shouldn't be. Build the solution, run the test suite under `test/Rpc/`, 
 write at least two new attack-simulation tests. Report findings ranked by severity; do
 not fix anything unless I ask. Save your full findings verbatim to
 `openspec/changes/enforce-psk-encryption/reviews/validation-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1715,6 +1809,8 @@ disposition of every finding. Commit in logical chunks. Then prepend a `Fix comm
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1737,6 +1833,8 @@ independent of the round-1 list, plus the `/security-review` skill again. Report
 anything that doesn't hold up; if all dispositions verify and no new attack surface
 appears, say so plainly. Save your full findings verbatim to
 `openspec/changes/enforce-psk-encryption/reviews/validation-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1760,6 +1858,8 @@ in place with dispositions. Commit in logical chunks. Then prepend a `Fix commit
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop — do not consider this package's
@@ -1790,6 +1890,8 @@ entitlement; acknowledge maintainer support-cost concerns and propose the smalle
 viable surface (if the UnsafeAccessor spike succeeded, frame as "bless/stabilize this
 surface"). Include a short appendix mapping each requested API to what breaks without
 it. I will edit before posting — do not post anything.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1808,6 +1910,8 @@ grounding: does every claim in the draft trace back to
 `granville/docs/FORK-EXIT-SPIKE.md` or the critical review, or does it overreach? Be
 genuinely hard to convince — this is the audience the real draft has to survive. Save
 your full findings verbatim to `granville/docs/upstream-pitch/red-team-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1825,6 +1929,8 @@ or, if you believe the objection is off-base for this audience, leave a note in
 `red-team-1.md` explaining why and leave the draft as-is on that point — do not silently
 ignore an objection. Update `red-team-1.md` in place with a disposition per objection.
 Do not post anything.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1841,6 +1947,8 @@ then react to the current draft as if seeing it for the first time. Are the roun
 objections genuinely addressed, or just reworded around? Raise any new objections a
 first-time reader would have. Save your full findings verbatim to
 `granville/docs/upstream-pitch/red-team-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1855,6 +1963,8 @@ Final revision pass — this is the last automated round. Read
 `granville/docs/upstream-pitch/red-team-2.md` and the disposition history in
 `red-team-1.md`. Address remaining objections in `DRAFT-ISSUE.md` or record why you're
 leaving them, updating `red-team-2.md` in place. Do not post anything.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **After this: the draft is yours. Read it yourself regardless of how clean the red-team rounds
@@ -1901,6 +2011,8 @@ test. Tests must cover: a real grain method streaming N items to a client; concu
 streams from one client; cancellation mid-stream verified on the server side (enumerator
 disposed); server kill mid-stream faulting the consumer promptly; and eviction/stream
 interplay. Verify with the suite in `test/Rpc/`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1924,6 +2036,8 @@ kill racing reconnection. Build the solution, run the test suite under `test/Rpc
 write at least two new tests that attempt to break the change. Report findings ranked by
 severity; do not fix anything unless I ask. Save your full findings verbatim to
 `openspec/changes/rework-async-enumerable-streaming/reviews/validation-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1951,6 +2065,8 @@ Update the review file in place with the disposition of every finding: fixed / r
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1973,6 +2089,8 @@ your own over the streaming lifecycle edges as if this were a first review. Repo
 anything that doesn't hold up; if all dispositions verify and no new issues appear, say
 so plainly. Save your full findings verbatim to
 `openspec/changes/rework-async-enumerable-streaming/reviews/validation-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -1997,6 +2115,8 @@ Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -2047,6 +2167,8 @@ registration is cleaned up server-side and does not stall the grain; an unknown 
 id from the server is rejected; and the specified reconnect behavior (automatic
 re-registration or documented hook) has a test proving it. Verify with the suite in
 `test/Rpc/`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -2074,6 +2196,8 @@ under `test/Rpc/`, and write at least two new tests that attempt to break the ch
 Report findings ranked by severity; do not fix anything unless I ask. Save your full
 findings verbatim to
 `openspec/changes/add-observer-support/reviews/validation-1.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -2101,6 +2225,8 @@ tracked). Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -2122,6 +2248,8 @@ your own over the server→client dispatch path and the reconnect/registry races
 this were a first review. Report anything that doesn't hold up; if all dispositions
 verify and no new issues appear, say so plainly. Save your full findings verbatim to
 `openspec/changes/add-observer-support/reviews/validation-2.md`.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 ---
@@ -2147,6 +2275,8 @@ Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
+
+When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
