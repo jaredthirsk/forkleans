@@ -162,9 +162,18 @@ sample code these framework capabilities make deletable.
   `ConnectionTimeoutMs`), stop landing mid-reconnect-attempt (no state events after `Closed`),
   cleanup-before-`Failed`-event ordering.
 - `ReconnectionPolicyUnitTests.cs` — option validation, backoff formula and overflow
-  saturation, stale-zone pruning on handshake refresh, typed exception from a disposed
-  placeholder connection.
+  saturation, stale-zone pruning on handshake refresh (including that an ack's claims about
+  *other* servers are ignored), typed exception from a disposed placeholder connection.
+- `ZoneRetentionTests.cs` — multi-server zone routing end to end: zone-targeted fail-fast
+  during an outage, typed `RpcZoneUnavailableException` after `Failed` (no cross-zone
+  fallback), stale-zone pruning when a server restarts into a different zone.
+- `ReconnectionLossDuringAttemptTests.cs` — a transport-level loss during a reconnect attempt
+  fails that attempt instead of waiting out the handshake budget.
+- `FreshChaosProbes.cs` — cleanup-before-`Failed`-event on the reconnection-disabled path; a
+  peer that rejects the transport connect surfaces a typed connection failure.
+- `ShutdownLatencyProbes.cs` — `StopAsync`/`Dispose` latency while a loop is in backoff or an
+  attempt is in flight; `StopAsync` honors an already-cancelled shutdown token.
 
 Known gaps (tracked in ROADMAP 1.3b): no test asserts the initial `Connecting` transition,
-contract mismatch on reconnect, that reconnection never engages for initial connects, jitter
-decorrelation under a reconnect storm, or multi-server zone retention end to end.
+contract mismatch on reconnect, that reconnection never engages for initial connects, or
+jitter decorrelation under a reconnect storm.

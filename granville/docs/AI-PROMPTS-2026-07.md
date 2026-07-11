@@ -23,12 +23,14 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
   `Fix commits: <first>..<last>` line to the top of the review file it edits, so the next
   stage can locate the right commits without you doing anything.
 
-Status as of 2026-07-10: **WP-A, WP-B, WP-C are complete** (see each package's status lines).
+Status as of 2026-07-11: **WP-A, WP-B, WP-C are complete** (see each package's status lines).
 **WP-E is complete and closed** — all five stages ran; round-2's one finding (V2-1) was confirmed
 and fixed; dispositions in `openspec/changes/add-activation-semantics/reviews/validation-2.md`.
-**WP-D is mid-flight: Stages 1–4 are done; Stage 5 (fix pass, round 2) is the next prompt to run** (round-2 found V2-1, confirmed). The change was archived before validation ran, so WP-D's review files live under
+**WP-D is complete and closed** — all five stages ran; round-2's five findings (V2-1..V2-5) were
+all confirmed and fixed in the Stage 5 pass (commits `75097ddf8`..`bb9d5cf9c`); dispositions in
+the validation-2 report. The change was archived before validation ran, so WP-D's review files live under
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/` — the Stage 3–5 prompts
-below already point there. After WP-D closes, next per the calendar: WP-F or WP-G. Two new
+below already point there. Next per the calendar: WP-F or WP-G. Two new
 packages were added 2026-07-10 for the new ROADMAP items: **WP-P (1.8 streaming rework)** and
 **WP-Q (1.9 observer support)** — run WP-Q after both WP-P and WP-D close (it amends the
 `rpc-client-resilience` spec).
@@ -631,6 +633,8 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+
+**Status: done.** All five round-2 findings verified and fixed (commits `75097ddf8`..`bb9d5cf9c`; none disputed): V2-1 typed `RpcZoneUnavailableException` + new spec requirement, V2-2 typed rejected-connect failure, V2-3 per-server ordered event delivery, V2-4 stop-token flow + linked stopping CTS, V2-5 zone-mapping trap removal; reviewer's 4 test files committed (V2-1/V2-2 tests tightened); suite 120/120 + security 12/12; dispositions in `validation-2.md`.
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
 conversation rather than running a third round.**
