@@ -407,14 +407,29 @@ namespace Granville.Rpc
                 if (_activated && GrainInstance is IGrainBase grainBase)
                 {
                     // OnDeactivateAsync gets its own DeactivationTimeout budget (linked to the
-                    // trigger's token), not whatever a slow drain left over.
+                    // trigger's token) as a cooperative cancellation signal, but — like the
+                    // drain above — it is never abandoned: completing Deactivated while the hook
+                    // still runs would remove the catalog entry and let a successor activation
+                    // overlap the detached hook, breaking "at most one live activation per grain
+                    // id" (validation-2 V2-1). A hook that ignores the token delays the
+                    // successor until it finishes; server shutdown stays bounded by
+                    // RpcCatalog.OnStop's wait, not by abandoning the hook.
                     using var hookCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     hookCts.CancelAfter(_deactivationTimeout);
                     try
                     {
-                        await grainBase.OnDeactivateAsync(reason, hookCts.Token)
-                            .WaitAsync(hookCts.Token)
-                            .ConfigureAwait(false);
+                        var hookTask = grainBase.OnDeactivateAsync(reason, hookCts.Token);
+                        try
+                        {
+                            await hookTask.WaitAsync(_deactivationTimeout).ConfigureAwait(false);
+                        }
+                        catch (TimeoutException)
+                        {
+                            _logger.LogWarning(
+                                "OnDeactivateAsync for grain {GrainId} is still running after {Timeout}; waiting for it to complete",
+                                GrainId, _deactivationTimeout);
+                            await hookTask.ConfigureAwait(false);
+                        }
                     }
                     catch (Exception ex)
                     {
