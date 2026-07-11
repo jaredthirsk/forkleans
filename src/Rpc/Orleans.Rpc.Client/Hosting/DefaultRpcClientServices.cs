@@ -244,6 +244,10 @@ namespace Granville.Rpc.Hosting
             // RPC Protocol
             services.TryAddSingleton<Rpc.Protocol.RpcMessageSerializer>();
             
+            // Options validation - executed by RpcClusterClient's constructor via the
+            // IConfigurationValidator pipeline, so misconfiguration fails at startup.
+            services.AddSingleton<IConfigurationValidator, RpcClientOptionsValidator>();
+
             // Configure formatters for required options
             services.ConfigureFormatter<RpcClientOptions>();
             services.ConfigureFormatter<RpcTransportOptions>();
