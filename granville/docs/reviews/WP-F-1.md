@@ -8,7 +8,11 @@ broken at this point). **Update 2 (same day):** the DCP failure from Update 1 wa
 fixed (unrelated to D6) — see "AppHost/DCP orchestration fix (update 2)". `Shooter.AppHost` now
 starts cleanly via plain `dotnet run` and was reverified running the full multi-zone constellation
 (Silo + 4 ActionServers + Client + Bot) with no workarounds, which supersedes Update 1's
-manual-startup account as the stronger piece of evidence. The rest of this report is left as
+manual-startup account as the stronger piece of evidence. **Update 3 (same day):** a user manually
+reran plain `dotnet run` in `Shooter.AppHost` and hit an `NU1902` build failure that this report had
+only ever worked around per-invocation, not fixed — the whole `OpenTelemetry.*` package group was
+bumped 1.10.x → 1.16.0 in `Directory.Packages.props`, clearing the advisory for real (patched as of
+1.15.3) and confirmed with a fully flag-free `dotnet run`. The rest of this report is left as
 originally written; nothing in it was invalidated.
 
 Scope: CRITICAL-REVIEW-2026-07 item **D6** ("Zone routing in the framework — right idea, layering
@@ -53,9 +57,13 @@ adding any.
   `Granville.Rpc.Server.dll` contains no `IWorldSimulation`/`Shooter.ActionServer` strings. The
   local NuGet feed genuinely reflects the reviewed commit, not a stale prior build.
 - **Shooter sample build**: `Shooter.ActionServer`, `Shooter.Client`, `Shooter.Client.Common`
-  restore and build cleanly against the rebuilt packages (Release, 0 errors — one unrelated
+  restore and build cleanly against the rebuilt packages (Release, 0 errors — an unrelated
   pre-existing `NU1902` NuGet-audit-as-error on `OpenTelemetry.Exporter.OpenTelemetryProtocol`
-  had to be suppressed with `-p:WarningsNotAsErrors=NU1902`, unrelated to this change).
+  1.10.0 initially had to be worked around per-build with `-p:WarningsNotAsErrors=NU1902`; **fixed
+  for real afterward** by bumping the whole `OpenTelemetry.*` package group to 1.16.0 in
+  `Directory.Packages.props` — the advisory (GHSA-4625-4j76-fww9) is patched as of 1.15.3. Plain
+  `dotnet build`/`dotnet run` with no flags now succeed; see "AppHost/DCP orchestration fix
+  (update 2)" below, which was reverified against this fix too).
   **`Shooter.Silo` and `Shooter.AppHost` initially could not be built** — `AppHost`
   project-references `Shooter.Silo`, which needs `Microsoft.Orleans.*-granville-shim` packages
   produced by `granville/compatibility-tools/type-forwarding-generator` (`TargetFramework:
@@ -226,12 +234,15 @@ The .NET 8/9 SDKs were installed on this host after the initial review pass, whi
 `granville/compatibility-tools/type-forwarding-generator` (net8.0) and let the full sample —
 including `Shooter.Silo` and `Shooter.AppHost` — build for the first time in this environment.
 
-**Getting there required two build-machinery workarounds, neither of which touched reviewed code:**
+**Getting there initially required two workarounds, neither touching reviewed D6/RPC code (the
+first was later turned into a real fix — see below; the second remains a build-tooling gap):**
 
 1. `GranvilleSamples.sln` failed to restore on an unrelated `NU1902` NuGet-audit-as-error for
-   `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.10.0 (a known moderate-severity advisory in a
-   transitive dependency of `Shooter.ServiceDefaults`). Worked around per-build with
-   `-p:NuGetAuditMode=direct -p:WarningsNotAsErrors=NU1902`; not a WP-F/D6 issue and not fixed.
+   `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.10.0 (GHSA-4625-4j76-fww9, a known
+   moderate-severity advisory, patched as of 1.15.3). Worked around per-build at first with
+   `-p:NuGetAuditMode=direct -p:WarningsNotAsErrors=NU1902`; **fixed for real afterward** by
+   bumping the whole `OpenTelemetry.*` package group to `1.16.0` in `Directory.Packages.props` —
+   plain `dotnet build`/`dotnet run` now succeed with zero flags and zero warnings.
 2. `granville/scripts/build-shims.ps1`'s packaging step (`package-shims-direct.ps1`) skipped
    `Microsoft.Orleans.CodeGenerator`/`Microsoft.Orleans.Analyzers` shim packages with "DLL not
    found" — it looks for `Orleans.CodeGenerator.dll`/`Orleans.Analyzers.dll` under
@@ -355,6 +366,14 @@ point, no manual environment-variable overrides to route around Aspire) and is n
 confirmation for this report; the manual-startup account is kept for its additional detail (the
 `[HEALTH_MONITOR]` client-side confirmation, the two-reconnect repeatability check) but is otherwise
 superseded.
+
+At the time of the run above, the NU1902 workaround (`-p:WarningsNotAsErrors=NU1902`) was still
+needed for the build step. After the OpenTelemetry package bump (see "Verification performed"),
+`dotnet run` in `Shooter.AppHost` with **zero flags, zero environment variables, default (Debug)
+configuration** was reverified end to end — same clean startup, same four-zone assignment
+((0,0)/(1,0)/(0,1)/(1,1)) — confirming the sample now runs exactly as documented
+(`granville/samples/Rpc/CLAUDE.md`, "Using .NET Aspire (Recommended)": `cd Shooter.AppHost &&
+dotnet run`) with no caveats at all.
 
 ## Verdict
 
