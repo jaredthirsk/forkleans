@@ -20,13 +20,19 @@ for validation reports are pre-assigned so nothing needs to be improvised mid-ru
   `Fix commits: <first>..<last>` line to the top of the review file it edits, so the next
   stage can locate the right commits without you doing anything.
 
-Status as of 2026-07-09: **WP-A is complete and archived** — all five stages ran; round-2 findings
-were fixed with tests and none disputed, so no human spec conversation was needed. The change lives
-at `openspec/changes/archive/2026-07-09-replace-method-dispatch-with-invokables/` (validation
-reports under its `reviews/`; promoted specs in `openspec/specs/`). **WP-B is complete** (all five
-stages; round-2 dispositions recorded in `granville/docs/reviews/WP-B-2.md`). **WP-C is complete**
-(stages 1–4; round-2 re-validation came back clean so Stage 5 was not needed — see
-`granville/docs/reviews/WP-C-2.md`). Next per the calendar: WP-D or WP-F.
+Status as of 2026-07-10: **WP-A, WP-B, WP-C are complete** (see each package's status lines).
+**WP-E is complete and closed** — all five stages ran; round-2's one finding (V2-1) was confirmed
+and fixed; dispositions in `openspec/changes/add-activation-semantics/reviews/validation-2.md`.
+**WP-D is mid-flight: Stages 1–2 are done; Stage 3 (fix pass, round 1) is the next prompt to
+run.** The change was archived before validation ran, so WP-D's review files live under
+`openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/` — the Stage 3–5 prompts
+below already point there. After WP-D closes, next per the calendar: WP-F or WP-G. Two new
+packages were added 2026-07-10 for the new ROADMAP items: **WP-P (1.8 streaming rework)** and
+**WP-Q (1.9 observer support)** — run WP-Q after both WP-P and WP-D close (it amends the
+`rpc-client-resilience` spec).
+
+Tip: `granville/scripts/next-prompt.ps1` prints (or launches with `-Launch`) the first stage in
+this file not yet marked `**Status: done`.
 
 ---
 ---
@@ -206,6 +212,8 @@ and unreliable-attributed method on one interface observably use different trans
 channels (assert via transport-layer test hooks).
 --
 
+**Status: done.**
+
 ---
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)
@@ -225,6 +233,8 @@ classes lacks a reader/consumer. Build the solution, run the test suite under
 findings ranked by severity; do not fix anything unless I ask. Save your full findings
 verbatim to `granville/docs/reviews/WP-B-1.md`.
 --
+
+**Status: done.** Findings at the path above.
 
 ---
 
@@ -252,6 +262,8 @@ commits you just made) to the top of the review file you just edited, so the nex
 can find them without being told.
 --
 
+**Status: done.** Dispositions in WP-B-1.md.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran
@@ -272,6 +284,8 @@ Report anything that doesn't hold up; if all dispositions verify and no new issu
 appear, say so plainly. Save your full findings verbatim to
 `granville/docs/reviews/WP-B-2.md`.
 --
+
+**Status: done.** Round-2 dispositions recorded in WP-B-2.md.
 
 ---
 
@@ -295,6 +309,8 @@ with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
 --
+
+**Status: done — WP-B closed** (see WP-B-2.md dispositions).
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-B-2.md` to a human
 conversation rather than running a third round.**
@@ -440,6 +456,8 @@ made) to the top of the review file you just edited, so the next stage can find 
 without being told.
 --
 
+**Status: skipped — not needed.** Round-2 re-validation came back clean; WP-C closed.
+
 **If round 2 still surfaces real, undisputed findings: stop. Bring `WP-C-2.md` to a human
 conversation rather than running a third round.**
 
@@ -475,11 +493,16 @@ file become deletable. Gate, implement, test: kill/restart a test server mid-tra
 assert recovery; drop UDP traffic and assert state transitions.
 --
 
+**Status: done.** Commits `cf428ea38`..`2156db20f`; change archived (`88da2fb29`) to
+`openspec/changes/archive/2026-07-10-add-client-reconnection/`, spec published at
+`openspec/specs/rpc-client-resilience/spec.md`. Consumer guide:
+`src/Rpc/docs/CONNECTION-RESILIENCE.md`.
+
 ---
 
 ## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
 
-Report path: `openspec/changes/add-client-reconnection/reviews/validation-1.md`
+Report path: `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D4 and the OpenSpec change
@@ -497,6 +520,12 @@ unless I ask. Save your full findings verbatim to
 `openspec/changes/add-client-reconnection/reviews/validation-1.md`.
 --
 
+**Status: done.** 15 findings (H1–H3, M1–M6, L1–L6) at
+`openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-1.md` (archive
+path — the change was archived before the review ran). The report and the 3 deliberately-failing
+adversarial tests (`test/Rpc/Orleans.Rpc.Tests/ReconnectionAdversarialTests.cs`) were left
+**untracked** — Stage 3 commits them along with the fixes.
+
 ---
 
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
@@ -509,29 +538,38 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-D (`add-client-reconnection`). Read
+Fix pass for WP-D (`add-client-reconnection`). The change is already archived, so read
 `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-D entry and the fix loop), the
-OpenSpec change `openspec/changes/add-client-reconnection/`, and the validator report at
-`openspec/changes/add-client-reconnection/reviews/validation-1.md`. For each finding, in
-order of severity: independently verify it before changing anything — the validator can
-be wrong; reproduce the failure (write the failing test) or, if you cannot, mark it
+archived OpenSpec change `openspec/changes/archive/2026-07-10-add-client-reconnection/`
+plus the published spec `openspec/specs/rpc-client-resilience/spec.md`, and the
+validator report at
+`openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-1.md`.
+The report and the validator's adversarial tests
+(`test/Rpc/Orleans.Rpc.Tests/ReconnectionAdversarialTests.cs`, 3 tests that currently
+fail by design) are untracked in the working tree — commit them as part of this pass
+(report first, tests with the fixes that turn them green). For each finding, in order of
+severity: independently verify it before changing anything — the validator can be wrong;
+reproduce the failure (write or use the failing test) or, if you cannot, mark it
 disputed in the review file with your reasoning and move on. Fix confirmed findings with
-tests; leave out-of-scope findings untouched but record them. Update
-`openspec/changes/add-client-reconnection/reviews/validation-1.md` in place with the
-disposition of every finding: fixed / rejected (why) / deferred (where tracked). Commit
-in logical chunks. Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>`
-line (the actual short SHAs of the commits you just made) to the top of the review file
-you just edited, so the next stage can find them without being told.
+tests; leave out-of-scope findings untouched but record them (new issue file or ROADMAP
+note). If a fix changes promised behavior, update the published spec and
+`src/Rpc/docs/CONNECTION-RESILIENCE.md` to match. Update the review file in place with
+the disposition of every finding: fixed / rejected (why) / deferred (where tracked).
+Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
 --
 
 ---
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
 
-Report path: `openspec/changes/add-client-reconnection/reviews/validation-2.md`
+Report path: `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-2.md`
 
 --
-Fresh review. Read `openspec/changes/add-client-reconnection/reviews/validation-1.md`
+Fresh review. Read
+`openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-1.md`
 (now annotated with dispositions) and the fix commits (identify them yourself via `git
 log --oneline` — look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the
 fix session should have prepended to the top of the review file; if that note is
@@ -541,7 +579,8 @@ the pre-fix commit; rejected items' reasoning holds; deferred items are actually
 tracked. Then check the fixes themselves for regressions, and run your own fresh round
 of chaos scenarios as if this were a first review. Report anything that doesn't hold up;
 if all dispositions verify and no new issues appear, say so plainly. Save your full
-findings verbatim to `openspec/changes/add-client-reconnection/reviews/validation-2.md`.
+findings verbatim to
+`openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-2.md`.
 --
 
 ---
@@ -558,8 +597,9 @@ of done: code + tests passing + a short summary of what changed and what you ver
 
 Fix pass for WP-D, round 2 — this is the last automated round before this goes to a
 human spec conversation, so be thorough. Read
-`openspec/changes/add-client-reconnection/reviews/validation-2.md` and the disposition
-history in `validation-1.md`. For each round-2 finding: independently verify before
+`openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-2.md`
+and the disposition history in `validation-1.md` (same directory). For each round-2
+finding: independently verify before
 changing anything; reproduce with a failing test or mark disputed with reasoning; fix
 confirmed findings with tests. Update `validation-2.md` in place with dispositions.
 Commit in logical chunks. Then prepend a `Fix commits:
@@ -603,6 +643,9 @@ never overlap), lifecycle hook invocation, eviction under idle + non-eviction un
 load.
 --
 
+**Status: done.** Commits `45739741a`..`593f4d1ef`. Consumer guide:
+`src/Rpc/docs/ACTIVATION-SEMANTICS.md`; ROADMAP 1.5 marked done, 1.2b test-timing item closed.
+
 ---
 
 ## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
@@ -624,6 +667,8 @@ two new tests that attempt to break the change. Report findings ranked by severi
 not fix anything unless I ask. Save your full findings verbatim to
 `openspec/changes/add-activation-semantics/reviews/validation-1.md`.
 --
+
+**Status: done.** Findings at the path above.
 
 ---
 
@@ -653,6 +698,9 @@ made) to the top of the review file you just edited, so the next stage can find 
 without being told.
 --
 
+**Status: done.** Fix commits `4eea4bdd7`..`50f50cad3` (F1 confirmed and fixed — in-flight turns
+are never abandoned on deactivation); dispositions in validation-1.md.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
@@ -673,6 +721,10 @@ anything that doesn't hold up; if all dispositions verify and no new issues appe
 so plainly. Save your full findings verbatim to
 `openspec/changes/add-activation-semantics/reviews/validation-2.md`.
 --
+
+**Status: done.** All round-1 dispositions verified; one new confirmed finding (V2-1: successor
+activation could start before a non-cooperative `OnDeactivateAsync` finished) plus a latent F3
+note. Findings at the path above.
 
 ---
 
@@ -697,6 +749,11 @@ dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
 --
+
+**Status: done.** Fix commits `4173c7b62`..`49f9827ec` (V2-1 confirmed and fixed — the
+deactivation hook is now awaited unboundedly past the budget, like the drain; F3 latent note
+hardened); dispositions recorded in `239095aba`. **WP-E closed** — the change under
+`openspec/changes/add-activation-semantics/` is ready to `openspec archive`.
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
 conversation rather than running a third round.**
@@ -1799,6 +1856,298 @@ can decide it's ready.**
 ---
 ---
 
-*Generated 2026-07-08 from `granville/docs/AI-PROMPTING-PLAN-2026-07.md`. If that plan changes
-(new work packages, different model assignments), regenerate the affected package's stages here
-rather than hand-editing out of sync.*
+# WP-P · 1.8 `IAsyncEnumerable` streaming — rework and wire up
+
+`change-id: rework-async-enumerable-streaming` · `after WP-A, WP-D, WP-E` · added 2026-07-10
+
+## Stage 1 — Implement (Fable 5, high effort)
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
+
+Implement ROADMAP 1.8: make `IAsyncEnumerable<T>` grain methods actually work end to end
+over Granville RPC. Today the path is dead code: the client entry point
+(`RpcGrainReference.InvokeAsyncEnumerableMethodAsync`) has no callers, and the server
+half (`RpcConnection.HandleAsyncEnumerableRequestAsync` in
+`src/Rpc/Orleans.Rpc.Server/`) still resolves the target method by the legacy
+alphabetical method ordinal that WP-A eliminated for regular calls. OpenSpec proposal
+first (`change-id: rework-async-enumerable-streaming`) covering: method identity carried
+by the serialized invokable (or equivalent post-WP-A mechanism), never an ordinal;
+wiring the client call path so an `IAsyncEnumerable<T>`-returning interface method
+transparently streams (identify where `RpcGrainReferenceRuntime`/generated proxies must
+branch); deletion of the legacy `0x00` framing and any now-dead scaffolding; end-to-end
+cancellation semantics (consumer dispose / `WithCancellation` propagates a stop to the
+server and tears down server-side enumeration — no leaked enumerators); backpressure or
+an explicitly documented lack of it; interaction with WP-E activation semantics (does an
+active stream count as activity for idle eviction? do stream items respect serial
+turns?); and the reconnect story — streams fault with `RpcConnectionLostException` per
+the published `rpc-client-resilience` spec (MODIFY that spec's async-enumerable
+requirement if behavior changes, and note its "unreachable code" caveat is being
+removed). Update `src/Rpc/docs/` docs that call the path unimplemented. Gate, implement,
+test. Tests must cover: a real grain method streaming N items to a client; concurrent
+streams from one client; cancellation mid-stream verified on the server side (enumerator
+disposed); server kill mid-stream faulting the consumer promptly; and eviction/stream
+interplay. Verify with the suite in `test/Rpc/`.
+--
+
+---
+
+## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
+
+Report path: `openspec/changes/rework-async-enumerable-streaming/reviews/validation-1.md`
+
+--
+Read ROADMAP item 1.8 in `granville/ROADMAP.md` and the OpenSpec change
+`openspec/changes/rework-async-enumerable-streaming/`. Adversarially review commits
+(identify them yourself via `git log --oneline` — they're the most recent commits on
+this branch touching the relevant paths for this stage) against that spec. Your job is
+to find what's wrong, not to summarize what's right: hunt for correctness bugs, race
+conditions, leaked server-side enumerators, behavior the spec promises but the code
+doesn't deliver, and missing test coverage. Stress the lifecycle edges specifically:
+cancel racing item delivery, consumer abandoning the enumerable without disposing, a
+stream outliving its activation's idle-eviction window, a slow consumer versus a fast
+producer (unbounded buffering?), overloaded streaming methods, and a mid-stream server
+kill racing reconnection. Build the solution, run the test suite under `test/Rpc/`, and
+write at least two new tests that attempt to break the change. Report findings ranked by
+severity; do not fix anything unless I ask. Save your full findings verbatim to
+`openspec/changes/rework-async-enumerable-streaming/reviews/validation-1.md`.
+--
+
+---
+
+## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
+
+Fix pass for WP-P (`rework-async-enumerable-streaming`). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (fix loop), the OpenSpec change
+`openspec/changes/rework-async-enumerable-streaming/`, and the validator report at
+`openspec/changes/rework-async-enumerable-streaming/reviews/validation-1.md`. For each
+finding, in order of severity: independently verify it before changing anything — the
+validator can be wrong; reproduce the failure (write the failing test) or, if you
+cannot, mark it disputed in the review file with your reasoning and move on. Fix
+confirmed findings with tests; leave out-of-scope findings untouched but record them.
+Update the review file in place with the disposition of every finding: fixed / rejected
+(why) / deferred (where tracked). Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
+--
+
+---
+
+## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
+
+Report path: `openspec/changes/rework-async-enumerable-streaming/reviews/validation-2.md`
+
+--
+Fresh review. Read
+`openspec/changes/rework-async-enumerable-streaming/reviews/validation-1.md` (now
+annotated with dispositions) and the fix commits (identify them yourself via `git log
+--oneline` — look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix
+session should have prepended to the top of the review file; if that note is missing,
+they're the most recent commits made since the prior review). For each original finding,
+verify the claimed disposition: fixed items have a test and the test fails on the
+pre-fix commit; rejected items' reasoning holds; deferred items are actually tracked.
+Then check the fixes themselves for regressions, and do one more adversarial pass of
+your own over the streaming lifecycle edges as if this were a first review. Report
+anything that doesn't hold up; if all dispositions verify and no new issues appear, say
+so plainly. Save your full findings verbatim to
+`openspec/changes/rework-async-enumerable-streaming/reviews/validation-2.md`.
+--
+
+---
+
+## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
+
+Fix pass for WP-P, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read
+`openspec/changes/rework-async-enumerable-streaming/reviews/validation-2.md` and the
+disposition history in `validation-1.md`. For each round-2 finding: independently verify
+before changing anything; reproduce with a failing test or mark disputed with reasoning;
+fix confirmed findings with tests. Update `validation-2.md` in place with dispositions.
+Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
+--
+
+**If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
+conversation rather than running a third round.**
+
+---
+---
+
+# WP-Q · 1.9 Observer support (`IGrainObserver`) over RPC
+
+`change-id: add-observer-support` · `after WP-P and WP-D close` · added 2026-07-10
+
+## Stage 1 — Implement (Fable 5, high effort)
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
+
+Implement ROADMAP 1.9: `IGrainObserver` support over Granville RPC. Today
+`RpcClusterClient.CreateObjectReference<T>` throws `NotSupportedException` and
+`OutsideRpcClient.OnDataReceived` has no path for server-initiated requests — the
+transport is already duplex UDP, so no new connection is needed. OpenSpec proposal first
+(`change-id: add-observer-support`) covering: a client-side object directory backing
+`CreateObjectReference`/`DeleteObjectReference` (follow Orleans' semantics and
+addressing shape as the reference, per CLAUDE.md); the server→client invocation path —
+serialized invokable dispatched over the existing connection, reusing WP-A's dispatch
+machinery, with a per-connection observer registry on the server that is torn down when
+the connection dies; delivery semantics for observer callbacks (fire-and-forget vs
+awaited, ordering, and what happens when the client is slow or gone); interaction with
+WP-E activation semantics on the server side (does invoking an observer from inside a
+grain turn block the turn?); authorization/validation of server-initiated calls on the
+client (only registered object ids are invokable — reject anything else loudly); and the
+reconnection interplay: because the framework now tracks observer registrations, MODIFY
+the published `openspec/specs/rpc-client-resilience/spec.md` re-registration requirement
+— decide and specify whether registrations are automatically re-established after the
+`Connected(IsReconnection)` handshake or remain the application's job, and document the
+choice in `src/Rpc/docs/CONNECTION-RESILIENCE.md`. Acceptance case from the Shooter
+sample: its `GameObserver`-style push updates should be expressible with plain
+`IGrainObserver` (note in the proposal what Shooter code becomes deletable; actual
+Shooter migration can be deferred to Phase 4). Gate, implement, test. Tests must cover:
+subscribe → server-pushed callbacks received; unsubscribe stops delivery; two clients
+observing one grain receive independent callbacks; a dead/disconnected client's
+registration is cleaned up server-side and does not stall the grain; an unknown object
+id from the server is rejected; and the specified reconnect behavior (automatic
+re-registration or documented hook) has a test proving it. Verify with the suite in
+`test/Rpc/`.
+--
+
+---
+
+## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
+
+Report path: `openspec/changes/add-observer-support/reviews/validation-1.md`
+
+--
+Read ROADMAP item 1.9 in `granville/ROADMAP.md`, the OpenSpec change
+`openspec/changes/add-observer-support/`, and the published
+`openspec/specs/rpc-client-resilience/spec.md` (this change amends its re-registration
+requirement). Adversarially review commits (identify them yourself via `git log
+--oneline` — they're the most recent commits on this branch touching the relevant paths
+for this stage) against that spec. Your job is to find what's wrong, not to summarize
+what's right: hunt for correctness bugs, race conditions, security holes in the
+server→client dispatch path (can a malicious or confused server invoke arbitrary client
+objects or methods?), behavior the spec promises but the code doesn't deliver, and
+missing test coverage. Stress the edges: observer callback racing
+unsubscribe/disconnect, reconnect racing a callback in flight, a client that
+re-registers twice, server-side registry leaks under connection churn, callbacks to a
+client whose receive path is saturated, and observer invocation from inside a grain turn
+(deadlock hunt against WP-E's serial-turn queue). Build the solution, run the test suite
+under `test/Rpc/`, and write at least two new tests that attempt to break the change.
+Report findings ranked by severity; do not fix anything unless I ask. Save your full
+findings verbatim to
+`openspec/changes/add-observer-support/reviews/validation-1.md`.
+--
+
+---
+
+## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
+
+Fix pass for WP-Q (`add-observer-support`). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (fix loop), the OpenSpec change
+`openspec/changes/add-observer-support/`, and the validator report at
+`openspec/changes/add-observer-support/reviews/validation-1.md`. For each finding, in
+order of severity: independently verify it before changing anything — the validator can
+be wrong; reproduce the failure (write the failing test) or, if you cannot, mark it
+disputed in the review file with your reasoning and move on. Fix confirmed findings with
+tests; leave out-of-scope findings untouched but record them. Update the review file in
+place with the disposition of every finding: fixed / rejected (why) / deferred (where
+tracked). Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
+--
+
+---
+
+## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
+
+Report path: `openspec/changes/add-observer-support/reviews/validation-2.md`
+
+--
+Fresh review. Read `openspec/changes/add-observer-support/reviews/validation-1.md` (now
+annotated with dispositions) and the fix commits (identify them yourself via `git log
+--oneline` — look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix
+session should have prepended to the top of the review file; if that note is missing,
+they're the most recent commits made since the prior review). For each original finding,
+verify the claimed disposition: fixed items have a test and the test fails on the
+pre-fix commit; rejected items' reasoning holds; deferred items are actually tracked.
+Then check the fixes themselves for regressions, and do one more adversarial pass of
+your own over the server→client dispatch path and the reconnect/registry races as if
+this were a first review. Report anything that doesn't hold up; if all dispositions
+verify and no new issues appear, say so plainly. Save your full findings verbatim to
+`openspec/changes/add-observer-support/reviews/validation-2.md`.
+--
+
+---
+
+## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
+
+--
+Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
+`CLAUDE.md` first. Constraints: keep upstream Orleans files untouched unless unavoidable
+(document any change in `granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`);
+Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell scripts
+(`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
+of done: code + tests passing + a short summary of what changed and what you verified.
+
+Fix pass for WP-Q, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough, especially on any remaining
+concurrency/security finding in the server→client path. Read
+`openspec/changes/add-observer-support/reviews/validation-2.md` and the disposition
+history in `validation-1.md`. For each round-2 finding: independently verify before
+changing anything; reproduce with a failing test or mark disputed with reasoning; fix
+confirmed findings with tests. Update `validation-2.md` in place with dispositions.
+Commit in logical chunks. Then prepend a `Fix commits:
+<first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
+made) to the top of the review file you just edited, so the next stage can find them
+without being told.
+--
+
+**If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
+conversation rather than running a third round.**
+
+---
+---
+
+*Generated 2026-07-08 from `granville/docs/AI-PROMPTING-PLAN-2026-07.md`; WP-P and WP-Q added
+2026-07-10 from ROADMAP 1.8/1.9. If the plan changes (new work packages, different model
+assignments), regenerate the affected package's stages here rather than hand-editing out of
+sync.*
