@@ -1,0 +1,60 @@
+# Tasks — exit-orleans-fork
+
+## 1. Probe (pre-work)
+- [x] 1.1 Extend `granville/test/fork-exit-spike/` to reference `Microsoft.Orleans.Runtime` and
+  probe `GrainVersionManifest.GetLocalVersion` + an accessor into `Orleans.Runtime.dll`;
+  matrix green on net8.0/9.1.2, net10.0/9.1.2, net10.0/10.2.1; FORK-EXIT-SPIKE.md updated.
+
+## 2. De-internalize P1 (on fork references, suite green after each)
+- [ ] 2.1 Own `RpcProxyProvider` built from `TypeManifestOptions.InterfaceProxies`; delete
+  `OrleansRpcProviderAdapter`.
+- [ ] 2.2 Client `RpcGrainFactory : IGrainFactory` on public APIs; delete Orleans `GrainFactory`
+  registrations and `IInternalGrainFactory` mappings; retype
+  `OutsideRpcClient.InternalGrainFactory` to `IGrainFactory`.
+- [ ] 2.3 `RpcClusterClient` implements `IClusterClient` only (drop `IInternalClusterClient`,
+  `GetSystemTarget`, internal casts).
+- [ ] 2.4 Delete `OutsideRpcRuntimeClient`, client `Runtime.RpcRuntimeClient`, server
+  `RpcRuntimeClient`, and all `IRuntimeClient` registrations.
+- [ ] 2.5 `RpcGrainReferenceRuntime`: remove `reference.Runtime` checks and Orleans
+  `GrainReferenceRuntime` fallback; fail-fast `Cast` for non-RPC interfaces.
+- [ ] 2.6 Server `RpcGrainFactory : IGrainFactory`; server reference activation without
+  Orleans' internal providers/runtime (D-4).
+- [ ] 2.7 Own `RpcManifestProvider` (no `SiloManifestProvider` base) + own
+  `RpcTypeNameGrainPropertiesProvider`, `RpcImplementedInterfaceProvider`, attribute-walking
+  interface-properties provider.
+- [ ] 2.8 Own `RpcInterfaceVersionProvider` replacing `GrainVersionManifest`.
+
+## 3. DI audit (P2)
+- [ ] 3.1 Apply the client disposition table (design D-8): delete statistics, options
+  formatters, `ClientGrainContext`, `ClientProviderRuntime`, `MessageFactory`,
+  cancellation-runtime, migration hooks, internal activator providers.
+- [ ] 3.2 Apply the server disposition table: delete timers, statistics, placement,
+  `MessagingTrace`, `CancellationSourcesExtension`, `ClientMessagingOptions` block;
+  `RpcGrainRuntime.TimerRegistry` throws `NotSupportedException`.
+- [ ] 3.3 Verify no remaining internal-type registration in either defaults file.
+
+## 4. Accessor-impossible internals (P3)
+- [ ] 4.1 `MultiServerManifestProvider`: own updates stream (no
+  `Orleans.Runtime.Utilities.AsyncEnumerable<T>`).
+- [ ] 4.2 `RpcConnection` + `RpcServer`: own interface→implementation method map (no
+  `InterfaceToImplementationMappingCache`), behavior-identical legacy streaming dispatch.
+
+## 5. OrleansInternals shim
+- [ ] 5.1 `OrleansInternals` static class (`RuntimeContext` set/reset/current via
+  `[UnsafeAccessorType]`); `SimpleRpcGrainContext` uses it.
+- [ ] 5.2 Startup self-check wired into server startup; fails with exception naming the
+  missing member.
+
+## 6. Package flip
+- [ ] 6.1 `Directory.Packages.props`: stock `Microsoft.Orleans.*` 9.1.2 pins.
+- [ ] 6.2 Conditional `ItemGroup`s in all `src/Rpc` + `test/Rpc` csproj
+  (default stock; `UseGranvilleOrleans=true` → Granville) + `GRANVILLE_ORLEANS` define.
+- [ ] 6.3 net10.0 TFM across `src/Rpc` + `test/Rpc`; root `global.json` → SDK 10.
+- [ ] 6.4 `build-granville-rpc-packages.ps1` passes `-p:UseGranvilleOrleans=true`.
+- [ ] 6.5 Full `test/Rpc` suite green against stock packages (default build).
+- [ ] 6.6 Fork pipeline still builds (`UseGranvilleOrleans=true` compile pass).
+
+## 7. Docs / bookkeeping
+- [ ] 7.1 Update `FORK-EXIT-SPIKE.md` dispositions (done for probe rows) and
+  `src/Rpc/docs/` where they reference deleted types.
+- [ ] 7.2 Mark WP-R Stage 1 done in `granville/docs/AI-PROMPTS-2026-07.md`.
