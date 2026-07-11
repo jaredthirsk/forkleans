@@ -53,6 +53,15 @@ namespace Granville.Rpc
         private readonly ConcurrentDictionary<string, Task> _lossHandlingTasks
             = new ConcurrentDictionary<string, Task>();
         private volatile bool _stopping;
+        // Cancelled exactly once, when the client begins stopping or disposing. Reconnect-loop
+        // tokens are created linked to this token, so a loop whose token source is created
+        // after the stop signal fired still observes cancellation immediately — closing the
+        // window where a stop landing between the loss handler's _stopping check and its
+        // token-source registration cancelled nothing, letting the loop sleep out a full
+        // backoff into the shutdown backstop (validation-2 V2-4). Deliberately never disposed:
+        // a concurrent loss handler may be linking against the token, and a bare CTS holds no
+        // resources worth racing that for.
+        private readonly CancellationTokenSource _stoppingCts = new();
 
         /// <summary>
         /// Raised on every per-server connection state transition. Handlers are invoked
@@ -92,7 +101,6 @@ namespace Granville.Rpc
             // Closed doubles as the "no connection yet" ground state.
             public RpcConnectionState State = RpcConnectionState.Closed;
             public IPEndPoint Endpoint;
-            public CancellationTokenSource ReconnectCts;
 
             /// <summary>
             /// Set when a transport-level loss is observed while a connect attempt is in
@@ -296,13 +304,15 @@ namespace Granville.Rpc
             _logger.LogInformation("Stopping OutsideRpcClient");
 
             _stopping = true;
-            CancelReconnectLoops();
+            _stoppingCts.Cancel();
 
             // Wait for loss handlers / reconnect loops to unwind before tearing connections
             // down, so no state event is raised after the Closed transitions below and no
             // reconnect attempt can register a fresh transport past shutdown (validation-1
-            // M1/M2). Cancellation makes the loops exit promptly; the bound is a backstop.
-            await WaitForLossHandlingTasksAsync(TimeSpan.FromSeconds(10));
+            // M1/M2). Cancellation makes the loops exit promptly; the bound is a backstop,
+            // and the caller's token (e.g. the host's shutdown timeout) can cut it short
+            // (validation-2 V2-4).
+            await WaitForLossHandlingTasksAsync(TimeSpan.FromSeconds(10), cancellationToken);
 
             try
             {
@@ -316,7 +326,7 @@ namespace Granville.Rpc
             }
         }
 
-        private async Task WaitForLossHandlingTasksAsync(TimeSpan timeout)
+        private async Task WaitForLossHandlingTasksAsync(TimeSpan timeout, CancellationToken cancellationToken)
         {
             var pending = _lossHandlingTasks.Values.Where(t => !t.IsCompleted).ToList();
             if (pending.Count == 0)
@@ -326,13 +336,21 @@ namespace Granville.Rpc
 
             try
             {
-                await Task.WhenAll(pending).WaitAsync(timeout);
+                await Task.WhenAll(pending).WaitAsync(timeout, cancellationToken);
             }
             catch (TimeoutException)
             {
                 _logger.LogWarning(
                     "Timed out after {Timeout} waiting for {Count} reconnection task(s) to stop; proceeding with shutdown",
                     timeout, pending.Count(t => !t.IsCompleted));
+            }
+            catch (OperationCanceledException)
+            {
+                // The caller's shutdown budget ran out before the backstop; shutdown proceeds
+                // regardless — this wait exists for ordering, not correctness.
+                _logger.LogWarning(
+                    "Shutdown cancellation cut short the wait for {Count} reconnection task(s); proceeding with shutdown",
+                    pending.Count(t => !t.IsCompleted));
             }
             catch (Exception ex)
             {
@@ -664,27 +682,6 @@ namespace Granville.Rpc
             finally
             {
                 _handshakeCompletions.TryRemove(serverId, out _);
-            }
-        }
-
-        private void CancelReconnectLoops()
-        {
-            foreach (var kvp in _connectionStates)
-            {
-                CancellationTokenSource cts;
-                lock (kvp.Value.Lock)
-                {
-                    cts = kvp.Value.ReconnectCts;
-                }
-
-                try
-                {
-                    cts?.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // The loop finished and disposed its CTS between our read and the cancel.
-                }
             }
         }
 
@@ -1031,8 +1028,10 @@ namespace Granville.Rpc
                 if (reconnection.Enabled)
                 {
                     entry.State = RpcConnectionState.Reconnecting;
-                    reconnectCts = new CancellationTokenSource();
-                    entry.ReconnectCts = reconnectCts;
+                    // Linked to the stopping token: a stop that has already fired (or fires
+                    // later) cancels this loop even if it landed between this handler's
+                    // _stopping check and this point (validation-2 V2-4).
+                    reconnectCts = CancellationTokenSource.CreateLinkedTokenSource(_stoppingCts.Token);
 
                     // Enqueued under the lock so this event's queue position matches the
                     // transition's order relative to the Connected event it follows (V2-3).
@@ -1099,14 +1098,7 @@ namespace Granville.Rpc
             }
             finally
             {
-                lock (entry.Lock)
-                {
-                    if (ReferenceEquals(entry.ReconnectCts, reconnectCts))
-                    {
-                        entry.ReconnectCts = null;
-                    }
-                }
-
+                // Disposing the linked source also unregisters it from _stoppingCts.
                 reconnectCts.Dispose();
             }
         }
@@ -1612,10 +1604,10 @@ namespace Granville.Rpc
         public void Dispose()
         {
             _stopping = true;
-            CancelReconnectLoops();
+            _stoppingCts.Cancel();
             // Same ordering as StopAsync (usually a no-op after it): let loss handlers unwind
             // before disposing the connection manager they may still be touching.
-            WaitForLossHandlingTasksAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            WaitForLossHandlingTasksAsync(TimeSpan.FromSeconds(10), CancellationToken.None).GetAwaiter().GetResult();
             DisconnectAllAsync().GetAwaiter().GetResult();
             _connectionManager?.Dispose();
         }
