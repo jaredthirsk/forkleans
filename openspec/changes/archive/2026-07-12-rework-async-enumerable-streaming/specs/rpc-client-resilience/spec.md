@@ -13,7 +13,7 @@ the connection is not `Connected` (e.g. `Reconnecting`) SHALL fail immediately w
 connection. Streams SHALL NOT be automatically resumed or replayed across a connection loss;
 restarting the enumeration is the consumer's decision (typically from the
 `Connected(IsReconnection = true)` hook). This requirement supersedes the earlier caveat that
-the streaming path was unreachable (WP-D validation-1 H3): streams are now reachable from
+the streaming path was unreachable (WP1.3 validation-1 H3): streams are now reachable from
 generated proxies, and their fault-on-loss behavior derives from the fail-fast request
 semantics because every stream interaction is an ordinary correlated request.
 

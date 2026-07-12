@@ -5,7 +5,7 @@
 `IAsyncEnumerable<T>` grain methods do not work over Granville RPC today — the path is dead
 code. The client entry point (`RpcGrainReference.InvokeAsyncEnumerableMethodAsync`) has no
 callers, the server half (`RpcConnection.StreamAsyncEnumerableMethodAsync`) still resolves the
-target method by the legacy alphabetical method ordinal that WP-A eliminated for regular calls,
+target method by the legacy alphabetical method ordinal that WP1.1 eliminated for regular calls,
 and `RpcConnection.SerializeResult`'s legacy `0x00` marker-byte framing survives only for this
 path. Streaming is a wanted first-class feature (decision 2026-07-09: keep and finish).
 
@@ -15,9 +15,9 @@ path. Streaming is a wanted first-class feature (decision 2026-07-09: keep and f
   Stock Orleans 9.1.2 already ships everything the client needs as public API: the generated
   proxy for an `IAsyncEnumerable<T>`-returning method returns a serializable
   `AsyncEnumerableRequest<T>` invokable (method identity + typed arguments — exactly the
-  post-WP-A "method identity carried by the serialized invokable" mechanism), and enumeration
+  post-WP1.1 "method identity carried by the serialized invokable" mechanism), and enumeration
   drives unary `IAsyncEnumerableGrainExtension.StartEnumeration/MoveNext/DisposeAsync` calls
-  through the existing WP-A invokable dispatch path. No new wire messages, no new client code.
+  through the existing WP1.1 invokable dispatch path. No new wire messages, no new client code.
 - **Server:** implement `IAsyncEnumerableGrainExtension` on public APIs only
   (`RpcAsyncEnumerableGrainExtension`, a per-activation component surfaced via
   `SimpleRpcGrainContext.GetComponent`), with batching, bounded long-poll heartbeats, orphaned
@@ -43,7 +43,7 @@ path. Streaming is a wanted first-class feature (decision 2026-07-09: keep and f
   `WriteField` emits a null reference and its `ReadValue` skips the field, so any
   `object`-typed payload silently round-tripped as `null` (it broke the enumeration
   protocol's `(EnumerationResult, object)` responses, and would have corrupted any future
-  `object`-typed surface). The leak it guarded against is impossible post-WP-A: void results
+  `object`-typed surface). The leak it guarded against is impossible post-WP1.1: void results
   travel as `Response.Completed`, never as a serialized `VoidTaskResult`.
 - **Cancellation:** consumer dispose / `WithCancellation` issues a unary
   `DisposeAsync(requestId)` extension call; the server cancels the enumeration token and
@@ -52,7 +52,7 @@ path. Streaming is a wanted first-class feature (decision 2026-07-09: keep and f
   nothing here reintroduces it).
 - **Resilience:** streams fault promptly on connection loss via their underlying unary polls —
   restores the async-enumerable fault-on-loss requirement to `rpc-client-resilience`
-  (struck as unreachable in the WP-D fix pass; the separate stream-registry plumbing
+  (struck as unreachable in the WP1.3 fix pass; the separate stream-registry plumbing
   (`AssociateServer`/`FailOperationsForServer`) is deleted along with the push path because
   polls are ordinary pending requests that already fail fast).
 - **Docs:** new `src/Rpc/docs/ASYNC-ENUMERABLE-STREAMING.md`; remove the "unreachable"

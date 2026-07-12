@@ -187,8 +187,8 @@ traffic through a stale mapping.
 
 ### Requirement: Zone-Targeted Requests Never Fall Back Across Zones
 
-A request that targets a specific zone — explicitly via a target zone id, or through the
-configured zone-detection strategy — SHALL only ever be sent to a server mapped to that zone.
+A zone-targeted request SHALL only ever be sent to a server mapped to that zone, whether the
+target zone is explicit or comes from the configured zone-detection strategy.
 When no connected server maps the target zone (because the zone's server transitioned to
 `Failed` or `Closed` and its mappings were removed, or because the zone was never announced),
 the request SHALL fail promptly with `RpcZoneUnavailableException`, which SHALL identify the
@@ -227,4 +227,32 @@ connection-closed event — and thus a `Reconnecting` transition — within a co
   received) and `DisconnectTimeoutMs` is configured
 - **THEN** the transport raises connection-closed within approximately the configured timeout and
   the connection transitions `Connected` → `Reconnecting`
+
+### Requirement: Async-Enumerable Streams Fault Promptly on Connection Loss
+
+An active `IAsyncEnumerable<T>` enumeration whose server connection is lost SHALL fault the
+consumer promptly rather than hanging: a poll in flight at the moment of loss SHALL complete
+exceptionally with `RpcConnectionLostException` upon loss detection, and a poll issued while
+the connection is not `Connected` (e.g. `Reconnecting`) SHALL fail immediately with
+`RpcConnectionLostException`. A poll issued after a successful reconnection SHALL fault with
+`EnumerationAbortedException`, because server-side enumeration state does not survive the old
+connection. Streams SHALL NOT be automatically resumed or replayed across a connection loss;
+restarting the enumeration is the consumer's decision (typically from the
+`Connected(IsReconnection = true)` hook). This requirement supersedes the earlier caveat that
+the streaming path was unreachable (WP1.3 validation-1 H3): streams are now reachable from
+generated proxies, and their fault-on-loss behavior derives from the fail-fast request
+semantics because every stream interaction is an ordinary correlated request.
+
+#### Scenario: Server killed mid-stream
+
+- **WHEN** a consumer is enumerating a stream and the server process is killed
+- **THEN** the consumer's `await foreach` faults with `RpcConnectionLostException` promptly
+  after loss detection, well before the configured request timeout would elapse
+
+#### Scenario: Stream spanning a completed reconnect
+
+- **WHEN** a consumer's stream connection is lost and automatically reconnected before the
+  consumer's next poll
+- **THEN** that poll faults with `EnumerationAbortedException` and re-enumerating from the same
+  proxy afterwards succeeds against the reconnected server
 

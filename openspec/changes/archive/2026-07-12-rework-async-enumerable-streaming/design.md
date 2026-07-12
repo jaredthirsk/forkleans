@@ -5,11 +5,11 @@
 ROADMAP 1.8. The fork-era streaming path was push-based: a custom
 `RpcAsyncEnumerableRequest` carried an *alphabetical method ordinal*, the server reflected over
 interface methods, invoked via `MethodInfo.Invoke`, and pushed `RpcAsyncEnumerableItem`
-messages framed with a `0x00` marker byte. WP-A replaced ordinal dispatch with serialized
+messages framed with a `0x00` marker byte. WP1.1 replaced ordinal dispatch with serialized
 Orleans invokables for unary calls; the streaming path was left behind, unreachable (no proxy
 ever called the client entry point), and documented as such.
 
-Constraints inherited from the fork exit (WP-R) and WP-R validation-2 G4:
+Constraints inherited from the fork exit (WP2.1b) and WP2.1b validation-2 G4:
 
 - Public Orleans APIs only; no new internal-API dependencies. The internal
   `AsyncEnumerable<T>` / `InterfaceToImplementationMappingCache` remnants this path used must
@@ -38,7 +38,7 @@ client-local: the generated proxy method for `IAsyncEnumerable<T> Foo(...)` does
 drives `AsyncEnumeratorProxy<T>`, which calls
 `TargetGrain.AsReference<IAsyncEnumerableGrainExtension>()` and then issues ordinary unary
 grain calls: `StartEnumeration<T>(requestId, request)`, `MoveNext<T>(requestId)`,
-`DisposeAsync(requestId)`. Over RPC those calls flow through the existing WP-A invokable
+`DisposeAsync(requestId)`. Over RPC those calls flow through the existing WP1.1 invokable
 dispatch (`RpcGrainReferenceRuntime` → `OutsideRpcClient.InvokeAsync` → serialized invokable →
 `RpcCatalog.InvokeAsync`), so:
 
@@ -56,7 +56,7 @@ dispatch (`RpcGrainReferenceRuntime` → `OutsideRpcClient.InvokeAsync` → seri
 - **Resilience needs no stream registry.** Every poll is a normal pending request: an in-flight
   poll fails fast on loss via `FailPendingRequestsForServer`; the next poll fails fast via the
   connection-state check. The push path's parallel machinery
-  (`RpcAsyncEnumerableManager.AssociateServer`/`FailOperationsForServer`, WP-D validation-1 L4's
+  (`RpcAsyncEnumerableManager.AssociateServer`/`FailOperationsForServer`, WP1.3 validation-1 L4's
   "non-arbitrary connection choice for `RpcAsyncEnumerableCancel`", and the
   `CreateStream`-after-`Task.Run` registration race) is deleted, not fixed — the races cannot
   exist when there is no separate channel.
@@ -65,7 +65,7 @@ Alternative considered — fix the push protocol (replace `MethodId` with a seri
 invokable, wire the client entry point): rejected. Stock codegen never calls a pluggable
 client entry point for `IAsyncEnumerable` methods (the proxy returns the request object
 directly), so wiring the push path would require forking proxy generation — reintroducing
-fork surface that WP-R just eliminated. Push also needs its own correlation, cancellation
+fork surface that WP2.1b just eliminated. Push also needs its own correlation, cancellation
 message, flow control, and loss handling; pull inherits all four from the unary path.
 
 Trade-off accepted: pull adds one round-trip per batch (latency ≥ RTT between batches) versus
@@ -147,7 +147,7 @@ periodic sweep (`expiration / 4` period). Orleans has the same semantic (10 s in
 its `FromSeconds`/milliseconds mixup makes it ~2.8 h in practice — we choose our own value
 deliberately). The expiry also releases the activation to normal idle collection.
 
-### D-6. Activation-semantics interplay (WP-E)
+### D-6. Activation-semantics interplay (WP1.5)
 
 - `IAsyncEnumerableGrainExtension`'s methods are `[AlwaysInterleave]` (on the Orleans
   interface), so polls bypass the serial turn queue — a long-poll MUST NOT hold the turn gate
@@ -202,7 +202,7 @@ First end-to-end run returned `null` for every enumeration batch. Root cause: th
 `VoidTaskResultCodec`, registered as a DI `IFieldCodec<object>` on both hosts, hijacked the
 codec for all `object`-typed fields (its `CanHandle` filter is never consulted on that
 resolution path) — writing a null reference on serialize and skipping the field on
-deserialize. It predates WP-A: the old `SerializeResult` path could leak
+deserialize. It predates WP1.1: the old `SerializeResult` path could leak
 `System.Threading.Tasks.VoidTaskResult` into result serialization; with invokable dispatch,
 void results are `Response.Completed` and the leak is impossible. Deleted (file plus both
 registrations); no other test relied on `object`-typed payloads, which is why the bug stayed
