@@ -47,7 +47,7 @@ namespace Granville.Rpc.Tests
                     logging.ClearProviders();
                     logging.SetMinimumLevel(LogLevel.Warning);
                 })
-                .UseOrleansRpc(rpcServer =>
+                .UseOrleansRpcStandalone(rpcServer =>
                 {
                     rpcServer.ConfigureEndpoint(ServerPort);
                     rpcServer.UseLiteNetLib();
@@ -63,7 +63,7 @@ namespace Granville.Rpc.Tests
                     logging.ClearProviders();
                     logging.SetMinimumLevel(LogLevel.Warning);
                 })
-                .UseOrleansRpcClient(rpcClient =>
+                .UseOrleansRpcClientStandalone(rpcClient =>
                 {
                     rpcClient.ConnectTo("127.0.0.1", ServerPort);
                     rpcClient.UseLiteNetLib();
@@ -108,7 +108,7 @@ namespace Granville.Rpc.Tests
         {
             // The deserialization-shaped path (GrainReferenceCodec goes through
             // IGrainFactory.GetGrain(GrainId, interfaceType) / GetGrain<T>(GrainId)).
-            var factory = _clientHost.Services.GetRequiredKeyedService<IGrainFactory>("rpc");
+            var factory = _clientHost.Services.GetRequiredRpcGrainFactory();
             var grain = factory.GetGrain<IPlainNamedGrain>(GrainId.Create("plainnamedgrain", "k1"));
             Assert.IsAssignableFrom<IPlainNamedGrain>(grain);
         }
@@ -117,7 +117,7 @@ namespace Granville.Rpc.Tests
         public void ServerSide_Reference_Carries_Manifest_Interface_Version()
         {
             // F5: [Version(3)] on IPlainNamedGrain must reach server-created references.
-            var factory = _serverHost.Services.GetRequiredKeyedService<IGrainFactory>("rpc");
+            var factory = _serverHost.Services.GetRequiredRpcGrainFactory();
             var grain = factory.GetGrain<IPlainNamedGrain>("k1");
             var reference = Assert.IsAssignableFrom<GrainReference>(grain);
             Assert.Equal((ushort)3, reference.InterfaceVersion);
@@ -129,7 +129,7 @@ namespace Granville.Rpc.Tests
             // F6: a typed reference with no generated proxy must not silently produce a
             // wrong-typed reference (InvalidCastException at the call site); it must name the
             // interface and point at code generation.
-            var factory = _serverHost.Services.GetRequiredKeyedService<IGrainFactory>("rpc");
+            var factory = _serverHost.Services.GetRequiredRpcGrainFactory();
             var missingInterface = GrainInterfaceType.Create("fake.inoproxygrain");
             var ex = Assert.Throws<InvalidOperationException>(
                 () => factory.GetGrain(GrainId.Create("plainnamedgrain", "k1"), missingInterface));
@@ -155,8 +155,8 @@ namespace Granville.Rpc.Tests
         {
             // F7: DeleteObjectReference must throw like CreateObjectReference does, not
             // silently no-op.
-            var clientFactory = _clientHost.Services.GetRequiredKeyedService<IGrainFactory>("rpc");
-            var serverFactory = _serverHost.Services.GetRequiredKeyedService<IGrainFactory>("rpc");
+            var clientFactory = _clientHost.Services.GetRequiredRpcGrainFactory();
+            var serverFactory = _serverHost.Services.GetRequiredRpcGrainFactory();
             var observer = new NullObserver();
 
             Assert.Throws<NotSupportedException>(() => clientFactory.CreateObjectReference<INullObserver>(observer));

@@ -28,7 +28,7 @@ class Program
                         logging.AddConsole();
                         logging.SetMinimumLevel(LogLevel.Debug);
                     })
-                    .UseOrleansRpc(rpcServer =>
+                    .UseOrleansRpcStandalone(rpcServer =>
                     {
                         rpcServer.ConfigureEndpoint(serverPort);
                         rpcServer.UseLiteNetLib();
@@ -57,7 +57,7 @@ class Program
                     logging.AddConsole();
                     logging.SetMinimumLevel(LogLevel.Debug);
                 })
-                .UseOrleansRpcClient(rpcClient =>
+                .UseOrleansRpcClientStandalone(rpcClient =>
                 {
                     rpcClient.ConnectTo("127.0.0.1", serverPort);
                     rpcClient.UseLiteNetLib();

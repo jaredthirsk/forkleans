@@ -20,7 +20,7 @@ namespace Granville.Rpc.Tests
         [Fact]
         public void UseRuffles_On_Server_Builder_Throws_NotSupportedException()
         {
-            using var host = Host.CreateDefaultBuilder().UseOrleansRpc(rpc =>
+            using var host = Host.CreateDefaultBuilder().UseOrleansRpcStandalone(rpc =>
             {
                 rpc.ConfigureEndpoint(0);
                 var ex = Assert.Throws<NotSupportedException>(() => rpc.UseRuffles());
@@ -32,7 +32,7 @@ namespace Granville.Rpc.Tests
         [Fact]
         public void UseRuffles_On_Client_Builder_Throws_NotSupportedException()
         {
-            using var host = Host.CreateDefaultBuilder().UseOrleansRpcClient(rpc =>
+            using var host = Host.CreateDefaultBuilder().UseOrleansRpcClientStandalone(rpc =>
             {
                 rpc.ConnectTo("127.0.0.1", 0);
                 var ex = Assert.Throws<NotSupportedException>(() => rpc.UseRuffles());

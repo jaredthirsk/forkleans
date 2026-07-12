@@ -29,7 +29,7 @@ namespace Forkleans.Rpc.SimpleTest
                         logging.SetMinimumLevel(LogLevel.Information);
                         logging.AddFilter("Forkleans.Rpc", LogLevel.Debug);
                     })
-                    .UseOrleansRpc(rpcServer =>
+                    .UseOrleansRpcStandalone(rpcServer =>
                     {
                         rpcServer.ConfigureEndpoint(serverPort);
                         rpcServer.UseLiteNetLib();
@@ -52,7 +52,7 @@ namespace Forkleans.Rpc.SimpleTest
                     logging.AddFilter("Forkleans.Rpc", LogLevel.Debug);
                     logging.AddFilter("Forkleans.Runtime", LogLevel.Debug);
                 })
-                .UseOrleansRpcClient(rpcClient =>
+                .UseOrleansRpcClientStandalone(rpcClient =>
                 {
                     rpcClient.ConnectTo("127.0.0.1", serverPort);
                     rpcClient.UseLiteNetLib();

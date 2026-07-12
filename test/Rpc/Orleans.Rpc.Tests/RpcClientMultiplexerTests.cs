@@ -140,7 +140,7 @@ namespace Granville.Rpc.Tests
 
         /// <summary>
         /// WP-F-1 Finding 1 (fixed): RpcClientConnection used to build its per-server client host
-        /// with <c>Host.CreateDefaultBuilder().UseOrleansRpcClient(rpc =&gt; rpc.ConnectTo(...))</c>
+        /// with <c>Host.CreateDefaultBuilder().UseOrleansRpcClientStandalone(rpc =&gt; rpc.ConnectTo(...))</c>
         /// and nothing else — no transport was ever selected, so DI could not resolve
         /// IRpcTransportFactory and *every* multiplexer connection failed, sync or async. The
         /// multiplexer now takes a required ConfigureClient callback that selects the transport
@@ -157,7 +157,7 @@ namespace Granville.Rpc.Tests
             {
                 serverHost = Host.CreateDefaultBuilder()
                     .ConfigureLogging(l => { l.ClearProviders(); l.AddConsole(); l.SetMinimumLevel(LogLevel.Warning); })
-                    .UseOrleansRpc(rpc =>
+                    .UseOrleansRpcStandalone(rpc =>
                     {
                         rpc.ConfigureEndpoint(port);
                         rpc.UseLiteNetLib();
@@ -206,7 +206,7 @@ namespace Granville.Rpc.Tests
             {
                 serverHost = Host.CreateDefaultBuilder()
                     .ConfigureLogging(l => { l.ClearProviders(); l.AddConsole(); l.SetMinimumLevel(LogLevel.Warning); })
-                    .UseOrleansRpc(rpc =>
+                    .UseOrleansRpcStandalone(rpc =>
                     {
                         rpc.ConfigureEndpoint(port);
                         rpc.UseLiteNetLib();

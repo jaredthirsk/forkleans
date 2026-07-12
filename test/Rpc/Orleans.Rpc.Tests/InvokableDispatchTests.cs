@@ -45,7 +45,7 @@ namespace Granville.Rpc.Tests
                     logging.AddConsole();
                     logging.SetMinimumLevel(LogLevel.Warning);
                 })
-                .UseOrleansRpc(rpcServer =>
+                .UseOrleansRpcStandalone(rpcServer =>
                 {
                     rpcServer.ConfigureEndpoint(ServerPort);
                     rpcServer.UseLiteNetLib();
@@ -64,7 +64,7 @@ namespace Granville.Rpc.Tests
                     logging.AddConsole();
                     logging.SetMinimumLevel(LogLevel.Warning);
                 })
-                .UseOrleansRpcClient(rpcClient =>
+                .UseOrleansRpcClientStandalone(rpcClient =>
                 {
                     rpcClient.ConnectTo("127.0.0.1", ServerPort);
                     rpcClient.UseLiteNetLib();

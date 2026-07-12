@@ -51,7 +51,7 @@ namespace Granville.Rpc.Tests
                     logging.AddConsole();
                     logging.SetMinimumLevel(LogLevel.Debug);
                 })
-                .UseOrleansRpc(rpcServer =>
+                .UseOrleansRpcStandalone(rpcServer =>
                 {
                     rpcServer.ConfigureEndpoint(serverPort);
                     rpcServer.UseLiteNetLib();
@@ -81,7 +81,7 @@ namespace Granville.Rpc.Tests
             _output.WriteLine($"RPC Server started on port {serverPort}");
             
             // Debug manifest provider (RPC services are registered with the "rpc" key)
-            var manifestProvider = _serverHost.Services.GetRequiredKeyedService<IClusterManifestProvider>("rpc");
+            var manifestProvider = _serverHost.Services.GetRequiredRpcService<IClusterManifestProvider>();
             _output.WriteLine($"Manifest version: {manifestProvider.Current.Version}");
             _output.WriteLine($"Manifest grain count: {manifestProvider.Current.AllGrainManifests.SelectMany(m => m.Grains).Count()}");
             foreach (var manifest in manifestProvider.Current.AllGrainManifests)
@@ -108,7 +108,7 @@ namespace Granville.Rpc.Tests
                     logging.AddConsole();
                     logging.SetMinimumLevel(LogLevel.Debug);
                 })
-                .UseOrleansRpcClient(rpcClient =>
+                .UseOrleansRpcClientStandalone(rpcClient =>
                 {
                     rpcClient.ConnectTo("127.0.0.1", serverPort);
                     rpcClient.UseLiteNetLib();

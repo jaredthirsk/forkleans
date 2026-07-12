@@ -279,7 +279,7 @@ namespace Granville.Rpc.Tests
         {
             return Host.CreateDefaultBuilder()
                 .ConfigureLogging(l => { l.ClearProviders(); l.SetMinimumLevel(LogLevel.Warning); })
-                .UseOrleansRpc(rpc =>
+                .UseOrleansRpcStandalone(rpc =>
                 {
                     rpc.ConfigureEndpoint(serverPort);
                     rpc.UseLiteNetLib();
@@ -293,7 +293,7 @@ namespace Granville.Rpc.Tests
         {
             return Host.CreateDefaultBuilder()
                 .ConfigureLogging(l => { l.ClearProviders(); l.SetMinimumLevel(LogLevel.Warning); })
-                .UseOrleansRpcClient(rpc =>
+                .UseOrleansRpcClientStandalone(rpc =>
                 {
                     rpc.ConnectTo("127.0.0.1", serverPort);
                     rpc.UseLiteNetLib();

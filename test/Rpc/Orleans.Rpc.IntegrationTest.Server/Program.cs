@@ -23,7 +23,7 @@ namespace Granville.Rpc.IntegrationTest.Server
                     logging.SetMinimumLevel(LogLevel.Information);
                     logging.AddFilter("Granville.Rpc", LogLevel.Debug);
                 })
-                .UseOrleansRpc(rpcServer =>
+                .UseOrleansRpcStandalone(rpcServer =>
                 {
                     rpcServer.ConfigureEndpoint(port);
                     rpcServer.UseLiteNetLib();
