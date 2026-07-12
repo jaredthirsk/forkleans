@@ -1,3 +1,5 @@
+Fix commits: 0f4bf7637..b1a23ed4b
+
 # Validation 2 — round-2 adversarial review of the fork exit (WP-R / ROADMAP 2.1b)
 
 **Change:** `exit-orleans-fork`

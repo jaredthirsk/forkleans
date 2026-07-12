@@ -1181,6 +1181,8 @@ against stock packages. Commit in logical chunks. Then prepend a
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** All four round-2 findings independently confirmed (none disputed) and closed, dispositions in `validation-2.md` (fix commits `0f4bf7637..b1a23ed4b`): G1 = executable guard `granville/scripts/check-sample-tfm.ps1` fail-fasts `build-granville-rpc-packages.ps1` (before feed deletion) and `build-all-granville.ps1` (before the bump mutates anything) while a Granville.Rpc-consuming sample targets below net10.0 — option (b), preserving WP-K's sequencing, `-SkipSampleTfmCheck` to override, verified `-BumpRevision` now changes nothing; G2 = D-14 + `Directory.Build.props` comment + validation-1 F3 row corrected (both flavors are net10.0-only, differing only in Orleans dep closure); G3 = WP-B → WP-P/ROADMAP P.1; G4 = obligations pushed into the WP-K/WP-P/WP-M prompt bodies + tasks.md §9; Part-4 throw-site comment adopted. Final gate green: stock suite 134 passed / 0 failed / 1 skipped of 135 + Security 12/12; `openspec validate --strict` passes. No undisputed findings remain open — WP-R is ready for the human spec conversation.
+
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
 conversation. Regardless of outcome, WP-K (machinery deletion) and WP-H (10.2.x bump) must not
 start until WP-R is closed.**
