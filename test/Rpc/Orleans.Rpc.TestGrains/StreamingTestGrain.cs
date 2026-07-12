@@ -38,6 +38,16 @@ namespace Granville.Rpc.TestGrains
             }
         }
 
+        public IAsyncEnumerable<int> Overloaded(int count) => SingletonCore(1000 + count);
+
+        public IAsyncEnumerable<int> Overloaded(int a, int b) => SingletonCore(2000 + a + b);
+
+        private static async IAsyncEnumerable<int> SingletonCore(int value)
+        {
+            await Task.CompletedTask;
+            yield return value;
+        }
+
         public IAsyncEnumerable<int> CountedTracked(string trackingKey, int count) => CountedTrackedCore(trackingKey, count);
 
         private static async IAsyncEnumerable<int> CountedTrackedCore(string trackingKey, int count)

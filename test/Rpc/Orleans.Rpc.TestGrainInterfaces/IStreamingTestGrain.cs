@@ -24,6 +24,16 @@ namespace Granville.Rpc.TestGrainInterfaces
         IAsyncEnumerable<int> Counted(int count);
 
         /// <summary>
+        /// Overload-resolution probe (arity 1): yields the single value <c>1000 + count</c>.
+        /// The spec claims method identity (including overload resolution) travels in the
+        /// serialized invokable; this and its two-arg sibling prove the right overload runs.
+        /// </summary>
+        IAsyncEnumerable<int> Overloaded(int count);
+
+        /// <summary>Overload-resolution probe (arity 2): yields the single value <c>2000 + a + b</c>.</summary>
+        IAsyncEnumerable<int> Overloaded(int a, int b);
+
+        /// <summary>
         /// Yields 0..count-1 synchronously while recording each yield under
         /// <paramref name="trackingKey"/> — the backpressure probe: the recorded high-water
         /// mark shows exactly how far the producer advanced ahead of the consumer.

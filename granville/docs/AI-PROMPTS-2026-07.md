@@ -2437,6 +2437,7 @@ where internals are unreachable except via the small `OrleansInternals` shim.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Validation-1 (`reviews/validation-1.md`) found 1 confirmed Medium/High defect — F1: `MoveNext`/`DisposeAsync` polls are re-authorized against `IAsyncEnumerableGrainExtension` (not implicitly authorized by the start as D-8 claims), so a default-deny/whitelist filter faults authorized streams mid-enumeration and leaks server-side enumerators via denied teardown — plus F2 (parked-long-poll deactivation latency + spurious warning, confirmed), F3/F4 (misconfig sweep + MoveNext-mismatch leak, plausible), and 2 test gaps now closed (overload resolution, slow-consumer buffering; suite 145/2/1 with the 2 known reconnection flakes). Nothing fixed per instructions.
 
 ---
 

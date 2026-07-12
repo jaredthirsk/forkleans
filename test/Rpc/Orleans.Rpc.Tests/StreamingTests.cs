@@ -489,6 +489,86 @@ namespace Granville.Rpc.Tests
             }
         }
 
+        // ---- validation-1 adversarial additions ----
+
+        [Fact]
+        public async Task Overloaded_Streaming_Methods_Resolve_By_Invokable_Identity()
+        {
+            // The spec requires method identity "including overload resolution" to travel in
+            // the serialized invokable. Two IAsyncEnumerable<int> overloads that differ only in
+            // arity must each reach their own implementation; if the extension resolved by name
+            // or by anything ambiguous, one would shadow the other.
+            var (server, client, cluster) = await StartHostsAsync(11852);
+            try
+            {
+                var grain = cluster.GetGrain<IStreamingTestGrain>("overload");
+
+                var oneArg = new List<int>();
+                await foreach (var item in grain.Overloaded(7))
+                {
+                    oneArg.Add(item);
+                }
+
+                var twoArg = new List<int>();
+                await foreach (var item in grain.Overloaded(7, 5))
+                {
+                    twoArg.Add(item);
+                }
+
+                Assert.Equal(new[] { 1007 }, oneArg);   // 1000 + 7
+                Assert.Equal(new[] { 2012 }, twoArg);   // 2000 + 7 + 5
+            }
+            finally
+            {
+                await StopHostsAsync(server, client);
+            }
+        }
+
+        [Fact]
+        public async Task Slow_Consumer_Does_Not_Let_A_Fast_Producer_Buffer_Ahead()
+        {
+            // Slow consumer versus fast (fully synchronous) producer: pull-based flow control
+            // means the producer must never run ahead of what the consumer has pulled. With a
+            // batch size of 1 the producer may only ever be one item in front, no matter how
+            // long the consumer dawdles between pulls.
+            var (server, client, cluster) = await StartHostsAsync(11853);
+            try
+            {
+                var grain = cluster.GetGrain<IStreamingTestGrain>("slow-consumer");
+
+                var stream = grain.CountedTracked("slow-key", 100).WithBatchSize(1);
+                var enumerator = stream.GetAsyncEnumerator();
+
+                var received = new List<int>();
+                for (var pulled = 0; pulled < 5; pulled++)
+                {
+                    Assert.True(await enumerator.MoveNextAsync());
+                    received.Add(enumerator.Current);
+
+                    // Dawdle. A push producer would keep filling a buffer during this pause; a
+                    // pull producer is parked and cannot advance without another poll.
+                    await Task.Delay(300);
+
+                    var yielded = await grain.GetYieldCount("slow-key");
+                    Assert.True(yielded <= pulled + 1,
+                        $"after pulling {pulled + 1} item(s) the producer had yielded {yielded} - it ran ahead of the consumer");
+                }
+
+                await enumerator.DisposeAsync();
+                Assert.Equal(new[] { 0, 1, 2, 3, 4 }, received);
+
+                // Teardown stops the producer well short of the 100 it would reach unbounded.
+                Assert.True(await WaitUntilAsync(() => grain.WasFinallyRun("slow-key"), TimeSpan.FromSeconds(5)),
+                    "disposing a partially-consumed stream did not tear down the server-side enumerator");
+                Assert.True(await grain.GetYieldCount("slow-key") < 100,
+                    "producer ran to completion despite the consumer abandoning the stream early");
+            }
+            finally
+            {
+                await StopHostsAsync(server, client);
+            }
+        }
+
         [Fact]
         public async Task Stream_Start_Is_Authorized_Against_The_Streamed_Method()
         {
