@@ -1,3 +1,5 @@
+Fix commits: c29b8550e..c29b8550e
+
 # Validation-1 — adversarial review of `rework-async-enumerable-streaming` (ROADMAP 1.8)
 
 **Reviewer:** WP1.8 Stage 2 (adversarial validation), 2026-07-12
@@ -11,6 +13,53 @@
 in `AsyncEnumerableRequest.cs`), built `test/Rpc`, ran the streaming + security suites,
 empirically confirmed the two highest findings with throwaway scratch tests (since removed),
 and added two permanent adversarial tests.
+
+## Stage 3 fix-pass dispositions (2026-07-12)
+
+- **F1 — fixed.** Independently reproduced with the permanent
+  `Authorized_Stream_Polls_And_Teardown_Bypass_Default_Deny_Filter` regression: before the
+  fix, an allowed stream faulted when `MoveNext` reached the default-deny filter as
+  `IAsyncEnumerableGrainExtension`, then its `DisposeAsync` was denied too. Continuation and
+  teardown calls now inherit the authorized start decision as D-8 specifies; malformed/other
+  extension calls remain filtered, and unknown stream ids still return the extension's
+  missing-enumerator result. The regression consumes three items and verifies server-side
+  `finally` execution after early disposal.
+- **F2 — fixed.** Independently reproduced with
+  `Deactivation_Wakes_A_Parked_Stream_Poll_Within_The_Deactivation_Budget`: before the fix, a
+  four-second parked poll outlived the 500 ms deactivation budget, emitted the reported
+  in-flight-turn warning, and had not torn down after two seconds. Activation-level
+  deactivation now signals parked polls before waiting for the turn drain; cancellation and
+  enumerator disposal still occur after the drain, preserving legal iterator teardown and
+  the one-live-activation guarantee. Server shutdown deliberately keeps transport-loss
+  precedence so the existing resilience contract still yields `RpcConnectionLostException`
+  rather than `EnumerationAbortedException`; its bounded-shutdown warning is not the spurious
+  activation-deactivation warning at issue.
+- **F3 — fixed.** Independently reproduced with
+  `Orphan_Sweep_Does_Not_Expire_An_Active_Long_Poll`: with a 3 s poll and 250 ms expiration,
+  the pre-fix sweep expired the enumeration while that exact request was still awaited.
+  Entries now track active polls under the enumerator-table lock; the sweep only expires idle
+  entries, and the last-seen timestamp is refreshed when a poll finishes. The deliberately
+  inverted-options regression now survives the sweep and later tears down normally.
+- **F4 — fixed.** Independently reproduced over the public extension protocol with
+  `Type_Mismatched_Poll_Disposes_The_Server_Enumerator`: before the fix, polling an `int`
+  enumeration id as `string` threw but left the producer alive. A type mismatch now removes
+  the entry and awaits safe cancellation/disposal before returning `InvalidCastException`;
+  the regression verifies the producer's `finally` runs.
+- **F5 — fixed (validation coverage).** The validator's
+  `Overloaded_Streaming_Methods_Resolve_By_Invokable_Identity` test was independently rerun
+  and passes. This was a coverage gap, not a behavioral defect; commit `9cf075380` had already
+  added the permanent overload regression before this fix pass.
+- **F6 — fixed (validation coverage).** The validator's
+  `Slow_Consumer_Does_Not_Let_A_Fast_Producer_Buffer_Ahead` test was independently rerun and
+  passes. This was a coverage gap, not a behavioral defect; commit `9cf075380` had already
+  added the permanent slow-consumer regression before this fix pass.
+
+Post-fix verification: `StreamingTests` **17/17**; `Orleans.Rpc.Security.Tests` **12/12**;
+the RPC gate excluding only the two named pre-existing reconnection timing flakes below
+**149 passed / 1 skipped / 0 failed**. The unfiltered gate reproduced the report's unchanged
+baseline exactly (**149 passed / 2 failed / 1 skipped**); those out-of-scope failures remain
+tracked in the archived `add-client-reconnection` validation reviews and were not changed.
+`openspec validate rework-async-enumerable-streaming --strict` passes.
 
 ## Verdict
 

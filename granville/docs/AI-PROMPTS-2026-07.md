@@ -2330,6 +2330,7 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Fix commit `c29b8550e` closes F1–F4 with independently failing regressions (default-deny continuation authorization, prompt parked-poll deactivation, active-poll expiry safety, and type-mismatch teardown); F5/F6 coverage remains green, StreamingTests are 17/17, Security is 12/12, and the RPC gate is 149/0/1 after excluding only the two documented reconnection flakes.
 
 ---
 
