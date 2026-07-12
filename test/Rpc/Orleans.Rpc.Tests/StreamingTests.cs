@@ -791,5 +791,62 @@ namespace Granville.Rpc.Tests
                 await StopHostsAsync(server, client);
             }
         }
+
+        [Fact]
+        public async Task Orphan_Teardown_Blocks_A_Successor_Activation_Until_The_Advance_Completes()
+        {
+            const string trackingKey = "orphan-lifecycle-key";
+            var tracking = new StreamingTestGrain.Tracking();
+            StreamingTestGrain.TrackingByKey[trackingKey] = tracking;
+
+            var (server, client, cluster) = await StartHostsAsync(11858, options =>
+            {
+                options.AsyncEnumerableMoveNextTime = TimeSpan.FromMilliseconds(100);
+                options.AsyncEnumerableExpirationTime = TimeSpan.FromMilliseconds(250);
+                options.ActivationCollectionAge = TimeSpan.FromMilliseconds(1300);
+                options.ActivationCollectionQuantum = TimeSpan.FromMilliseconds(100);
+            });
+
+            Task<string> successorPing = null;
+            try
+            {
+                var grain = cluster.GetGrain<IStreamingTestGrain>("orphan-lifecycle");
+                var request = Assert.IsAssignableFrom<IAsyncEnumerableRequest<int>>(
+                    grain.NonCooperativeWait(trackingKey));
+                var extension = grain.AsReference<IAsyncEnumerableGrainExtension>();
+
+                // Drive only the first public extension call. It parks the non-cooperative
+                // advance, returns a heartbeat, and is then deliberately abandoned without a
+                // later poll or DisposeAsync call.
+                var first = await extension.StartEnumeration(Guid.NewGuid(), request);
+                Assert.Equal(EnumerationResult.Heartbeat, first.Status);
+                Assert.True(tracking.Started, "stream producer never entered its pending advance");
+
+                // The sweep's minimum period is one second. By 2.5 seconds the orphan has
+                // expired and the activation is old enough for collection. A replacement
+                // request must still wait for the predecessor's tracked iterator teardown.
+                await Task.Delay(2500);
+                successorPing = grain.Ping();
+
+                var winner = await Task.WhenAny(successorPing, Task.Delay(750));
+                Assert.NotSame(successorPing, winner);
+
+                tracking.Release.TrySetResult(true);
+                Assert.Equal("pong", await successorPing.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.True(
+                    await WaitUntilAsync(() => Task.FromResult(tracking.FinallyRan), TimeSpan.FromSeconds(2)),
+                    "orphaned iterator was not disposed after its pending advance completed");
+            }
+            finally
+            {
+                tracking.Release.TrySetResult(true);
+                if (successorPing is not null)
+                {
+                    try { await successorPing.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
+                }
+
+                await StopHostsAsync(server, client);
+            }
+        }
     }
 }

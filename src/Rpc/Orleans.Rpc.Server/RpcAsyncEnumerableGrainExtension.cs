@@ -45,6 +45,10 @@ namespace Granville.Rpc
         private readonly TimeSpan _expiration;
         private readonly object _lock = new();
         private readonly Dictionary<Guid, EnumeratorEntry> _enumerators = new();
+        // Expiry and duplicate-id rejection remove entries from the public lookup table before
+        // their async cleanup finishes. Retain completion tasks so that those iterators remain
+        // part of the owning activation's lifetime until disposal actually completes.
+        private readonly HashSet<Task> _detachedDisposals = new();
         private Timer? _expirationTimer;
         private bool _stopping;
         private bool _disposed;
@@ -101,6 +105,7 @@ namespace Granville.Rpc
             };
 
             bool aborted;
+            TaskCompletionSource<bool>? duplicateDisposal = null;
             lock (_lock)
             {
                 aborted = _stopping || _disposed;
@@ -108,15 +113,22 @@ namespace Granville.Rpc
                 {
                     if (!_enumerators.TryAdd(requestId, entry))
                     {
-                        // Tear the fresh enumerator down outside the caller's view; the
-                        // duplicate id is a caller bug.
-                        _ = DisposeEntrySafeAsync(entry);
-                        throw new InvalidOperationException($"An enumerator with id {requestId} already exists.");
+                        // The duplicate id is a caller bug, but the rejected fresh enumerator
+                        // still belongs to this activation until its teardown has completed.
+                        duplicateDisposal = RegisterDetachedDisposalLocked();
                     }
-
-                    entry.ActivePolls = 1;
-                    EnsureExpirationTimerLocked();
+                    else
+                    {
+                        entry.ActivePolls = 1;
+                        EnsureExpirationTimerLocked();
+                    }
                 }
+            }
+
+            if (duplicateDisposal is not null)
+            {
+                _ = DisposeEntryTrackedAsync(entry, duplicateDisposal);
+                throw new InvalidOperationException($"An enumerator with id {requestId} already exists.");
             }
 
             if (aborted)
@@ -409,6 +421,38 @@ namespace Granville.Rpc
             }
         }
 
+        /// <summary>
+        /// Registers cleanup which no request turn will await directly. Must be called while
+        /// holding <see cref="_lock"/> and before making the entry unreachable from
+        /// <see cref="_enumerators"/>, so activation disposal cannot miss the handoff.
+        /// </summary>
+        private TaskCompletionSource<bool> RegisterDetachedDisposalLocked()
+        {
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _detachedDisposals.Add(completion.Task);
+            return completion;
+        }
+
+        private async Task DisposeEntryTrackedAsync(
+            EnumeratorEntry entry,
+            TaskCompletionSource<bool> completion)
+        {
+            try
+            {
+                await DisposeEntrySafeAsync(entry).ConfigureAwait(false);
+            }
+            finally
+            {
+                // Complete before removing: a concurrent activation-disposal snapshot either
+                // sees a task it can await or observes cleanup which is already complete.
+                completion.TrySetResult(true);
+                lock (_lock)
+                {
+                    _detachedDisposals.Remove(completion.Task);
+                }
+            }
+        }
+
         private void EnsureExpirationTimerLocked()
         {
             if (_expirationTimer is not null
@@ -424,36 +468,47 @@ namespace Granville.Rpc
 
         private void SweepExpired()
         {
-            List<KeyValuePair<Guid, EnumeratorEntry>>? expired = null;
+            List<KeyValuePair<Guid, EnumeratorEntry>>? candidates = null;
+            List<(Guid RequestId, EnumeratorEntry Entry, TaskCompletionSource<bool> Completion)>? expired = null;
             var now = Environment.TickCount64;
             lock (_lock)
             {
+                // Dispose/BeginDeactivation either stopped the timer or raced an already-
+                // queued callback. Once stopping begins, activation-wide disposal owns every
+                // remaining entry and no new detached cleanup may be registered.
+                if (_stopping || _disposed)
+                {
+                    return;
+                }
+
                 foreach (var kvp in _enumerators)
                 {
                     if (kvp.Value.ActivePolls == 0
                         && now - kvp.Value.LastSeenTimestamp > _expiration.TotalMilliseconds)
                     {
-                        (expired ??= new()).Add(kvp);
+                        (candidates ??= new()).Add(kvp);
                     }
                 }
 
-                if (expired is not null)
+                if (candidates is not null)
                 {
-                    foreach (var kvp in expired)
+                    expired = new(candidates.Count);
+                    foreach (var kvp in candidates)
                     {
                         _enumerators.Remove(kvp.Key);
+                        expired.Add((kvp.Key, kvp.Value, RegisterDetachedDisposalLocked()));
                     }
                 }
             }
 
             if (expired is not null)
             {
-                foreach (var kvp in expired)
+                foreach (var item in expired)
                 {
                     _logger.LogWarning(
                         "Expiring async-enumerable enumerator {RequestId} for grain {GrainId}: not polled within {Expiration}",
-                        kvp.Key, _grainContext.GrainId, _expiration);
-                    _ = DisposeEntrySafeAsync(kvp.Value);
+                        item.RequestId, _grainContext.GrainId, _expiration);
+                    _ = DisposeEntryTrackedAsync(item.Entry, item.Completion);
                 }
             }
         }
@@ -495,6 +550,8 @@ namespace Granville.Rpc
         public async ValueTask DisposeAsync()
         {
             List<EnumeratorEntry> entries;
+            Task[] detachedDisposals;
+            Timer? expirationTimer;
             lock (_lock)
             {
                 if (_disposed)
@@ -506,14 +563,24 @@ namespace Granville.Rpc
                 _disposed = true;
                 entries = new List<EnumeratorEntry>(_enumerators.Values);
                 _enumerators.Clear();
+                detachedDisposals = new Task[_detachedDisposals.Count];
+                _detachedDisposals.CopyTo(detachedDisposals);
+                expirationTimer = _expirationTimer;
+                _expirationTimer = null;
             }
 
-            _expirationTimer?.Dispose();
+            expirationTimer?.Dispose();
 
             foreach (var entry in entries)
             {
                 await DisposeEntrySafeAsync(entry).ConfigureAwait(false);
             }
+
+            // Entries already removed by the orphan sweep (or duplicate-id rejection) are
+            // still owned by this activation. In particular, a non-cooperative pending
+            // MoveNextAsync must delay OnDeactivateAsync and any successor activation rather
+            // than escaping lifecycle accounting.
+            await Task.WhenAll(detachedDisposals).ConfigureAwait(false);
         }
     }
 }

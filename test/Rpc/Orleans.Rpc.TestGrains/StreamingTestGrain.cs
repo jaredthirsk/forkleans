@@ -22,6 +22,8 @@ namespace Granville.Rpc.TestGrains
             public volatile bool Started;
             public volatile bool FinallyRan;
             public volatile bool CancellationObserved;
+            public TaskCompletionSource<bool> Release { get; } =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         public static readonly ConcurrentDictionary<string, Tracking> TrackingByKey = new();
@@ -79,6 +81,26 @@ namespace Granville.Rpc.TestGrains
                 // that cannot be hurried along by the deactivation teardown.
                 await Task.Delay(delayMs);
                 yield return i;
+            }
+        }
+
+        public IAsyncEnumerable<int> NonCooperativeWait(string trackingKey) =>
+            NonCooperativeWaitCore(trackingKey);
+
+        private static async IAsyncEnumerable<int> NonCooperativeWaitCore(string trackingKey)
+        {
+            var tracking = GetTracking(trackingKey);
+            tracking.Started = true;
+            try
+            {
+                // Deliberately ignore the enumeration token. The lifecycle regression needs
+                // cleanup to remain pending until the test releases it explicitly.
+                await tracking.Release.Task;
+                yield return 0;
+            }
+            finally
+            {
+                tracking.FinallyRan = true;
             }
         }
 

@@ -43,6 +43,12 @@ namespace Granville.Rpc.TestGrainInterfaces
         /// <summary>Yields 0..count-1 with a non-cancellable delay before each item.</summary>
         IAsyncEnumerable<int> CountedWithDelay(int count, int delayMs);
 
+        /// <summary>
+        /// Waits on a test-controlled, non-cancellable gate before yielding one item. This
+        /// models a producer which does not cooperate with enumeration-token cancellation.
+        /// </summary>
+        IAsyncEnumerable<int> NonCooperativeWait(string trackingKey);
+
         /// <summary>Streams custom payload objects.</summary>
         IAsyncEnumerable<StreamPayload> Payloads(int count);
 
