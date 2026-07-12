@@ -1159,6 +1159,8 @@ plainly. Save your full findings verbatim to
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** All 11 validation-1 dispositions verify and both final gates are green (`validation-2.md`): Roslyn internal-access sweep 0 errors on all 7 `src/Rpc` projects against stock `Microsoft.Orleans.* 9.1.2` with the positive control still firing and `[UnsafeAccessor]` still confined to `OrleansInternals.cs`; `Granville.Rpc.Tests` **134 passed / 0 failed / 1 skipped of 135** (both known-flaky reconnection tests passed this run) + Security **12/12**. F1's fix verified stronger than claimed — **zero** unkeyed `IGrainFactory`/`GrainReferenceActivator`/`IGrainReferenceRuntime` resolutions anywhere in `src/Rpc`, so the keyed-DI boundary is structural; F3 verified further than the fix pass (packed `Orleans.Rpc.Client`, not just the leaf — the `-stock` suffix does propagate to sibling deps). **One new MEDIUM (G1) + 3 LOW doc findings:** round 1 and the fix pass both reasoned about package flavors from a *stale pre-fork-exit artifact* instead of a fresh pack, so D-14 / `Directory.Build.props` / the F3 disposition all wrongly claim the flavors differ in TFM — in fact **both** flavors are now net10.0-only, and `build-all-granville.ps1 -BumpRevision` (the CLAUDE.md-documented build) deletes the feed's stale net8.0 packages, repins the sample, then fails to restore the **net9.0** Shooter with NU1202 (proven). Stage 5 needed.
+
 ---
 
 ## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
