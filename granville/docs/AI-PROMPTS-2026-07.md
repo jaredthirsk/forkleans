@@ -2356,6 +2356,8 @@ so plainly. Save your full findings verbatim to
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** All Validation-1 dispositions verify, but validation-2 confirmed one new Medium/High orphan-sweep lifecycle defect (an untracked non-cooperative iterator can outlive its activation); Stage 5 is required.
+
 ---
 
 ## Stage 5 — Fix pass, round 2 (Fable 5, high effort) — only if Stage 4 found real issues
