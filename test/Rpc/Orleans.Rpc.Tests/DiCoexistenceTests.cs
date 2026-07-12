@@ -72,6 +72,21 @@ namespace Granville.Rpc.Tests
         }
 
         [Fact]
+        public void RepeatedNormalRpcRegistration_RemainsKeyedAndDoesNotDuplicateDefaults()
+        {
+            var services = new ServiceCollection();
+            services.AddOrleansRpcClient(builder => builder.UseLiteNetLib());
+            services.AddOrleansRpcClient(builder => builder.UseLiteNetLib());
+
+            using var provider = services.BuildServiceProvider();
+            Assert.Single(services.Where(descriptor =>
+                descriptor.ServiceType == typeof(IClusterManifestProvider)
+                && Equals(descriptor.ServiceKey, RpcServiceProviderExtensions.ServiceKey)));
+            Assert.Null(provider.GetService<IGrainFactory>());
+            Assert.NotNull(provider.GetRequiredRpcGrainFactory());
+        }
+
+        [Fact]
         public async Task StandaloneModeWithOrleansRegistration_FailsFastAtStartup()
         {
             using var host = Host.CreateDefaultBuilder()
@@ -86,6 +101,20 @@ namespace Granville.Rpc.Tests
             var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync());
             Assert.Contains("Ambiguous RPC/Orleans service registration", exception.Message, StringComparison.Ordinal);
             Assert.Contains("UseOrleansRpcClientStandalone", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("GetRequiredRpcService", exception.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task StandaloneServerWithOrleansRegistration_FailsFastAtStartup()
+        {
+            using var host = Host.CreateDefaultBuilder()
+                .UseOrleansRpcStandalone(builder => builder.UseLiteNetLib())
+                .ConfigureServices(services => services.AddSingleton<IClusterManifestProvider, TestOrleansManifestProvider>())
+                .Build();
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync());
+            Assert.Contains("Ambiguous RPC/Orleans service registration", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("UseOrleansRpcStandalone", exception.Message, StringComparison.Ordinal);
             Assert.Contains("GetRequiredRpcService", exception.Message, StringComparison.Ordinal);
         }
 

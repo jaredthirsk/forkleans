@@ -1384,6 +1384,7 @@ verbatim to `granville/docs/reviews/WP-I-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** D7 review found no confirmed DI defect; added client/server ambiguity and duplicate-registration coverage, with the full findings in `granville/docs/reviews/WP2.4-1.md`.
 
 ---
 
