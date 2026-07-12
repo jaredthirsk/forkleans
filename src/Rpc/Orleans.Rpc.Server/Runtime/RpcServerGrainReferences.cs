@@ -116,6 +116,12 @@ namespace Granville.Rpc.Runtime
                 return true;
             }
 
+            // Throwing from TryGet (instead of returning false) is safe only because this
+            // provider is the sole member of the keyed "rpc" GrainReferenceActivator and is
+            // never registered as an unkeyed IGrainReferenceActivatorProvider: there is no
+            // later provider in a chain to defer to. If this provider is ever registered in
+            // a chained/unkeyed setup, this throw would deny later providers their turn —
+            // return false there instead.
             throw new InvalidOperationException(
                 $"No code-generated proxy is available for grain interface '{interfaceType}' (grain type '{grainType}'), " +
                 "so a typed grain reference cannot be created. Ensure Orleans code generation runs on the assembly " +
