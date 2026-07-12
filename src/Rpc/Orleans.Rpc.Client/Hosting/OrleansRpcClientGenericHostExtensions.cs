@@ -24,6 +24,13 @@ namespace Microsoft.Extensions.Hosting
             => hostAppBuilder.UseOrleansRpcClient(_ => { });
 
         /// <summary>
+        /// Configures a standalone RPC client with unkeyed compatibility aliases.
+        /// </summary>
+        public static IHostApplicationBuilder UseOrleansRpcClientStandalone(
+            this IHostApplicationBuilder hostAppBuilder)
+            => hostAppBuilder.UseOrleansRpcClientStandalone(_ => { });
+
+        /// <summary>
         /// Configures the host app builder to host an Orleans RPC client.
         /// </summary>
         /// <param name="hostAppBuilder">The host app builder.</param>
@@ -42,6 +49,23 @@ namespace Microsoft.Extensions.Hosting
         }
 
         /// <summary>
+        /// Configures a standalone RPC client and explicitly installs unkeyed compatibility
+        /// aliases. Do not use this API in a container which also configures Orleans.
+        /// </summary>
+        public static IHostApplicationBuilder UseOrleansRpcClientStandalone(
+            this IHostApplicationBuilder hostAppBuilder,
+            Action<IRpcClientBuilder> configureDelegate)
+        {
+            ArgumentNullException.ThrowIfNull(hostAppBuilder);
+            ArgumentNullException.ThrowIfNull(configureDelegate);
+            return hostAppBuilder.UseOrleansRpcClient(builder =>
+            {
+                builder.UseOrleansRpcClientStandalone();
+                configureDelegate(builder);
+            });
+        }
+
+        /// <summary>
         /// Configures the host builder to host an Orleans RPC client.
         /// </summary>
         /// <param name="hostBuilder">The host builder.</param>
@@ -50,6 +74,25 @@ namespace Microsoft.Extensions.Hosting
         public static IHostBuilder UseOrleansRpcClient(
             this IHostBuilder hostBuilder,
             Action<IRpcClientBuilder> configureDelegate) => hostBuilder.UseOrleansRpcClient((_, clientBuilder) => configureDelegate(clientBuilder));
+
+        /// <summary>
+        /// Configures a standalone RPC client with unkeyed compatibility aliases.
+        /// </summary>
+        public static IHostBuilder UseOrleansRpcClientStandalone(this IHostBuilder hostBuilder)
+            => hostBuilder.UseOrleansRpcClientStandalone(_ => { });
+
+        /// <summary>
+        /// Configures a standalone RPC client and explicitly installs unkeyed compatibility
+        /// aliases. Do not use this API in a container which also configures Orleans.
+        /// </summary>
+        public static IHostBuilder UseOrleansRpcClientStandalone(
+            this IHostBuilder hostBuilder,
+            Action<IRpcClientBuilder> configureDelegate)
+            => hostBuilder.UseOrleansRpcClient(builder =>
+            {
+                builder.UseOrleansRpcClientStandalone();
+                configureDelegate(builder);
+            });
 
         /// <summary>
         /// Configures the host builder to host an Orleans RPC client.
@@ -94,6 +137,23 @@ namespace Microsoft.Extensions.Hosting
         }
 
         /// <summary>
+        /// Adds a standalone RPC client and explicitly installs unkeyed compatibility aliases.
+        /// Do not use this API in a container which also configures Orleans.
+        /// </summary>
+        public static IServiceCollection AddOrleansRpcClientStandalone(
+            this IServiceCollection services,
+            Action<IRpcClientBuilder> configureDelegate)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(configureDelegate);
+            return services.AddOrleansRpcClient(builder =>
+            {
+                builder.UseOrleansRpcClientStandalone();
+                configureDelegate(builder);
+            });
+        }
+
+        /// <summary>
         /// Configures the service collection to host an Orleans RPC client.
         /// </summary>
         /// <param name="services">The service collection.</param>
@@ -110,6 +170,24 @@ namespace Microsoft.Extensions.Hosting
             var clientBuilder = AddOrleansRpcClient(services, configuration);
             configureDelegate(clientBuilder);
             return services;
+        }
+
+        /// <summary>
+        /// Adds a standalone RPC client and explicitly installs unkeyed compatibility aliases.
+        /// Do not use this API in a container which also configures Orleans.
+        /// </summary>
+        public static IServiceCollection AddOrleansRpcClientStandalone(
+            this IServiceCollection services,
+            IConfiguration configuration,
+            Action<IRpcClientBuilder> configureDelegate)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(configureDelegate);
+            return services.AddOrleansRpcClient(configuration, builder =>
+            {
+                builder.UseOrleansRpcClientStandalone();
+                configureDelegate(builder);
+            });
         }
 
         private static IRpcClientBuilder AddOrleansRpcClient(IServiceCollection services, IConfiguration configuration)

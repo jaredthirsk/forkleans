@@ -148,7 +148,7 @@ namespace Granville.Rpc.Multiplexing
                         {
                             services.AddLogging();
                         })
-                        .UseOrleansRpcClient(rpcBuilder =>
+                        .UseOrleansRpcClientStandalone(rpcBuilder =>
                         {
                             rpcBuilder.ConnectTo(_serverDescriptor.HostName, _serverDescriptor.Port);
                             _options.ConfigureClient(rpcBuilder);

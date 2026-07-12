@@ -5,6 +5,7 @@ using Orleans;
 using Orleans.Core;
 using Orleans.Runtime;
 using Orleans.Timers;
+using Granville.Rpc.Hosting;
 
 namespace Granville.Rpc
 {
@@ -30,7 +31,7 @@ namespace Granville.Rpc
         {
             _serviceProvider = serviceProvider;
             TimeProvider = timeProvider;
-            _siloAddress = new Lazy<SiloAddress>(() => serviceProvider.GetRequiredService<ILocalSiloDetails>().SiloAddress);
+            _siloAddress = new Lazy<SiloAddress>(() => serviceProvider.GetRequiredRpcService<ILocalSiloDetails>().SiloAddress);
             _grainFactory = new Lazy<IGrainFactory>(() => serviceProvider.GetRequiredService<RpcGrainFactory>());
         }
 

@@ -18,20 +18,24 @@ namespace Granville.Rpc
         private readonly ILogger<RpcServerHostedService> _logger;
         private readonly IRpcServerLifecycle _lifecycle;
         private readonly IServiceProvider _serviceProvider;
+        private readonly Hosting.RpcServerServiceRegistrationValidator _registrationValidator;
 
         public RpcServerHostedService(
             ILogger<RpcServerHostedService> logger,
             IRpcServerLifecycle lifecycle,
-            IServiceProvider serviceProvider)
+            IServiceProvider serviceProvider,
+            Hosting.RpcServerServiceRegistrationValidator registrationValidator)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
             _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+            _registrationValidator = registrationValidator ?? throw new ArgumentNullException(nameof(registrationValidator));
         }
 
         public async Task StartAsync(CancellationToken cancellationToken)
         {
             _logger.LogInformation("Starting RPC server");
+            _registrationValidator.Validate();
 
             // Fail loudly at startup (not at first grain activation) if the loaded Orleans
             // release broke an OrleansInternals accessor binding.

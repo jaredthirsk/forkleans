@@ -2,6 +2,7 @@ using Orleans;
 using Orleans.Metadata;
 using Orleans.Runtime;
 using Granville.Rpc;
+using Granville.Rpc.Hosting;
 using Granville.Rpc.Transport.LiteNetLib;
 using Granville.Rpc.Transport.Ruffles;
 using Granville.Rpc.Security;
@@ -320,7 +321,7 @@ public class GranvilleRpcGameClientService : IDisposable
                 _logger.LogInformation("Getting RPC client service from DI container");
                 try
                 {
-                    _rpcClient = host.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                    _rpcClient = host.Services.GetRequiredRpcClient();
                     _logger.LogInformation("RPC client obtained successfully");
                 }
                 catch (Exception serviceEx)
@@ -328,7 +329,7 @@ public class GranvilleRpcGameClientService : IDisposable
                     _logger.LogError(serviceEx, "Failed to get RPC client service from DI container");
                     // Try one more time after another delay
                     await Task.Delay(500);
-                    _rpcClient = host.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                    _rpcClient = host.Services.GetRequiredRpcClient();
                     _logger.LogInformation("RPC client obtained successfully on retry");
                 }
             }
@@ -342,7 +343,9 @@ public class GranvilleRpcGameClientService : IDisposable
             // Debug: check what manifest provider we have
             try
             {
-                var manifestProvider = _rpcHost?.Services.GetKeyedService<IClusterManifestProvider>("rpc");
+                var manifestProvider = _rpcHost is null
+                    ? null
+                    : _rpcHost.Services.GetRequiredRpcService<IClusterManifestProvider>();
                 _logger.LogInformation("RPC manifest provider type: {Type}", manifestProvider?.GetType().FullName ?? "NULL");
             }
             catch (Exception ex)
@@ -2275,7 +2278,7 @@ public class GranvilleRpcGameClientService : IDisposable
                 
                 // Create independent RPC host for main connection (don't share with pre-established)
                 var hostBuilder = Host.CreateDefaultBuilder()
-                    .UseOrleansRpcClient(rpcBuilder =>
+                    .UseOrleansRpcClientStandalone(rpcBuilder =>
                     {
                         rpcBuilder.ConnectTo(resolvedHost, rpcPort);
                         
@@ -2329,13 +2332,13 @@ public class GranvilleRpcGameClientService : IDisposable
                 // Defer getting the RPC client service to avoid potential blocking
                 try
                 {
-                    _rpcClient = hostBuilder.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                    _rpcClient = hostBuilder.Services.GetRequiredRpcClient();
                 }
                 catch (Exception serviceEx)
                 {
                     _logger.LogWarning(serviceEx, "[ZONE_TRANSITION] Failed to get RPC client service immediately, retrying after delay");
                     await Task.Delay(500);
-                    _rpcClient = hostBuilder.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                    _rpcClient = hostBuilder.Services.GetRequiredRpcClient();
                 }
                 
                 // Get the game grain for the independent connection
@@ -2493,7 +2496,7 @@ public class GranvilleRpcGameClientService : IDisposable
             
             // Create new RPC client
             var hostBuilder = Host.CreateDefaultBuilder()
-                .UseOrleansRpcClient(rpcBuilder =>
+                .UseOrleansRpcClientStandalone(rpcBuilder =>
                 {
                     rpcBuilder.ConnectTo(resolvedHost, rpcPort);
                     
@@ -2549,13 +2552,13 @@ public class GranvilleRpcGameClientService : IDisposable
             // Defer getting the RPC client service to avoid potential blocking
             try
             {
-                _rpcClient = hostBuilder.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                _rpcClient = hostBuilder.Services.GetRequiredRpcClient();
             }
             catch (Exception serviceEx)
             {
                 _logger.LogWarning(serviceEx, "[ZONE_TRANSITION] Failed to get RPC client service immediately, retrying after delay");
                 await Task.Delay(500);
-                _rpcClient = hostBuilder.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                _rpcClient = hostBuilder.Services.GetRequiredRpcClient();
             }
             
             
@@ -3222,7 +3225,7 @@ public class GranvilleRpcGameClientService : IDisposable
             
             // Create RPC client
             var hostBuilder = Host.CreateDefaultBuilder()
-                .UseOrleansRpcClient(rpcBuilder =>
+                .UseOrleansRpcClientStandalone(rpcBuilder =>
                 {
                     rpcBuilder.ConnectTo(resolvedHost, rpcPort);
                     
@@ -3278,13 +3281,13 @@ public class GranvilleRpcGameClientService : IDisposable
             // Defer getting the RPC client service to avoid potential blocking
             try
             {
-                connection.RpcClient = hostBuilder.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                connection.RpcClient = hostBuilder.Services.GetRequiredRpcClient();
             }
             catch (Exception serviceEx)
             {
                 _logger.LogWarning(serviceEx, "Failed to get RPC client service immediately, retrying after delay");
                 await Task.Delay(500);
-                connection.RpcClient = hostBuilder.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+                connection.RpcClient = hostBuilder.Services.GetRequiredRpcClient();
             }
             
             // Brief delay for handshake
@@ -3709,7 +3712,7 @@ public class GranvilleRpcGameClientService : IDisposable
                 // Add debug logging for development
                 logging.AddDebug();
             })
-            .UseOrleansRpcClient(rpcBuilder =>
+            .UseOrleansRpcClientStandalone(rpcBuilder =>
             {
                 rpcBuilder.ConnectTo(resolvedHost, rpcPort);
                 
@@ -4233,7 +4236,7 @@ public class GranvilleRpcGameClientService : IDisposable
         await Task.Delay(500);
         
         // Get the RPC client from the new host
-        var rpcClient = newHost.Services.GetRequiredService<Granville.Rpc.IRpcClient>();
+        var rpcClient = newHost.Services.GetRequiredRpcClient();
         if (rpcClient == null)
         {
             throw new InvalidOperationException("Failed to get RPC client from host");
@@ -4282,4 +4285,3 @@ internal class PreEstablishedConnection
     public bool IsConnected { get; set; }
     public bool IsConnecting { get; set; }
 }
-

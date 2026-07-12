@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Granville.Rpc.Hosting;
 
 namespace Shooter.ActionServer.Services;
 
@@ -49,7 +50,7 @@ public class DiagnosticService : IHostedService
         var orleansManifest = _serviceProvider.GetKeyedService<Orleans.Runtime.IClusterManifestProvider>("orleans");
         _logger.LogWarning("IClusterManifestProvider[orleans] type: {Type}", orleansManifest?.GetType().FullName ?? "NULL");
         
-        var rpcManifest = _serviceProvider.GetKeyedService<Orleans.Runtime.IClusterManifestProvider>("rpc");
+        var rpcManifest = _serviceProvider.GetRequiredRpcService<Orleans.Runtime.IClusterManifestProvider>();
         _logger.LogWarning("IClusterManifestProvider[rpc] type: {Type}", rpcManifest?.GetType().FullName ?? "NULL");
         
         _logger.LogWarning("=== END DIAGNOSTICS ===");

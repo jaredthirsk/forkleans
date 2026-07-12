@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Granville.Rpc.Configuration;
+using Granville.Rpc.Hosting;
 using Orleans;
 using Orleans.Concurrency;
 using Orleans.Metadata;
@@ -68,11 +69,11 @@ namespace Granville.Rpc
             Action<SimpleRpcGrainContext>? onDeactivated = null)
         {
             Address = address;
-            ActivationServices = serviceProvider;
+            ActivationServices = new RpcActivationServiceProvider(serviceProvider);
             _logger = logger;
             _deactivationTimeout = deactivationTimeout > TimeSpan.Zero ? deactivationTimeout : Timeout.InfiniteTimeSpan;
             _onDeactivated = onDeactivated;
-            _grainClassMap = serviceProvider.GetRequiredService<GrainClassMap>();
+            _grainClassMap = serviceProvider.GetRequiredRpcService<GrainClassMap>();
 
             _logger.LogDebug("[SimpleRpcGrainContext] Creating grain context for GrainType: {GrainType}", grainType);
 
@@ -95,7 +96,7 @@ namespace Granville.Rpc
                 Granville.Rpc.Runtime.OrleansInternals.SetExecutionContext(this, out var originalContext);
                 try
                 {
-                    GrainInstance = ActivatorUtilities.CreateInstance(serviceProvider, grainClass);
+                    GrainInstance = ActivatorUtilities.CreateInstance(ActivationServices, grainClass);
                 }
                 finally
                 {

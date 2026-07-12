@@ -291,7 +291,7 @@ public class GameService : IGameService, IHostedService
             
             // Create RPC client to target server
             var hostBuilder = Host.CreateDefaultBuilder()
-                .UseOrleansRpcClient(rpcBuilder =>
+                .UseOrleansRpcClientStandalone(rpcBuilder =>
                 {
                     // Resolve hostname if needed
                     var host = targetServer.IpAddress;
@@ -330,7 +330,7 @@ public class GameService : IGameService, IHostedService
             
             try
             {
-                var rpcClient = hostBuilder.Services.GetRequiredService<Orleans.IClusterClient>();
+                var rpcClient = hostBuilder.Services.GetRequiredRpcClient();
                 
                 // Wait for connection
                 await Task.Delay(500);

@@ -133,7 +133,7 @@ public class CrossZoneRpcService : IHostedService, IDisposable
                 targetServer.ServerId, securityMode);
 
             var hostBuilder = Host.CreateDefaultBuilder()
-                .UseOrleansRpcClient(rpcBuilder =>
+                .UseOrleansRpcClientStandalone(rpcBuilder =>
                 {
                     rpcBuilder.ConnectTo(targetHost, targetServer.RpcPort);
                     rpcBuilder.UseLiteNetLib();
@@ -199,7 +199,7 @@ public class CrossZoneRpcService : IHostedService, IDisposable
 
             await hostBuilder.StartAsync();
 
-            var rpcClient = hostBuilder.Services.GetRequiredService<IRpcClient>();
+            var rpcClient = hostBuilder.Services.GetRequiredRpcClient();
             
             // Give the connection a moment to establish asynchronously
             // We don't need to verify it here - it will be validated on first use
