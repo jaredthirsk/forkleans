@@ -1,3 +1,5 @@
+Fix commits: e2d630064..e2d630064
+
 # Validation-2 — re-validation of `rework-async-enumerable-streaming`
 
 **Reviewer:** WP1.8 Stage 4 (fresh validation), 2026-07-12
@@ -5,6 +7,34 @@
 `validation-1.md`)
 **Baseline:** `9cf075380` (`test(rpc): WP-P validation-1 adversarial review of
 async-enumerable streaming`)
+
+## Stage 5 fix-pass disposition (2026-07-12)
+
+- **N1 — fixed.** Independently reproduced with the permanent
+  `Orphan_Teardown_Blocks_A_Successor_Activation_Until_The_Advance_Completes`
+  regression before changing the implementation. The test drives
+  `IAsyncEnumerableGrainExtension.StartEnumeration` directly, receives a heartbeat
+  from a test-gated non-cooperative advance, then abandons the enumeration. At the
+  pre-fix `b69053293` baseline the sweep logged expiry and a successor `Ping`
+  completed while that advance was still blocked; the test failed on
+  `Assert.NotSame` after 3.57 seconds, confirming the reported activation overlap.
+  The sweep now registers an activation-owned cleanup completion under the same
+  lock which removes the entry, then performs the existing safe disposal outside
+  the lock. Activation-wide disposal snapshots and awaits every registered cleanup,
+  and an already-queued sweep exits after deactivation begins. Therefore the
+  cancellation/await-pending-advance/dispose discipline is unchanged, but an
+  expired iterator cannot escape activation lifetime accounting. The same tracking
+  also closes the other fire-and-forget cleanup path for a rejected duplicate id.
+  The regression now proves that the successor remains blocked, releases the
+  non-cooperative advance, observes iterator `finally`, and then receives `pong`.
+  No finding was rejected or deferred.
+
+Stage 5 verification: the new regression passed once immediately after the fix and
+three consecutive stress reruns; `StreamingTests` passed **18/18** against both stock
+Microsoft Orleans and the retained Granville Orleans flavor; the full stock
+`Orleans.Rpc.Tests` gate passed **152/1 skipped/0 failed**; Security passed
+**12/12**; and `openspec validate rework-async-enumerable-streaming --strict` passed
+(the optional PostHog flush still could not resolve its sandboxed network endpoint).
 
 ## Verdict
 

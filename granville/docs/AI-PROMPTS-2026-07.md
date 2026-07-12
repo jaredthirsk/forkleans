@@ -2383,6 +2383,7 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** N1 confirmed and fixed in `e2d630064`; orphan cleanup now blocks deactivation and successor activation until legal iterator teardown completes, with both 18/18 streaming flavors and the 152/1-skipped RPC gate green.
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
 conversation rather than running a third round.**
