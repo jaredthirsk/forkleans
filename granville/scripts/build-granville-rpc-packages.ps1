@@ -3,10 +3,23 @@
 param(
     [string]$Configuration = "Release",
     [string]$OutputPath = ".\Artifacts\Release",
-    [switch]$SkipClean = $false
+    [switch]$SkipClean = $false,
+    [switch]$SkipSampleTfmCheck = $false
 )
 
 Write-Host "Building Granville.Rpc packages..." -ForegroundColor Green
+
+# Guard (WP-R validation-2 G1): Granville.Rpc.* assets are net10.0-only since the fork exit,
+# and this script deletes the existing feed packages below — repacking while a sample still
+# targets net8.0/net9.0 leaves that sample unable to restore (NU1202). Fail before deleting.
+# WP-K retires this guard when it bumps the samples to net10.0.
+if (-not $SkipSampleTfmCheck) {
+    & "$PSScriptRoot/check-sample-tfm.ps1"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Sample TFM check failed — refusing to delete/repack Granville.Rpc.* feed packages. Re-run with -SkipSampleTfmCheck to override."
+        exit 1
+    }
+}
 
 # Create output directory
 if (!(Test-Path $OutputPath)) {

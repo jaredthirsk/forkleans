@@ -77,7 +77,8 @@ param(
     [switch]$SkipClean = $false,
     [switch]$CleanArtifacts = $false,
     [switch]$BumpRevision = $false,
-    [switch]$SetupLocalFeed = $false
+    [switch]$SetupLocalFeed = $false,
+    [switch]$SkipSampleTfmCheck = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -90,6 +91,18 @@ Write-Host "Build Shims: $(-not $SkipShims)" -ForegroundColor Cyan
 Write-Host "Build Sample: $(-not $SkipSample)" -ForegroundColor Cyan
 
 $startTime = Get-Date
+
+# Preflight (WP-R validation-2 G1): fail before mutating anything. Granville.Rpc.* assets are
+# net10.0-only since the fork exit; step 3 deletes and repacks the local feed, which breaks
+# restore (NU1202) for any sample still targeting net8.0/net9.0. WP-K retires this guard when
+# it bumps the samples to net10.0.
+if (-not $SkipSampleTfmCheck) {
+    & "$PSScriptRoot/check-sample-tfm.ps1"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Sample TFM preflight failed — stopping before the version bump / feed repack. Re-run with -SkipSampleTfmCheck to override."
+        exit 1
+    }
+}
 
 # Step -1: Bump revision if requested
 if ($BumpRevision) {
@@ -195,9 +208,9 @@ Write-Host "`n[3/5] Building Granville RPC packages..." -ForegroundColor Yellow
 $rpcScript = "$PSScriptRoot/build-granville-rpc-packages.ps1"
 if (Test-Path $rpcScript) {
     if ($SkipClean) {
-        & $rpcScript -Configuration $Configuration -SkipClean
+        & $rpcScript -Configuration $Configuration -SkipClean -SkipSampleTfmCheck:$SkipSampleTfmCheck
     } else {
-        & $rpcScript -Configuration $Configuration
+        & $rpcScript -Configuration $Configuration -SkipSampleTfmCheck:$SkipSampleTfmCheck
     }
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Failed to build Granville RPC packages"
