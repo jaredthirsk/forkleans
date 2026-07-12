@@ -1,5 +1,11 @@
 # RPC Serialization Implementation Summary
 
+> **Historical (superseded 2026-07-12).** `VoidTaskResultCodec` was removed by openspec
+> `rework-async-enumerable-streaming` (ROADMAP 1.8): registered as `IFieldCodec<object>`, it
+> silently nulled every polymorphic `object` field, and the WP-A invokable dispatch made the
+> VoidTaskResult leak it guarded against impossible (void results travel as
+> `Response.Completed`). Kept for the historical record.
+
 ## Overview
 
 This document summarizes the serialization fixes implemented to resolve VoidTaskResult errors in Granville RPC.

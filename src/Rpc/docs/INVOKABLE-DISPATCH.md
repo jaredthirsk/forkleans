@@ -77,7 +77,10 @@ serialized object.
 
 ## Known follow-ups
 
-- The `IAsyncEnumerable` streaming path (`RpcAsyncEnumerableRequest`) still carries a
-  `MethodId` field; it has no external callers and is tracked as follow-up work.
+- ~~The `IAsyncEnumerable` streaming path (`RpcAsyncEnumerableRequest`) still carries a
+  `MethodId` field~~ — resolved by ROADMAP 1.8 (openspec `rework-async-enumerable-streaming`):
+  streaming now rides this same invokable dispatch via Orleans' pull-based enumeration, and
+  the ordinal-carrying push protocol was deleted. See
+  [ASYNC-ENUMERABLE-STREAMING.md](ASYNC-ENUMERABLE-STREAMING.md).
 - Delivery-mode selection per method (`[RpcMethod(DeliveryMode = …)]`, ROADMAP 1.2) builds
   directly on this change via `invokable.GetMethod()` attribute lookup.

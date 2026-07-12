@@ -2275,6 +2275,7 @@ message correlated to the in-flight request id.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** 2026-07-12 — streams now ride Orleans' own pull-based enumeration over the existing unary invokable dispatch (generated `AsyncEnumerableRequest<T>` = the serialized method identity; new public-API `RpcAsyncEnumerableGrainExtension` server-side, batching/heartbeats/orphan-expiry/deactivation-teardown, stream starts authorized against the streamed method); the entire push protocol was deleted (wire bytes 6–8 reserved, `0x00` framing, `RpcAsyncEnumerableManager`, `RpcInterfaceMethodMap`, and the `VoidTaskResultCodec` `IFieldCodec<object>` net that silently nulled every polymorphic `object` field) — note for Stage 2: `RpcAsyncEnumerableCancel` is gone by design (pull model tears down via unary `DisposeAsync`; P.1 designs its cancel message fresh — design.md D-3); gates: `StreamingTests` 11/11 both flavors, stock suite 143/2-known-flaky/1-skip of 146, Security 12/12, fork flavor compiles, `openspec validate --strict` passes.
 
 ---
 

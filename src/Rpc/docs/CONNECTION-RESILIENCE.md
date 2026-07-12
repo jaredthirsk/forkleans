@@ -90,9 +90,14 @@ When a connection is lost:
 - Connection-lost failures are **never retried automatically**, even with
   `RpcClientOptions.MaxRetryAttempts > 0` (that policy applies to timeouts only).
 
-> `IAsyncEnumerable` streaming is not currently reachable from generated proxies (the client
-> entry point is unwired — ROADMAP 1.8). The plumbing to fault active streams on connection
-> loss exists and will be covered by the spec again when 1.8 wires the streaming path.
+> `IAsyncEnumerable` streams inherit these semantics wholesale (ROADMAP 1.8,
+> openspec `rework-async-enumerable-streaming`): every stream interaction is an ordinary
+> correlated request, so an in-flight poll faults promptly with
+> `RpcConnectionLostException`, a poll during `Reconnecting` fails fast, and a poll after a
+> completed reconnect faults with `EnumerationAbortedException` (server-side enumeration
+> state does not survive the connection). Streams are never auto-resumed — re-enumerate from
+> the `Connected(IsReconnection = true)` hook. See
+> [ASYNC-ENUMERABLE-STREAMING.md](ASYNC-ENUMERABLE-STREAMING.md).
 
 Why fail-fast instead of transparent replay: replay silently converts every grain method to
 at-least-once execution; a request replayed seconds later is usually stale for game traffic;

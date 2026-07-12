@@ -103,7 +103,8 @@ rpcServer.Services.Configure<RpcServerOptions>(options =>
 | `DelayDeactivation` | supported | `NotSupportedException` |
 | Per-class collection age | `ClassSpecificCollectionAge` | server-wide `ActivationCollectionAge` only |
 | Deactivation bound | 30 s default, whole deactivation | 2 s default (`DeactivationTimeout`) — bounds the shutdown wait and signals the `OnDeactivateAsync` token; neither turns nor the hook are ever abandoned |
-| Persistence, reminders, streams, transactions | supported | out of scope for RPC mode |
+| Persistence, reminders, pub/sub streams, transactions | supported | out of scope for RPC mode |
+| `IAsyncEnumerable<T>` grain methods | pull-based enumeration, single-threaded interleaving | same pull model over unary RPC calls; polls are `[AlwaysInterleave]` turns, so the streaming producer runs **genuinely concurrently** with serial turns (guard shared state). An actively-polled stream counts as activity for idle collection; deactivation disposes enumerators after the turn drain, before `OnDeactivateAsync`. See [ASYNC-ENUMERABLE-STREAMING.md](ASYNC-ENUMERABLE-STREAMING.md) |
 
 See also [Differences-from-Orleans.md](Differences-from-Orleans.md) (service registration and
 DI coexistence) and [CONNECTION-RESILIENCE.md](CONNECTION-RESILIENCE.md) (client reconnection).

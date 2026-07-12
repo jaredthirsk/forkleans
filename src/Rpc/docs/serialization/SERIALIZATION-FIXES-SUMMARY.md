@@ -1,5 +1,9 @@
 # Summary of RPC Serialization Fixes
 
+> **Note (2026-07-12):** the `VoidTaskResultCodec` "safety net" described below was removed
+> by openspec `rework-async-enumerable-streaming` — see
+> [IMPLEMENTATION-SUMMARY.md](IMPLEMENTATION-SUMMARY.md) for why.
+
 ## Issues Fixed
 
 ### 1. Cross-Runtime String Serialization (Critical)
