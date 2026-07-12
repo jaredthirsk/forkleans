@@ -1608,6 +1608,19 @@ the committed `.exe`); reconcile the `Directory.Build.targets` variants story
 than file-swapping. Prove the consolidated pipeline by producing packages and running
 WP-J's `bootstrap.ps1` from clean.
 
+Fork-exit obligations transferred from WP-R (added 2026-07-12 per validation-2 G4; see
+`openspec/changes/exit-orleans-fork/design.md` D-14 and `reviews/validation-2.md` G1–G2) —
+these are WP-K deliverables, not optional notes: (1) bump every project under
+`granville/samples/` that consumes `Granville.Rpc.*` packages from net8.0/net9.0 to
+**net10.0** — Granville.Rpc assets are net10.0-only since the fork exit, and the published
+`9.1.2.204` feed packages the Shooter currently pins are stale pre-fork-exit net8.0
+artifacts; (2) bump `GranvilleRevision` and regenerate + repin the feed when repointing the
+Shooter (never regenerate at `204`); (3) drop the `-stock` package-version suffix when the
+fork flavor is deleted (design D-14); (4) retire the sample-TFM guard
+(`granville/scripts/check-sample-tfm.ps1` and its call sites in
+`build-granville-rpc-packages.ps1` / `build-all-granville.ps1`) once the TFM bump lands —
+until then it fail-fasts any feed regeneration.
+
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
@@ -1855,6 +1868,13 @@ logging and reflection probes. (3) Chase remaining criticals (client hang 42–4
 zone-transition deadlock) using `granville/samples/Rpc/docs/` debugging guides; use the
 `sh:*` skills to run and analyze. Goal: `run-tests.sh --simple` green + a 15-minute
 3-bot soak with zero deadlocks/hangs in logs.
+
+Precondition (added 2026-07-12 per WP-R validation-2 G4): WP-K must already have bumped
+the Shooter to net10.0 and repointed it at stock Orleans + freshly built `Granville.Rpc.*`
+packages. If it hasn't, stop and run WP-K first — the sample tree still pins stale
+pre-fork-exit `9.1.2.204` net8.0 artifacts, and regenerating the feed breaks its restore
+(`granville/scripts/check-sample-tfm.ps1` guards this; see exit-orleans-fork
+validation-2 G1).
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -2241,6 +2261,15 @@ dependencies. The internal `Orleans.Runtime.Utilities.AsyncEnumerable<T>` and
 `InterfaceToImplementationMappingCache` usages this rework touches are slated for
 elimination in WP-R — replace them with public or own types (e.g.
 `System.Threading.Channels`), not new internal access.
+
+Cancellation constraint (added 2026-07-12 per WP-R validation-2 G4 — see
+`openspec/changes/exit-orleans-fork/design.md` D-13 and ROADMAP P.1):
+`GrainCancellationToken` is explicitly unsupported over RPC since the fork exit — both
+hosts register a `NotSupportedException` codec, and bridging the internal runtime could
+only ever restore serialization, never propagation. Do not reintroduce it. Design this
+change's stream-cancel control message (`RpcAsyncEnumerableCancel`) so the future
+plain-`CancellationToken` unary cancellation (ROADMAP P.1) can share its shape — a cancel
+message correlated to the in-flight request id.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --

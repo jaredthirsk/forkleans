@@ -77,3 +77,22 @@
 - [x] 8.7 F8: design D-4/D-5 corrected to match the code.
 - [x] 8.8 Regression tests: `ReferenceBindingTests` + plain-named test grain
   (`TestApp.Contracts.IPlainNamedGrain`); full `test/Rpc` suite green on stock packages.
+
+## 9. Validation-2 fix pass (reviews/validation-2.md)
+- [x] 9.1 G1: executable guard `granville/scripts/check-sample-tfm.ps1` — fail-fast in
+  `build-granville-rpc-packages.ps1` (before feed deletion) and `build-all-granville.ps1`
+  (preflight before the version bump), `-SkipSampleTfmCheck` to override. The Shooter TFM
+  bump itself (net9.0 → net10.0) stays WP-K scope and is now in WP-K's prompt body; WP-K
+  also retires the guard.
+- [x] 9.2 G2: design D-14, the `src/Rpc/Directory.Build.props` comment, and the
+  validation-1 F3 row corrected — both flavors are net10.0-only; they differ only in their
+  Orleans dependency closure (the TFM-difference model came from a stale pre-fork-exit
+  artifact).
+- [x] 9.3 G3: proposal BREAKING entry cross-reference corrected (WP-B → WP-P / ROADMAP P.1).
+- [x] 9.4 G4: deferred obligations pushed into the prompts that execute them
+  (`AI-PROMPTS-2026-07.md` — WP-K: sample TFM bump + revision bump + `-stock` drop + guard
+  retirement; WP-P: D-13 cancellation constraint; WP-M: repointed-sample precondition).
+- [x] 9.5 Validation-2 Part-4 note: comment at the server activator's no-proxy throw site
+  documenting that throwing from `TryGet` is safe only while the provider lives solely in
+  the keyed `"rpc"` activator.
+- [x] 9.6 Full `test/Rpc` suite re-run green against stock packages.
