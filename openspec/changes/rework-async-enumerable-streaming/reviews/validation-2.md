@@ -36,6 +36,37 @@ Microsoft Orleans and the retained Granville Orleans flavor; the full stock
 **12/12**; and `openspec validate rework-async-enumerable-streaming --strict` passed
 (the optional PostHog flush still could not resolve its sandboxed network endpoint).
 
+## Stage 6 final verification (2026-07-12)
+
+**Reviewer:** WP1.8 Stage 6 (fresh final verification)
+**Final-fix range:** `e2d630064..e2d630064`
+
+Every disposition holds. The Stage 5 N1 regression was applied in a disposable
+worktree to its exact parent, `b69053293`, and failed as intended: a successor
+`Ping` completed before the test released the non-cooperative pending advance. The
+same permanent regression passes in the current 18-test streaming suite.
+
+The preceding dispositions were also independently checked. With the F1–F4 test
+additions over the exact pre-fix `9cf075380` server source, all four tests failed
+for their recorded conditions; all pass in the current suite. F5 and F6 pass at
+`9cf075380`, confirming they are coverage closures rather than behavioral fixes.
+There are no rejected or deferred dispositions.
+
+`StreamingTests` passed **18/18** against stock Microsoft Orleans and **18/18**
+against the retained Granville Orleans flavor. The full, correctly restored stock
+`Orleans.Rpc.Tests` gate passed **152/1 skipped/0 failed** (the existing Ruffles
+stress skip), and `Orleans.Rpc.Security.Tests` passed **12/12**.
+
+The final-fix diff changes only the async-enumerable extension and its dedicated
+regression support. Its detached-cleanup completion is registered under the
+enumerator lock before the entry becomes unreachable, sweep callbacks stop once
+deactivation has begun, and activation disposal snapshots and awaits those
+completions before it can finish. This preserves cancel/await-pending-advance/
+dispose ordering and prevents both orphan expiry and duplicate-id rejection from
+escaping activation lifetime accounting. No lifecycle regression was found.
+
+**Final result: WP1.8 is validated and ready for its human closure/archive decision.**
+
 ## Verdict
 
 The six Validation-1 dispositions hold. F1–F4 each have a permanent regression

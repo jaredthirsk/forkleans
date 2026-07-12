@@ -2385,7 +2385,22 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 --
 **Status: done.** N1 confirmed and fixed in `e2d630064`; orphan cleanup now blocks deactivation and successor activation until legal iterator teardown completes, with both 18/18 streaming flavors and the 152/1-skipped RPC gate green.
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
+## Stage 6 — Final verification (Opus 4.8, extended thinking) — only if Stage 5 ran
+
+--
+Fresh final verification of WP1.8. Read
+`openspec/changes/rework-async-enumerable-streaming/reviews/validation-2.md` and the Stage 5
+`Fix commits:` range. Verify every disposition and regression test, rerun StreamingTests plus the
+RPC and Security gates, and inspect the final-fix diff for lifecycle regressions. Do not fix
+anything. Record the result in validation-2.md; if clean, state that WP1.8 is validated and ready
+for its human closure/archive decision. A failure stops the automated loop.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+**Status: done.** WP1.8 final verification passed: all dispositions hold, both 18/18 StreamingTests flavors plus the 152/1-skipped stock RPC and 12/12 Security gates are green, and it is ready for human closure/archive review.
+
+**If final verification fails: stop. Bring `validation-2.md` to a human
 conversation rather than running a third round.**
 
 ---
