@@ -19,6 +19,7 @@ namespace Granville.Rpc.TestGrains
         public sealed class Tracking
         {
             public int YieldCount;
+            public volatile bool Started;
             public volatile bool FinallyRan;
             public volatile bool CancellationObserved;
         }
@@ -136,6 +137,7 @@ namespace Granville.Rpc.TestGrains
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             var tracking = GetTracking(trackingKey);
+            tracking.Started = true;
             try
             {
                 for (var i = 0; ; i++)

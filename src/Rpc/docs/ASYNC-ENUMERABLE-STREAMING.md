@@ -51,10 +51,10 @@ authorization, contract-hash validation, and connection-loss semantics.
 | Batching | Synchronously-available items are batched per poll, up to `MaxBatchSize` (default 100; per-enumeration `WithBatchSize(n)`). |
 | Slow producers | A poll long-waits `RpcServerOptions.AsyncEnumerableMoveNextTime` (default 10 s), then returns a heartbeat; the client re-polls transparently. Streams never trip the request timeout while the producer is merely slow. |
 | Cancellation | Consumer dispose / `break` / `WithCancellation` → unary `DisposeAsync(requestId)` → server cancels the enumeration token (visible to producers via `[EnumeratorCancellation]`) and disposes the enumerator (`finally` runs). `WithCancellation` is observed between polls, so teardown latency is bounded by the poll wait. `GrainCancellationToken` remains unsupported over RPC; a `CancellationToken` grain-method *parameter* is ROADMAP P.1. |
-| Orphans | Enumerators not polled for `RpcServerOptions.AsyncEnumerableExpirationTime` (default 2 min) are cancelled and disposed by a sweep — the leak guard when a client vanishes without teardown, and the cap on consumer pauses between pulls. |
+| Orphans | Enumerators not polled for `RpcServerOptions.AsyncEnumerableExpirationTime` (default 2 min) are cancelled and disposed by a sweep — the leak guard when a client vanishes without teardown, and the cap on consumer pauses between pulls. A poll which is still actively serving its client is never expired mid-request, even if the poll/expiration options are configured in the opposite order. |
 | Errors | A producer exception surfaces from `await foreach` with its original type, like unary calls. Items batched in the same poll window as a synchronous throw are discarded with it (Orleans behavior); items already delivered stay delivered. |
 | Delivery mode | Always ReliableOrdered. `[RpcMethod(DeliveryMode = …)]` on an `IAsyncEnumerable` method has no effect (the method's invokable is invoked in-process by the extension). Unreliable high-frequency push is observer (1.9) territory. |
-| Authorization | Stream starts are authorized against the *streamed method's* attributes (the server unwraps the inner request), so `[Authorize]`/`[RequireRole]` cannot be bypassed via the extension indirection. |
+| Authorization | Stream starts are authorized against the *streamed method's* attributes (the server unwraps the inner request), so `[Authorize]`/`[RequireRole]` cannot be bypassed via the extension indirection. `MoveNext` and teardown inherit that successful decision; they are not re-filtered as framework-extension methods (which would break default-deny application whitelists). Unknown 128-bit stream ids are rejected as missing. |
 | Latency | One round trip per batch. Fine for finite result streams and progress feeds; not a push channel for per-tick game state. |
 
 ## Activation semantics interplay (see ACTIVATION-SEMANTICS.md)
@@ -66,10 +66,12 @@ authorization, contract-hash validation, and connection-loss semantics.
 - An actively-polled stream counts as activity: polls refresh the idle-collection clock and
   an in-flight poll blocks collection outright. An unpolled stream does not keep the
   activation alive; after expiration the activation idles out normally.
-- Deactivation (idle collection, `DeactivateOnIdle`, shutdown) disposes all enumerators
-  after in-flight turns drain and before `OnDeactivateAsync`, with the same never-abandon
-  discipline as turns. A later poll reaches a fresh activation and the consumer gets
-  `EnumerationAbortedException` — streams never silently restart.
+- Activation-level deactivation wakes parked polls before the turn drain, so a long-poll does
+  not consume the deactivation budget; enumerator cancellation/disposal still happens after
+  in-flight turns drain and before `OnDeactivateAsync`, preserving legal iterator teardown and
+  the never-abandon discipline. A later poll reaches a fresh activation and the consumer gets
+  `EnumerationAbortedException` — streams never silently restart. During server shutdown,
+  transport loss retains precedence and active consumers receive `RpcConnectionLostException`.
 
 ## Connection loss and reconnect (see CONNECTION-RESILIENCE.md)
 

@@ -46,6 +46,7 @@ namespace Granville.Rpc
         private readonly object _lock = new();
         private readonly Dictionary<Guid, EnumeratorEntry> _enumerators = new();
         private Timer? _expirationTimer;
+        private bool _stopping;
         private bool _disposed;
 
         public RpcAsyncEnumerableGrainExtension(IGrainContext grainContext, RpcServerOptions options, ILogger logger)
@@ -63,8 +64,11 @@ namespace Granville.Rpc
             public IAsyncDisposable Enumerator = null!;
             public Task<bool>? MoveNextTask;
             public CancellationTokenSource Cts = null!;
+            public TaskCompletionSource DeactivationRequested { get; } =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
             public long LastSeenTimestamp;
             public int MaxBatchSize;
+            public int ActivePolls;
         }
 
         /// <inheritdoc/>
@@ -99,7 +103,7 @@ namespace Granville.Rpc
             bool aborted;
             lock (_lock)
             {
-                aborted = _disposed;
+                aborted = _stopping || _disposed;
                 if (!aborted)
                 {
                     if (!_enumerators.TryAdd(requestId, entry))
@@ -110,6 +114,7 @@ namespace Granville.Rpc
                         throw new InvalidOperationException($"An enumerator with id {requestId} already exists.");
                     }
 
+                    entry.ActivePolls = 1;
                     EnsureExpirationTimerLocked();
                 }
             }
@@ -122,13 +127,14 @@ namespace Granville.Rpc
                 return AbortFreshEnumerationAsync(entry);
             }
 
-            return MoveNextCoreAsync(requestId, entry, enumerator);
+            return PollAsync(requestId, entry, enumerator);
         }
 
         /// <inheritdoc/>
         public ValueTask<(EnumerationResult Status, object Value)> MoveNext<T>(Guid requestId)
         {
             EnumeratorEntry? entry;
+            IAsyncEnumerator<T>? typedEnumerator;
             lock (_lock)
             {
                 if (!_enumerators.TryGetValue(requestId, out entry))
@@ -136,16 +142,24 @@ namespace Granville.Rpc
                     return new((EnumerationResult.MissingEnumeratorError, default(object)!));
                 }
 
-                entry.LastSeenTimestamp = Environment.TickCount64;
+                typedEnumerator = entry.Enumerator as IAsyncEnumerator<T>;
+                if (typedEnumerator is null)
+                {
+                    _enumerators.Remove(requestId);
+                }
+                else
+                {
+                    entry.LastSeenTimestamp = Environment.TickCount64;
+                    entry.ActivePolls++;
+                }
             }
 
-            if (entry.Enumerator is not IAsyncEnumerator<T> typedEnumerator)
+            if (typedEnumerator is null)
             {
-                throw new InvalidCastException(
-                    $"Enumerator {requestId} is not an {nameof(IAsyncEnumerator<T>)} of {typeof(T)}.");
+                return DisposeTypeMismatchAsync(requestId, entry, typeof(T));
             }
 
-            return MoveNextCoreAsync(requestId, entry, typedEnumerator);
+            return PollAsync(requestId, entry, typedEnumerator);
         }
 
         /// <inheritdoc/>
@@ -237,7 +251,18 @@ namespace Granville.Rpc
             var pending = entry.MoveNextTask!;
             if (!pending.IsCompleted)
             {
-                var winner = await Task.WhenAny(pending, Task.Delay(_moveNextTime)).ConfigureAwait(false);
+                var winner = await Task.WhenAny(
+                    pending,
+                    Task.Delay(_moveNextTime),
+                    entry.DeactivationRequested.Task).ConfigureAwait(false);
+                if (winner == entry.DeactivationRequested.Task)
+                {
+                    // End the in-flight turn promptly so deactivation can finish draining.
+                    // The extension owns and disposes the entry after that drain; returning
+                    // MissingEnumeratorError makes the client observe EnumerationAbortedException.
+                    return (EnumerationResult.MissingEnumeratorError, default(object)!);
+                }
+
                 if (winner != pending)
                 {
                     return (EnumerationResult.Heartbeat, default(object)!);
@@ -279,6 +304,35 @@ namespace Granville.Rpc
 
             await RemoveAndDisposeAsync(requestId).ConfigureAwait(false);
             return (EnumerationResult.Completed, default(object)!);
+        }
+
+        private async ValueTask<(EnumerationResult Status, object Value)> PollAsync<T>(
+            Guid requestId,
+            EnumeratorEntry entry,
+            IAsyncEnumerator<T> enumerator)
+        {
+            try
+            {
+                return await MoveNextCoreAsync(requestId, entry, enumerator).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    entry.ActivePolls--;
+                    entry.LastSeenTimestamp = Environment.TickCount64;
+                }
+            }
+        }
+
+        private async ValueTask<(EnumerationResult Status, object Value)> DisposeTypeMismatchAsync(
+            Guid requestId,
+            EnumeratorEntry entry,
+            Type requestedType)
+        {
+            await DisposeEntrySafeAsync(entry).ConfigureAwait(false);
+            throw new InvalidCastException(
+                $"Enumerator {requestId} is not an IAsyncEnumerator<T> of {requestedType}.");
         }
 
         private static async ValueTask<(EnumerationResult Status, object Value)> AbortFreshEnumerationAsync(EnumeratorEntry entry)
@@ -376,7 +430,8 @@ namespace Granville.Rpc
             {
                 foreach (var kvp in _enumerators)
                 {
-                    if (now - kvp.Value.LastSeenTimestamp > _expiration.TotalMilliseconds)
+                    if (kvp.Value.ActivePolls == 0
+                        && now - kvp.Value.LastSeenTimestamp > _expiration.TotalMilliseconds)
                     {
                         (expired ??= new()).Add(kvp);
                     }
@@ -404,6 +459,34 @@ namespace Granville.Rpc
         }
 
         /// <summary>
+        /// Stops accepting new enumerations and wakes parked polls so the activation's turn
+        /// drain is not held for the full long-poll interval. Enumerator cancellation and
+        /// disposal still happen in <see cref="DisposeAsync()"/> after the drain, avoiding a
+        /// concurrent <c>MoveNextAsync</c>/<c>DisposeAsync</c> race.
+        /// </summary>
+        public void BeginDeactivation()
+        {
+            Timer? expirationTimer;
+            lock (_lock)
+            {
+                if (_stopping || _disposed)
+                {
+                    return;
+                }
+
+                _stopping = true;
+                expirationTimer = _expirationTimer;
+                _expirationTimer = null;
+                foreach (var entry in _enumerators.Values)
+                {
+                    entry.DeactivationRequested.TrySetResult();
+                }
+            }
+
+            expirationTimer?.Dispose();
+        }
+
+        /// <summary>
         /// Tears down every live enumeration. Called by the activation during deactivation,
         /// after in-flight turns drain, so producers stop before <c>OnDeactivateAsync</c> runs.
         /// Subsequent polls reach a fresh activation, find no enumerator, and the consumer
@@ -419,6 +502,7 @@ namespace Granville.Rpc
                     return;
                 }
 
+                _stopping = true;
                 _disposed = true;
                 entries = new List<EnumeratorEntry>(_enumerators.Values);
                 _enumerators.Clear();

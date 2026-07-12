@@ -261,6 +261,17 @@ namespace Granville.Rpc
                 method = streamRequest.GetMethod();
                 interfaceType = streamRequest.GetInterfaceType();
             }
+            else if (interfaceType == typeof(IAsyncEnumerableGrainExtension)
+                && method?.Name is nameof(IAsyncEnumerableGrainExtension.MoveNext)
+                    or nameof(IAsyncEnumerableGrainExtension.DisposeAsync))
+            {
+                // StartEnumeration was authorized against the application method above.
+                // Continuations carry only that stream's caller-minted 128-bit request id;
+                // re-running an application whitelist against this framework extension would
+                // reject an otherwise authorized stream and, for DisposeAsync, leak it until
+                // orphan expiry. Unknown ids are rejected by the extension as missing.
+                return AuthorizationResult.Success();
+            }
 
             if (method == null || interfaceType == null)
             {

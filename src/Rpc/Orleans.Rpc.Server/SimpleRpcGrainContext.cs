@@ -388,6 +388,26 @@ namespace Granville.Rpc
                     }
                 }
 
+                // A parked async-enumerable poll is an in-flight [AlwaysInterleave] turn.
+                // Wake it before waiting for the turn drain so deactivation is not delayed by
+                // the full long-poll interval. The extension only signals here; it retains and
+                // disposes the enumerators after the drain below, preserving legal async-
+                // iterator teardown and the no-overlap activation guarantee.
+                RpcAsyncEnumerableGrainExtension? asyncEnumerableExtension;
+                lock (_lock)
+                {
+                    asyncEnumerableExtension = _asyncEnumerableExtension;
+                }
+
+                // During server shutdown the transport closing is the externally observable
+                // event: active streams must fault as RpcConnectionLostException, not win the
+                // race with a synthetic EnumerationAborted response. Keep the wake-up for
+                // activation-level deactivation, where the connection remains usable.
+                if (reason.ReasonCode != DeactivationReasonCode.ShuttingDown)
+                {
+                    asyncEnumerableExtension?.BeginDeactivation();
+                }
+
                 // Drain: queued turns (the chain never faults) plus interleaved in-flight turns.
                 // The drain is deliberately unbounded: abandoning a live turn would let a
                 // successor activation overlap the still-running predecessor and would run
@@ -414,12 +434,6 @@ namespace Granville.Rpc
                 // teardown hook runs. Same never-abandon discipline as turns and the hook:
                 // a producer that ignores cancellation delays deactivation (and any
                 // successor) rather than being overlapped by it.
-                RpcAsyncEnumerableGrainExtension? asyncEnumerableExtension;
-                lock (_lock)
-                {
-                    asyncEnumerableExtension = _asyncEnumerableExtension;
-                }
-
                 if (asyncEnumerableExtension is not null)
                 {
                     var teardown = asyncEnumerableExtension.DisposeAsync().AsTask();

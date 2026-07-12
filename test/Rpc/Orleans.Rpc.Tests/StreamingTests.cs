@@ -58,6 +58,22 @@ namespace Granville.Rpc.Tests
             }
         }
 
+        /// <summary>
+        /// Models a default-deny deployment: application grain methods are allowed, while
+        /// framework extension interfaces are not independently whitelisted. Stream polls and
+        /// teardown must inherit the successful start decision instead of reaching this filter
+        /// as <see cref="IAsyncEnumerableGrainExtension"/> calls.
+        /// </summary>
+        internal sealed class WhitelistStreamingGrainFilter : IRpcAuthorizationFilter
+        {
+            public Task<AuthorizationResult> AuthorizeAsync(RpcAuthorizationContext context, CancellationToken cancellationToken = default)
+            {
+                return Task.FromResult(context.GrainInterface == typeof(IStreamingTestGrain)
+                    ? AuthorizationResult.Success()
+                    : AuthorizationResult.Fail($"Interface {context.GrainInterface.Name} is not whitelisted"));
+            }
+        }
+
         private async Task<(IHost Server, IHost Client, IClusterClient ClusterClient)> StartHostsAsync(
             int port,
             Action<RpcServerOptions> configureServer = null,
@@ -606,6 +622,169 @@ namespace Granville.Rpc.Tests
                 }
 
                 Assert.Equal(new[] { 0, 1, 2 }, items);
+            }
+            finally
+            {
+                await StopHostsAsync(server, client);
+            }
+        }
+
+        [Fact]
+        public async Task Authorized_Stream_Polls_And_Teardown_Bypass_Default_Deny_Filter()
+        {
+            var (server, client, cluster) = await StartHostsAsync(11854,
+                configureServerBuilder: rpc =>
+                {
+                    rpc.Services.AddRpcAuthorization(o => o.EnableAuthorization = true);
+                    rpc.Services.AddRpcAuthorizationFilter<WhitelistStreamingGrainFilter>();
+                });
+            try
+            {
+                var grain = cluster.GetGrain<IStreamingTestGrain>("authz-whitelist");
+
+                var received = 0;
+                await foreach (var item in grain.Endless("authz-whitelist-key", 25))
+                {
+                    if (++received == 3)
+                    {
+                        break;
+                    }
+                }
+
+                Assert.Equal(3, received);
+                Assert.True(
+                    await WaitUntilAsync(() => grain.WasFinallyRun("authz-whitelist-key"), TimeSpan.FromSeconds(5)),
+                    "authorized stream teardown did not reach the server through the default-deny filter");
+            }
+            finally
+            {
+                await StopHostsAsync(server, client);
+            }
+        }
+
+        [Fact]
+        public async Task Deactivation_Wakes_A_Parked_Stream_Poll_Within_The_Deactivation_Budget()
+        {
+            const string trackingKey = "deact-parked-key";
+            var tracking = StreamingTestGrain.TrackingByKey.GetOrAdd(
+                trackingKey,
+                static _ => new StreamingTestGrain.Tracking());
+
+            var (server, client, cluster) = await StartHostsAsync(11855, options =>
+            {
+                options.AsyncEnumerableMoveNextTime = TimeSpan.FromSeconds(4);
+                options.DeactivationTimeout = TimeSpan.FromMilliseconds(500);
+            });
+            try
+            {
+                var grain = cluster.GetGrain<IStreamingTestGrain>("deact-parked");
+                var enumerator = grain.Endless(trackingKey, 30_000).GetAsyncEnumerator();
+                var pendingMove = enumerator.MoveNextAsync().AsTask();
+
+                Assert.True(
+                    await WaitUntilAsync(() => Task.FromResult(tracking.Started), TimeSpan.FromSeconds(5)),
+                    "stream producer never entered its parked MoveNext");
+
+                var sw = Stopwatch.StartNew();
+                await grain.DeactivateSelf();
+                var stoppedPromptly = await WaitUntilAsync(
+                    () => Task.FromResult(tracking.FinallyRan),
+                    TimeSpan.FromSeconds(2));
+                sw.Stop();
+
+                Assert.True(stoppedPromptly,
+                    $"parked stream delayed deactivation for more than {sw.Elapsed}; expected it to wake within the deactivation budget");
+                await Assert.ThrowsAsync<EnumerationAbortedException>(
+                    () => pendingMove.WaitAsync(TimeSpan.FromSeconds(5)));
+            }
+            finally
+            {
+                await StopHostsAsync(server, client);
+            }
+        }
+
+        [Fact]
+        public async Task Orphan_Sweep_Does_Not_Expire_An_Active_Long_Poll()
+        {
+            const string trackingKey = "active-poll-expiry-key";
+            var tracking = StreamingTestGrain.TrackingByKey.GetOrAdd(
+                trackingKey,
+                static _ => new StreamingTestGrain.Tracking());
+
+            var (server, client, cluster) = await StartHostsAsync(11856, options =>
+            {
+                // Deliberately stress the ordering: the expiration is shorter than a poll.
+                // An active request is not an orphan and must survive this configuration.
+                options.AsyncEnumerableMoveNextTime = TimeSpan.FromSeconds(3);
+                options.AsyncEnumerableExpirationTime = TimeSpan.FromMilliseconds(250);
+            });
+            try
+            {
+                var grain = cluster.GetGrain<IStreamingTestGrain>("active-poll-expiry");
+                using var cts = new CancellationTokenSource();
+                var enumerator = grain.Endless(trackingKey, 30_000).GetAsyncEnumerator(cts.Token);
+                var pendingMove = enumerator.MoveNextAsync().AsTask();
+
+                try
+                {
+                    Assert.True(
+                        await WaitUntilAsync(() => Task.FromResult(tracking.Started), TimeSpan.FromSeconds(5)),
+                        "stream producer never entered its active long-poll");
+
+                    // The sweep runs after one second (its minimum period). The client is
+                    // still awaiting this exact poll, so expiring it would be a false orphan.
+                    await Task.Delay(1800);
+                    Assert.False(pendingMove.IsCompleted,
+                        "orphan sweep expired an enumeration while its poll was still active");
+                }
+                finally
+                {
+                    cts.Cancel();
+                    try { await pendingMove.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
+                    try { await enumerator.DisposeAsync(); } catch { }
+                }
+            }
+            finally
+            {
+                await StopHostsAsync(server, client);
+            }
+        }
+
+        [Fact]
+        public async Task Type_Mismatched_Poll_Disposes_The_Server_Enumerator()
+        {
+            const string trackingKey = "type-mismatch-key";
+            var tracking = StreamingTestGrain.TrackingByKey.GetOrAdd(
+                trackingKey,
+                static _ => new StreamingTestGrain.Tracking());
+
+            var (server, client, cluster) = await StartHostsAsync(11857);
+            try
+            {
+                var grain = cluster.GetGrain<IStreamingTestGrain>("type-mismatch");
+                var request = Assert.IsAssignableFrom<IAsyncEnumerableRequest<int>>(
+                    grain.Endless(trackingKey, 25));
+                var extension = grain.AsReference<IAsyncEnumerableGrainExtension>();
+                var requestId = Guid.NewGuid();
+
+                try
+                {
+                    var first = await extension.StartEnumeration(requestId, request);
+                    Assert.Equal(EnumerationResult.Element, first.Status);
+
+                    await Assert.ThrowsAsync<InvalidCastException>(async () =>
+                    {
+                        await extension.MoveNext<string>(requestId);
+                    });
+
+                    Assert.True(
+                        await WaitUntilAsync(() => Task.FromResult(tracking.FinallyRan), TimeSpan.FromSeconds(2)),
+                        "type-mismatched poll left its server-side enumerator alive");
+                }
+                finally
+                {
+                    try { await extension.DisposeAsync(requestId); } catch { }
+                }
             }
             finally
             {
