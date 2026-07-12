@@ -156,8 +156,6 @@ namespace Granville.Rpc.Hosting
                     serializer.Services.AddSingleton(typeof(IConfigureOptions<TypeManifestOptions>), metadataProviderType);
                 }
 
-                // Register VoidTaskResult codec as a safety net
-                serializer.Services.AddSingleton<IFieldCodec<object>, Granville.Rpc.Serialization.VoidTaskResultCodec>();
             });
 
             // GrainCancellationToken is explicitly unsupported over RPC (use CancellationToken):

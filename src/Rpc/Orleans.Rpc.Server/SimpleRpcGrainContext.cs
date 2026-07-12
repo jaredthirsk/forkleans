@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Granville.Rpc.Configuration;
 using Orleans;
 using Orleans.Concurrency;
 using Orleans.Metadata;
@@ -55,6 +57,7 @@ namespace Granville.Rpc
         private TaskCompletionSource? _drainedTcs;
         private Task? _activationTask;
         private bool _activated;
+        private RpcAsyncEnumerableGrainExtension? _asyncEnumerableExtension;
 
         public SimpleRpcGrainContext(
             GrainAddress address,
@@ -406,6 +409,37 @@ namespace Granville.Rpc
                     await drainWork.ConfigureAwait(false);
                 }
 
+                // Tear down live async-enumerable enumerations after the turn drain and
+                // before OnDeactivateAsync, so streaming producers stop before the grain's
+                // teardown hook runs. Same never-abandon discipline as turns and the hook:
+                // a producer that ignores cancellation delays deactivation (and any
+                // successor) rather than being overlapped by it.
+                RpcAsyncEnumerableGrainExtension? asyncEnumerableExtension;
+                lock (_lock)
+                {
+                    asyncEnumerableExtension = _asyncEnumerableExtension;
+                }
+
+                if (asyncEnumerableExtension is not null)
+                {
+                    var teardown = asyncEnumerableExtension.DisposeAsync().AsTask();
+                    try
+                    {
+                        await teardown.WaitAsync(_deactivationTimeout).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
+                    {
+                        _logger.LogWarning(
+                            "Async-enumerable teardown for grain {GrainId} still running after {Timeout}; waiting for it to complete",
+                            GrainId, _deactivationTimeout);
+                        await teardown.ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Async-enumerable teardown failed for grain {GrainId}", GrainId);
+                    }
+                }
+
                 if (_activated && GrainInstance is IGrainBase grainBase)
                 {
                     // OnDeactivateAsync gets its own DeactivationTimeout budget (linked to the
@@ -458,7 +492,27 @@ namespace Granville.Rpc
                 return grainResult;
             }
 
+            // IAsyncEnumerable-returning grain methods: the generated extension invokables
+            // (StartEnumeration/MoveNext/DisposeAsync) bind via
+            // holder.GetComponent<IAsyncEnumerableGrainExtension>(). Surface a per-activation
+            // extension; it is torn down during deactivation, after in-flight turns drain.
+            if (typeof(TComponent) == typeof(IAsyncEnumerableGrainExtension))
+            {
+                return (TComponent)(object)GetOrCreateAsyncEnumerableExtension();
+            }
+
             return ActivationServices.GetService<TComponent>();
+        }
+
+        private RpcAsyncEnumerableGrainExtension GetOrCreateAsyncEnumerableExtension()
+        {
+            lock (_lock)
+            {
+                return _asyncEnumerableExtension ??= new RpcAsyncEnumerableGrainExtension(
+                    this,
+                    ActivationServices.GetRequiredService<IOptions<RpcServerOptions>>().Value,
+                    _logger);
+            }
         }
 
         public void SetComponent<TComponent>(TComponent instance) where TComponent : class

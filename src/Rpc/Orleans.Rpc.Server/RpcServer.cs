@@ -169,18 +169,6 @@ namespace Granville.Rpc
                         await HandleHeartbeat(heartbeat, e.RemoteEndPoint, e.ConnectionId);
                         break;
                         
-                    case Protocol.RpcAsyncEnumerableRequest asyncEnumRequest:
-                        _logger.LogDebug("RPC Server OnDataReceived: Received async enumerable request {StreamId} for grain {GrainId}, method {MethodId}", 
-                            asyncEnumRequest.StreamId, asyncEnumRequest.GrainId, asyncEnumRequest.MethodId);
-                        await HandleAsyncEnumerableRequest(asyncEnumRequest, e.RemoteEndPoint, e.ConnectionId);
-                        break;
-                        
-                    case Protocol.RpcAsyncEnumerableCancel asyncEnumCancel:
-                        _logger.LogDebug("RPC Server OnDataReceived: Received async enumerable cancel for stream {StreamId}", 
-                            asyncEnumCancel.StreamId);
-                        await HandleAsyncEnumerableCancel(asyncEnumCancel, e.RemoteEndPoint, e.ConnectionId);
-                        break;
-                        
                     default:
                         _logger.LogWarning("Received unexpected message type: {Type}", message.GetType().Name);
                         break;
@@ -414,7 +402,6 @@ namespace Granville.Rpc
                 _logger.LogDebug("Creating new RPC connection for {ConnectionId}", id);
 
                 var connectionLogger = _loggerFactory.CreateLogger<RpcConnection>();
-                var interfaceToImplementationMapping = _catalog.ServiceProvider.GetRequiredService<RpcInterfaceMethodMap>();
                 var sessionFactory = _serviceProvider.GetRequiredService<RpcSerializationSessionFactory>();
 
                 // Get optional authorization filter and user accessor from DI
@@ -427,7 +414,6 @@ namespace Granville.Rpc
                     remoteEndpoint,
                     _transport,
                     _catalog,
-                    interfaceToImplementationMapping,
                     _serializer,
                     sessionFactory,
                     connectionLogger,
@@ -458,29 +444,6 @@ namespace Granville.Rpc
             {
                 await _transport.SendAsync(remoteEndpoint, responseData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
-        }
-
-        private async Task HandleAsyncEnumerableRequest(Protocol.RpcAsyncEnumerableRequest request, IPEndPoint remoteEndpoint, string connectionId)
-        {
-            _logger.LogDebug("RPC Server HandleAsyncEnumerableRequest: Processing async enumerable request {StreamId} for grain {GrainId} method {MethodId}", 
-                request.StreamId, request.GrainId, request.MethodId);
-
-            // Get or create connection for async enumerable
-            var connection = GetOrCreateConnection(connectionId ?? remoteEndpoint.ToString(), remoteEndpoint);
-            
-            // Process the async enumerable request through the connection
-            await connection.ProcessAsyncEnumerableRequestAsync(request);
-        }
-        
-        private async Task HandleAsyncEnumerableCancel(Protocol.RpcAsyncEnumerableCancel cancel, IPEndPoint remoteEndpoint, string connectionId)
-        {
-            _logger.LogDebug("RPC Server HandleAsyncEnumerableCancel: Cancelling stream {StreamId}", cancel.StreamId);
-
-            // Get connection
-            var connection = GetOrCreateConnection(connectionId ?? remoteEndpoint.ToString(), remoteEndpoint);
-            
-            // Cancel the stream
-            await connection.CancelAsyncEnumerableAsync(cancel.StreamId);
         }
 
         private void OnConnectionEstablished(object sender, RpcConnectionEventArgs e)

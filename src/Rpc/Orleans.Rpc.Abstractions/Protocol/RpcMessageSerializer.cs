@@ -75,7 +75,10 @@ namespace Granville.Rpc.Protocol
                 var messageType = data.Span[0];
                 var messageData = data.Slice(1);
                 
-                // Use Orleans binary deserialization
+                // Use Orleans binary deserialization.
+                // Bytes 6-8 belonged to the retired push-based async-enumerable messages
+                // (RpcAsyncEnumerableRequest/Item/Cancel); they are reserved and rejected.
+                // IAsyncEnumerable streaming rides ordinary request/response pairs.
                 return messageType switch
                 {
                     1 => _serializer.Deserialize<RpcRequest>(messageData),
@@ -83,9 +86,6 @@ namespace Granville.Rpc.Protocol
                     3 => _serializer.Deserialize<RpcHeartbeat>(messageData),
                     4 => _serializer.Deserialize<RpcHandshake>(messageData),
                     5 => _serializer.Deserialize<RpcHandshakeAck>(messageData),
-                    6 => _serializer.Deserialize<RpcAsyncEnumerableRequest>(messageData),
-                    7 => _serializer.Deserialize<RpcAsyncEnumerableItem>(messageData),
-                    8 => _serializer.Deserialize<RpcAsyncEnumerableCancel>(messageData),
                     _ => throw new NotSupportedException($"Unknown message type: {messageType}")
                 };
             }
@@ -105,9 +105,7 @@ namespace Granville.Rpc.Protocol
                 RpcHeartbeat => 3,
                 RpcHandshake => 4,
                 RpcHandshakeAck => 5,
-                RpcAsyncEnumerableRequest => 6,
-                RpcAsyncEnumerableItem => 7,
-                RpcAsyncEnumerableCancel => 8,
+                // 6-8 reserved (retired push-based async-enumerable messages)
                 _ => throw new NotSupportedException($"Unknown message type: {message.GetType()}")
             };
         }

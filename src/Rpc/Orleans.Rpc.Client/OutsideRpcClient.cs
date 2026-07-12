@@ -37,7 +37,6 @@ namespace Granville.Rpc
         private readonly IRpcTransportFactory _transportFactory;
         private readonly RpcConnectionManager _connectionManager;
         private IClusterManifestProvider _manifestProvider;
-        private readonly RpcAsyncEnumerableManager _asyncEnumerableManager;
         
         private readonly ConcurrentDictionary<Guid, PendingRequest> _pendingRequests
             = new ConcurrentDictionary<Guid, PendingRequest>();
@@ -167,7 +166,6 @@ namespace Granville.Rpc
             
             _serializer = serviceProvider.GetRequiredService<Orleans.Serialization.Serializer>();
             _sessionPool = serviceProvider.GetRequiredService<SerializerSessionPool>();
-            _asyncEnumerableManager = new RpcAsyncEnumerableManager(loggerFactory.CreateLogger<RpcAsyncEnumerableManager>(), _serializer);
             
             _logger.LogTrace("OutsideRpcClient constructor completed");
         }
@@ -759,10 +757,6 @@ namespace Granville.Rpc
                         _logger.LogDebug("Received heartbeat from server {ServerId}", heartbeat.SourceId);
                         break;
                         
-                    case Protocol.RpcAsyncEnumerableItem asyncEnumerableItem:
-                        await _asyncEnumerableManager.ProcessAsyncEnumerableItem(asyncEnumerableItem);
-                        break;
-                        
                     default:
                         _logger.LogWarning("Received unexpected message type: {Type}", message.GetType().Name);
                         break;
@@ -976,7 +970,8 @@ namespace Granville.Rpc
 
         /// <summary>
         /// Reacts to loss of an <em>established</em> connection: fails that server's in-flight
-        /// requests and async-enumerable streams fast with <see cref="RpcConnectionLostException"/>,
+        /// requests fast with <see cref="RpcConnectionLostException"/> (this also faults active
+        /// async-enumerable streams promptly - their polls are ordinary pending requests),
         /// then either reconnects with exponential backoff + jitter or (reconnection disabled)
         /// cleans up immediately. A loss observed while a connect attempt is in flight
         /// (Connecting/Reconnecting) is routed to that attempt instead of being dropped: the
@@ -1064,7 +1059,6 @@ namespace Granville.Rpc
             // Fail-fast semantics: in-flight work on this connection errors now, with a typed
             // exception, instead of waiting out request timeouts or hanging forever.
             FailPendingRequestsForServer(serverId, lostException);
-            _asyncEnumerableManager.FailOperationsForServer(serverId, lostException);
 
             // The transport is dead either way; dispose it. The manager entry and manifest are
             // retained while reconnecting so existing grain references stay resolvable.
@@ -1418,101 +1412,6 @@ namespace Granville.Rpc
                 RpcClientTelemetry.RecordPendingRequest(false);
             }
         }
-
-        /// <summary>
-        /// Sends any RPC message and returns a response.
-        /// </summary>
-        internal async Task<Protocol.RpcResponse> SendRequestAsync(Protocol.RpcMessage message)
-        {
-            EnsureConnected();
-            
-            // For non-request messages, we need to send them and potentially wait for acknowledgment
-            var messageId = message.MessageId;
-            RpcConnection connection = null;
-            
-            // Determine which connection to use based on message type
-            if (message is Protocol.RpcRequest request)
-            {
-                return await SendRequestAsync(request, RpcDeliveryMode.ReliableOrdered);
-            }
-            else if (message is Protocol.RpcAsyncEnumerableRequest asyncEnumReq)
-            {
-                // For async enumerable requests, route based on grain ID
-                connection = _connectionManager.GetConnectionForRequest(new Protocol.RpcRequest 
-                { 
-                    GrainId = asyncEnumReq.GrainId,
-                    InterfaceType = asyncEnumReq.InterfaceType 
-                });
-            }
-            else if (message is Protocol.RpcAsyncEnumerableCancel)
-            {
-                // For async enumerable cancel, use any available connection
-                var connections = _connectionManager.GetAllConnections();
-                if (connections.Count == 0)
-                {
-                    throw new InvalidOperationException("No connections available");
-                }
-                connection = connections.Values.First();
-            }
-            else
-            {
-                throw new NotSupportedException($"Unsupported message type for SendRequestAsync: {message.GetType()}");
-            }
-            
-            if (connection == null)
-            {
-                throw new InvalidOperationException("No suitable connection found for message");
-            }
-
-            ThrowIfConnectionNotUsable(connection);
-
-            // Tie async-enumerable streams to the connection carrying them, so a loss of that
-            // connection faults exactly those streams instead of leaving readers hanging.
-            if (message is Protocol.RpcAsyncEnumerableRequest streamRequest)
-            {
-                _asyncEnumerableManager.AssociateServer(streamRequest.StreamId, connection.ServerId);
-            }
-
-            var tcs = new TaskCompletionSource<Protocol.RpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!_pendingRequests.TryAdd(messageId, new PendingRequest(tcs, connection.ServerId)))
-            {
-                throw new InvalidOperationException($"Duplicate message ID: {messageId}");
-            }
-
-            try
-            {
-                _logger.LogDebug("Sending {MessageType} {MessageId} via connection to {Endpoint}", 
-                    message.GetType().Name, messageId, connection.Endpoint);
-                
-                // Serialize and send the message
-                var messageSerializer = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>();
-                var messageData = messageSerializer.SerializeMessage(message);
-                await connection.SendAsync(messageData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
-                
-                // Wait for response with timeout
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                return await tcs.Task.WaitAsync(cts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                _pendingRequests.TryRemove(messageId, out _);
-                ObserveAbandonedRequest(tcs);
-                _logger.LogTrace("Message {MessageId} timed out", messageId);
-                throw new TimeoutException($"RPC message {messageId} timed out");
-            }
-            catch (Exception ex)
-            {
-                _pendingRequests.TryRemove(messageId, out _);
-                ObserveAbandonedRequest(tcs);
-                _logger.LogError(ex, "Error in SendRequestAsync for message {MessageId}", messageId);
-                throw;
-            }
-        }
-        
-        /// <summary>
-        /// Gets the async enumerable manager for this client.
-        /// </summary>
-        internal RpcAsyncEnumerableManager AsyncEnumerableManager => _asyncEnumerableManager;
 
         public async Task WaitForManifestAsync(TimeSpan timeout = default)
         {

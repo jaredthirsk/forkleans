@@ -16,7 +16,6 @@ public static class RpcServerTelemetry
     public const string ConnectionActivity = "RpcServer.Connection";
     public const string HandshakeActivity = "RpcServer.Handshake";
     public const string RequestActivity = "RpcServer.Request";
-    public const string AsyncEnumerableActivity = "RpcServer.AsyncEnumerable";
     public const string TransportActivity = "RpcServer.Transport";
 
     // High-value, always-on metrics

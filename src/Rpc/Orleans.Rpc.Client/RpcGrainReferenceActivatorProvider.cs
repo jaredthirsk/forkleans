@@ -190,9 +190,6 @@ namespace Granville.Rpc
                 var grainReferenceRuntime = _services.GetRequiredService<Granville.Rpc.Runtime.RpcGrainReferenceRuntime>();
                 var codecProvider = _services.GetRequiredService<CodecProvider>();
                 var copyContextPool = _services.GetRequiredService<CopyContextPool>();
-                var rpcClient = _services.GetRequiredService<OutsideRpcClient>();
-                var serializer = _services.GetRequiredService<Serializer>();
-                var referenceLogger = _services.GetRequiredService<ILogger<RpcGrainReference>>();
 
                 var interfaceVersion = _versionProvider.GetLocalVersion(_interfaceType);
 
@@ -206,8 +203,7 @@ namespace Granville.Rpc
                     copyContextPool,
                     _services);
 
-                return new RpcGrainReference(shared, grainId.Key, referenceLogger, rpcClient, serializer,
-                    rpcClient.AsyncEnumerableManager);
+                return new RpcGrainReference(shared, grainId.Key);
             }
         }
     }

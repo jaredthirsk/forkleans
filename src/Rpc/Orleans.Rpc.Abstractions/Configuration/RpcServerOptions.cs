@@ -76,5 +76,33 @@ namespace Granville.Rpc.Configuration
         /// The default value for <see cref="DeactivationTimeout"/>.
         /// </summary>
         public static readonly TimeSpan DEFAULT_DEACTIVATION_TIMEOUT = TimeSpan.FromSeconds(2);
+
+        /// <summary>
+        /// Gets or sets how long an <c>IAsyncEnumerable</c> MoveNext poll waits for the
+        /// producer to yield before returning a heartbeat to the client (which transparently
+        /// re-polls). Must stay comfortably under the client's request timeout, or slow
+        /// producers would surface as spurious request timeouts instead of heartbeats.
+        /// </summary>
+        public TimeSpan AsyncEnumerableMoveNextTime { get; set; } = DEFAULT_ASYNC_ENUMERABLE_MOVE_NEXT_TIME;
+
+        /// <summary>
+        /// The default value for <see cref="AsyncEnumerableMoveNextTime"/>.
+        /// </summary>
+        public static readonly TimeSpan DEFAULT_ASYNC_ENUMERABLE_MOVE_NEXT_TIME = TimeSpan.FromSeconds(10);
+
+        /// <summary>
+        /// Gets or sets how long a server-side <c>IAsyncEnumerable</c> enumerator may go
+        /// without being polled before it is cancelled and disposed. This is the leak guard
+        /// for clients that vanish (crash, connection loss) without disposing their
+        /// enumerator — and consequently the longest a deliberately slow consumer may pause
+        /// between pulls. A poll after expiration faults the consumer with
+        /// <c>EnumerationAbortedException</c>.
+        /// </summary>
+        public TimeSpan AsyncEnumerableExpirationTime { get; set; } = DEFAULT_ASYNC_ENUMERABLE_EXPIRATION_TIME;
+
+        /// <summary>
+        /// The default value for <see cref="AsyncEnumerableExpirationTime"/>.
+        /// </summary>
+        public static readonly TimeSpan DEFAULT_ASYNC_ENUMERABLE_EXPIRATION_TIME = TimeSpan.FromMinutes(2);
     }
 }

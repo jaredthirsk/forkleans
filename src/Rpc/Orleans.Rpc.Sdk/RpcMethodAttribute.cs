@@ -18,11 +18,6 @@ namespace Granville.Rpc
         public RpcDeliveryMode DeliveryMode { get; set; } = RpcDeliveryMode.ReliableOrdered;
 
         /// <summary>
-        /// Gets or sets whether this method supports IAsyncEnumerable responses.
-        /// </summary>
-        public bool SupportsAsyncEnumerable { get; set; }
-
-        /// <summary>
         /// Gets or sets the maximum message size in bytes.
         /// </summary>
         public int MaxMessageSize { get; set; } = 65536; // 64KB default

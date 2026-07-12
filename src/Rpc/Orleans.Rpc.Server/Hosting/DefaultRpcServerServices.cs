@@ -165,8 +165,6 @@ namespace Granville.Rpc.Hosting
                     serializer.Services.AddSingleton(typeof(IConfigureOptions<TypeManifestOptions>), metadataProviderType);
                 }
 
-                // Register VoidTaskResult codec as a safety net
-                serializer.Services.AddSingleton<IFieldCodec<object>, Granville.Rpc.Serialization.VoidTaskResultCodec>();
             });
 
             // GrainCancellationToken is explicitly unsupported over RPC (use CancellationToken):
@@ -206,10 +204,6 @@ namespace Granville.Rpc.Hosting
 
             // TypeConverter for manifest provider
             services.TryAddSingleton<TypeConverter>();
-
-            // Interface-method → implementation-method map for the legacy IAsyncEnumerable
-            // dispatch path (replaces Orleans' internal InterfaceToImplementationMappingCache).
-            services.TryAddSingleton<RpcInterfaceMethodMap>();
 
             // Adapter to provide ILocalSiloDetails from RPC server details
             services.TryAddSingleton<ILocalSiloDetails, RpcSiloDetailsAdapter>();
