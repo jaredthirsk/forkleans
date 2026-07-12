@@ -10,6 +10,35 @@ spec corrections lands after it and is in scope here)
 `openspec/changes/exit-orleans-fork/reviews/validation-1.md`, `granville/ROADMAP.md`,
 `granville/docs/AI-PROMPTS-2026-07.md`
 
+## Fix-pass disposition (2026-07-12)
+
+Every finding was independently re-verified before any change, and none was disputed — all
+four hold. G1's mechanism was re-proven from scratch rather than trusted: a fresh fork-flavor
+pack of `Orleans.Rpc.Client` at a scratch version yields `lib/net10.0` **only** (with the
+`Granville.Orleans.*` dependency closure), while the feed's `9.1.2.204` artifact still carries
+`lib/net8.0` (built before the fork-exit commits) — so a regenerated feed is unrestorable by
+the net9.0 Shooter exactly as the finding proved; the bump script's sample-pin rewrite
+(`bump-granville-version.ps1`, `"../samples/Rpc/Directory.Packages.props"` in its update list)
+and the packaging script's `Remove-Item "$OutputPath\Granville.Rpc.*.nupkg"` glob were
+confirmed at source. G2's TFM claim was checked against all 8 `src/Rpc` csproj (the
+`<TargetFramework>net10.0</TargetFramework>` is unconditional — both flavors are net10.0);
+G3 and G4 were confirmed by reading the cited files (WP-K's and WP-P's Stage 1 prompts indeed
+never mentioned their transferred obligations).
+
+| Finding | Disposition |
+|---|---|
+| G1 (MEDIUM, documented build command destroys the Shooter build) | **Fixed — recommendation (b), the executable guard.** New `granville/scripts/check-sample-tfm.ps1` scans every `.csproj` under `granville/samples/` that references a `Granville.Rpc.*` package and fails if it targets below net10.0 (currently 11 offenders: the 6 Shooter projects + Shooter.Shared variants and 5 `research/` probes). Called fail-fast from `build-granville-rpc-packages.ps1` **before** the feed `Remove-Item`, and from `build-all-granville.ps1` as a preflight **before** the version bump mutates `Directory.Build.props`/the sample pins — verified: both entry points now exit 1 with a message naming the offenders, WP-K, and the failure mode, and `-BumpRevision` no longer changes a single file. `-SkipSampleTfmCheck` on both scripts is the conscious override. Option (b) over (a) deliberately: the sample repoint/TFM bump is WP-K's declared scope (proposal out-of-scope list), and bumping 10+ Aspire/Blazor sample projects to net10.0 unsoaked in the last automated round would trade a proven failure for an unproven one; the review itself endorsed (b) as sequencing-preserving. The TFM bump, revision bump, `-stock` drop, and guard retirement are now **in WP-K's prompt body** (see G4), so the obligation is executable at both ends. |
+| G2 (LOW, F3 disposition / D-14 misstate the flavor difference) | **Fixed (docs).** Design D-14 corrected — both flavors are net10.0-only and differ *only* in Orleans dependency closure; the stale-artifact root cause is named in place so the model isn't re-inherited. The `src/Rpc/Directory.Build.props` comment corrected likewise (and now warns that the published `9.1.2.204` artifacts are pre-fork-exit net8.0). A bracketed correction was appended to validation-1's F3 row pointing here, since that row is the disposition history future rounds read. |
+| G3 (LOW, stray "(per WP-B)" cross-reference) | **Fixed (docs).** `proposal.md`'s `GrainCancellationToken` BREAKING entry now reads "(per WP-P / ROADMAP P.1)". |
+| G4 (LOW, deferrals tracked in ROADMAP but not in the executing prompts) | **Fixed (docs).** Following the F4/WP-I model the finding endorsed: **WP-K Stage 1** gained a "Fork-exit obligations transferred from WP-R" paragraph (sample TFM bump to net10.0, `GranvilleRevision` bump + feed regen/repin, `-stock` suffix drop per D-14, guard retirement); **WP-P Stage 1** gained a cancellation constraint naming `GrainCancellationToken`/design D-13/ROADMAP P.1 and the shared cancel-message shape; **WP-M Stage 1** gained a precondition that WP-K has repointed the Shooter first. `tasks.md` section 9 records this fix pass; the ROADMAP 2.1b ⚠️ note now names the guard as the enforcement. |
+| Part 4 item 1 (comment at the F6 throw site — explicitly not a finding) | **Adopted.** Comment added in `RpcServerGrainReferences.cs` at the no-proxy throw documenting that throwing from `TryGet` is safe only while the provider is the sole member of the keyed `"rpc"` activator, and that a chained/unkeyed registration must return `false` instead. |
+
+**Final gate re-run (2026-07-12), full `test/Rpc/` suite against stock
+`Microsoft.Orleans.* 9.1.2` (default build): GREEN** — `Granville.Rpc.Tests` **134 passed /
+0 failed / 1 skipped of 135** (the single skip is the pre-existing Ruffles stress test; both
+known-flaky reconnection tests passed this run), `Orleans.Rpc.Security.Tests` **12/12**.
+`openspec validate exit-orleans-fork --strict` passes after the doc edits.
+
 ## Verdict
 
 **All eleven validation-1 dispositions verify.** Every "fixed" item is genuinely fixed in code
