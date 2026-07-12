@@ -74,7 +74,7 @@ from "grant us access" into "bless this ~1-API surface".
     codec is activated lazily and requires the internal `IGrainCancellationTokenRuntime` the
     RPC hosts no longer register, so both hosts register an explicit
     `GrainCancellationTokenNotSupportedCodec` that throws `NotSupportedException` with
-    guidance to use plain `CancellationToken` (per WP-B). In the fork the token *did*
+    guidance to use plain `CancellationToken` (per WP-P / ROADMAP P.1). In the fork the token *did*
     serialize (the registrations existed), but its cancellation never propagated over RPC —
     propagation runs over Orleans' `ICancellationSourcesExtension` grain-extension messaging,
     which RPC transports lack and whose server-side extension the fork never registered — so

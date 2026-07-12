@@ -20,12 +20,15 @@
     <PackageVersion Condition=" '$(PackageVersion)'=='' ">$(VersionPrefix).$(GranvilleRevision)</PackageVersion>
   </PropertyGroup>
 
-  <!-- Package-identity split (exit-orleans-fork validation-1 F3): the stock flavor (default,
-       net10.0 + Microsoft.Orleans deps) and the fork flavor (UseGranvilleOrleans=true, net8.0
-       + Granville.Orleans deps) would otherwise pack to the same id+version with incompatible
-       contents, silently poisoning the local feed and the NuGet global cache. Until WP-K
-       deletes the fork flavor, stock-flavor packs carry a '-stock' prerelease suffix; the
-       published fork packages keep the plain x.y.z.N version the Shooter sample pins. -->
+  <!-- Package-identity split (exit-orleans-fork validation-1 F3, corrected per validation-2 G2):
+       the stock flavor (default, Microsoft.Orleans deps) and the fork flavor
+       (UseGranvilleOrleans=true, Granville.Orleans deps) would otherwise pack to the same
+       id+version with incompatible contents, silently poisoning the local feed and the NuGet
+       global cache. Both flavors are net10.0-only — they differ solely in their Orleans
+       dependency closure. Until WP-K deletes the fork flavor, stock-flavor packs carry a
+       '-stock' prerelease suffix; the published fork packages keep the plain x.y.z.N version
+       the Shooter sample pins (note those published 9.1.2.204 artifacts predate the fork exit
+       and still carry net8.0 assets — a freshly packed fork flavor is net10.0-only). -->
   <PropertyGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
     <PackageVersion>$(VersionPrefix).$(GranvilleRevision)-stock</PackageVersion>
   </PropertyGroup>

@@ -246,10 +246,17 @@ is not support.
 
 Until WP-K deletes the fork flavor, the default (stock) build packs as
 `$(VersionPrefix).$(GranvilleRevision)-stock` while `UseGranvilleOrleans=true` keeps the plain
-`x.y.z.N` version the published fork packages and the Shooter pin use. The two flavors differ
-in TFM and in their entire Orleans dependency closure, so they must never share an id+version
-(NuGet's global cache keys on id+version and would silently serve whichever was extracted
-first). WP-K drops the suffix when the stock packages become the only flavor.
+`x.y.z.N` version the published fork packages and the Shooter pin use. Both flavors are
+net10.0-only (the TFM is unconditional across `src/Rpc`) — they differ in their entire Orleans
+dependency closure, so they must never share an id+version (NuGet's global cache keys on
+id+version and would silently serve whichever was extracted first). Note the published
+`9.1.2.204` fork packages in `Artifacts/Release` predate the fork exit and still carry
+`lib/net8.0` assets; a *freshly packed* fork flavor is net10.0-only, which is why regenerating
+the feed breaks the net9.0 Shooter until its TFM is bumped (validation-2 G1 — guarded by
+`granville/scripts/check-sample-tfm.ps1` until WP-K). WP-K drops the suffix when the stock
+packages become the only flavor. *(Corrected per validation-2 G2: this section originally
+claimed the flavors differ in TFM — a model inherited from comparing a stale pre-fork-exit
+artifact against a fresh pack.)*
 
 ## Risks / Trade-offs
 
