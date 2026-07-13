@@ -1893,6 +1893,7 @@ fix anything unless I ask. Save your full findings verbatim to
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Fact-check recorded one high-severity stale linked-security-doc finding, one medium coupling-disclosure gap, and otherwise current Phase 1 capability/alpha disclosures.
 
 ---
 
