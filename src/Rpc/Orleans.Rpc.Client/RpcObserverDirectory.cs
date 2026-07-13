@@ -80,7 +80,8 @@ internal sealed class RpcObserverDirectory
                 observerInterface,
                 implementation,
                 _options.MaxPendingObserverCallbacks,
-                _logger);
+                _logger,
+                RemoveCollectedEntry);
             if (!_entries.TryAdd(observerId, entry))
             {
                 throw new InvalidOperationException($"Failed to register newly-created observer id {observerId}.");
@@ -179,7 +180,7 @@ internal sealed class RpcObserverDirectory
         return result.ToArray();
     }
 
-    public async Task StopAsync()
+    public Task StopAsync()
     {
         Entry[] entries;
         lock (_lifecycleLock)
@@ -200,7 +201,10 @@ internal sealed class RpcObserverDirectory
             }
         }
 
-        await Task.WhenAll(entries.Select(entry => entry.Completion)).ConfigureAwait(false);
+        // User observer methods are synchronous void callbacks and cannot be cancelled safely.
+        // Stop invalidates every queued/not-yet-started callback immediately, but it must not
+        // make host shutdown depend on a callback which is already executing application code.
+        return Task.CompletedTask;
     }
 
     private static void ValidateObserverInterface(Type observerInterface)
@@ -223,14 +227,24 @@ internal sealed class RpcObserverDirectory
         }
     }
 
+    private void RemoveCollectedEntry(Entry entry)
+    {
+        if (_entries.TryRemove(new KeyValuePair<GrainId, Entry>(entry.ObserverId, entry)))
+        {
+            entry.Stop();
+        }
+    }
+
     internal sealed class Entry
     {
         private readonly WeakReference<IGrainObserver> _target;
+        private readonly HashSet<Type> _allowedInvokableTypes;
+        private readonly HashSet<MethodInfo> _allowedMethods;
         private readonly int _capacity;
         private readonly ILogger _logger;
         private readonly object _queueLock = new();
-        private readonly Queue<IInvokable> _queue = new();
-        private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly Queue<ObserverWorkItem> _queue = new();
+        private readonly Action<Entry> _targetUnavailable;
         private bool _processing;
         private bool _stopped;
         private int _pendingCount;
@@ -241,32 +255,58 @@ internal sealed class RpcObserverDirectory
             Type observerInterface,
             IGrainObserver target,
             int capacity,
-            ILogger logger)
+            ILogger logger,
+            Action<Entry> targetUnavailable)
         {
             ObserverId = observerId;
             InterfaceType = interfaceType;
             ObserverInterface = observerInterface;
             _target = new WeakReference<IGrainObserver>(target);
+            _allowedInvokableTypes = GetAllowedInvokableTypes(observerInterface);
+            _allowedMethods = observerInterface.GetMethods().ToHashSet();
+            if (_allowedInvokableTypes.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"No Orleans-generated invokable types were found for observer interface '{observerInterface.FullName}'.");
+            }
             _capacity = capacity;
             _logger = logger;
+            _targetUnavailable = targetUnavailable;
         }
 
         public GrainId ObserverId { get; }
         public GrainInterfaceType InterfaceType { get; }
         public Type ObserverInterface { get; }
         public bool HasLiveTarget => _target.TryGetTarget(out _);
-        public Task Completion => _completion.Task;
+        public bool IsAllowedInvokable(IInvokable invokable, MethodInfo method)
+        {
+            var invokableType = invokable.GetType();
+            if (invokableType.IsConstructedGenericType)
+            {
+                invokableType = invokableType.GetGenericTypeDefinition();
+            }
 
-        public bool TryEnqueue(IInvokable invokable)
+            return _allowedInvokableTypes.Contains(invokableType)
+                && _allowedMethods.Contains(method);
+        }
+
+        public ObserverEnqueueResult TryEnqueue(
+            IInvokable invokable,
+            Action<RpcObserverRejectionKind, string>? reject = null)
         {
             lock (_queueLock)
             {
-                if (_stopped || _pendingCount >= _capacity)
+                if (_stopped)
                 {
-                    return false;
+                    return ObserverEnqueueResult.Stopped;
                 }
 
-                _queue.Enqueue(invokable);
+                if (_pendingCount >= _capacity)
+                {
+                    return ObserverEnqueueResult.Full;
+                }
+
+                _queue.Enqueue(new ObserverWorkItem(invokable, reject));
                 _pendingCount++;
                 if (!_processing)
                 {
@@ -274,7 +314,7 @@ internal sealed class RpcObserverDirectory
                     _ = Task.Run(ProcessQueueAsync);
                 }
 
-                return true;
+                return ObserverEnqueueResult.Accepted;
             }
         }
 
@@ -291,13 +331,9 @@ internal sealed class RpcObserverDirectory
                 while (_queue.TryDequeue(out var pending))
                 {
                     _pendingCount--;
-                    pending.Dispose();
+                    pending.Invokable.Dispose();
                 }
 
-                if (!_processing)
-                {
-                    _completion.TrySetResult();
-                }
             }
         }
 
@@ -305,30 +341,54 @@ internal sealed class RpcObserverDirectory
         {
             while (true)
             {
-                IInvokable invokable;
+                ObserverWorkItem workItem;
                 lock (_queueLock)
                 {
-                    if (_stopped || !_queue.TryDequeue(out invokable!))
+                    if (_stopped || !_queue.TryDequeue(out workItem!))
                     {
                         _processing = false;
-                        if (_stopped)
-                        {
-                            _completion.TrySetResult();
-                        }
-
                         return;
                     }
                 }
 
+                var invokable = workItem.Invokable;
+
                 try
                 {
-                    if (!_target.TryGetTarget(out var target))
+                    IGrainObserver? target;
+                    lock (_queueLock)
                     {
-                        _logger.LogError("Observer target {ObserverId} was collected before its callback could execute", ObserverId);
+                        if (_stopped)
+                        {
+                            continue;
+                        }
+
+                        _target.TryGetTarget(out target);
+                    }
+
+                    if (target is null)
+                    {
+                        var reason = $"Observer target {ObserverId} was collected before its callback could execute.";
+                        _logger.LogError("{Reason}", reason);
+                        _targetUnavailable(this);
+                        workItem.Reject?.Invoke(RpcObserverRejectionKind.UnknownTarget, reason);
                         continue;
                     }
 
+                    // SetTarget can run user-supplied invokable code. Do it outside the queue
+                    // lock, then recheck lifetime under the lock immediately before committing
+                    // the callback start. Delete/Stop which wins during preparation prevents
+                    // Invoke; one which loses this linearization race observes an already-started
+                    // callback and does not wait for user code to return.
                     invokable.SetTarget(new ObserverTargetHolder(target));
+                    lock (_queueLock)
+                    {
+                        if (_stopped)
+                        {
+                            continue;
+                        }
+                    }
+
                     var response = await invokable.Invoke().ConfigureAwait(false);
                     try
                     {
@@ -352,6 +412,57 @@ internal sealed class RpcObserverDirectory
                     }
                 }
             }
+        }
+
+        internal enum ObserverEnqueueResult
+        {
+            Accepted,
+            Full,
+            Stopped
+        }
+
+        private sealed record ObserverWorkItem(
+            IInvokable Invokable,
+            Action<RpcObserverRejectionKind, string>? Reject);
+
+        private static HashSet<Type> GetAllowedInvokableTypes(Type observerInterface)
+        {
+            var result = new HashSet<Type>();
+            Type[] assemblyTypes;
+            try
+            {
+                assemblyTypes = observerInterface.Assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException exception)
+            {
+                assemblyTypes = exception.Types.Where(type => type is not null).Cast<Type>().ToArray();
+            }
+
+            foreach (var type in assemblyTypes)
+            {
+                if (type.IsAbstract || !typeof(IInvokable).IsAssignableFrom(type))
+                {
+                    continue;
+                }
+
+                var generatedByOrleans = type.CustomAttributes.Any(attribute =>
+                    attribute.AttributeType.FullName == "System.CodeDom.Compiler.GeneratedCodeAttribute"
+                    && attribute.ConstructorArguments.Count > 0
+                    && string.Equals(attribute.ConstructorArguments[0].Value as string, "OrleansCodeGen", StringComparison.Ordinal));
+                var aliasesObserverInterface = type.GetCustomAttributes<CompoundTypeAliasAttribute>().Any(attribute =>
+                    attribute.Components.Length >= 3
+                    && string.Equals(attribute.Components[0] as string, "inv", StringComparison.Ordinal)
+                    && attribute.Components[2] is Type interfaceType
+                    && (interfaceType == observerInterface
+                        || (observerInterface.IsConstructedGenericType
+                            && interfaceType == observerInterface.GetGenericTypeDefinition())));
+                if (generatedByOrleans && aliasesObserverInterface)
+                {
+                    result.Add(type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type);
+                }
+            }
+
+            return result;
         }
 
         private sealed class ObserverTargetHolder : ITargetHolder

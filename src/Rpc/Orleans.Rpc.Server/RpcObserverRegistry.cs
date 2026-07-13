@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Granville.Rpc.Configuration;
 using Granville.Rpc.Protocol;
+using Microsoft.Extensions.Options;
+using Orleans.Configuration;
 using Orleans.Runtime;
 
 namespace Granville.Rpc;
@@ -14,6 +18,19 @@ internal sealed class RpcObserverRegistry
     private readonly object _lock = new();
     private readonly Dictionary<GrainId, RpcConnection> _registrations = new();
     private readonly Dictionary<RpcConnection, HashSet<GrainId>> _ownedByConnection = new();
+    private readonly int _maxRegistrationsPerConnection;
+
+    public RpcObserverRegistry(IOptions<RpcServerOptions> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _maxRegistrationsPerConnection = options.Value.MaxObserverRegistrationsPerConnection;
+        if (_maxRegistrationsPerConnection <= 0)
+        {
+            throw new OrleansConfigurationException(
+                $"{nameof(RpcServerOptions)}.{nameof(RpcServerOptions.MaxObserverRegistrationsPerConnection)} " +
+                $"must be greater than 0; got {_maxRegistrationsPerConnection}.");
+        }
+    }
 
     internal int Count
     {
@@ -31,12 +48,14 @@ internal sealed class RpcObserverRegistry
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(observerIds);
 
-        var validated = new List<GrainId>();
+        var validated = new HashSet<GrainId>();
         foreach (var observerId in observerIds)
         {
             ValidateOwner(observerId, clientId);
             validated.Add(observerId);
         }
+
+        ThrowIfOverLimit(validated.Count);
 
         lock (_lock)
         {
@@ -50,10 +69,30 @@ internal sealed class RpcObserverRegistry
 
     public void Register(GrainId observerId, RpcConnection connection, string clientId)
     {
-        ValidateOwner(observerId, clientId);
+        RegisterMany(new[] { observerId }, connection, clientId);
+    }
+
+    public void RegisterMany(IEnumerable<GrainId> observerIds, RpcConnection connection, string clientId)
+    {
+        ArgumentNullException.ThrowIfNull(observerIds);
+        ArgumentNullException.ThrowIfNull(connection);
+
+        var validated = observerIds.Distinct().ToArray();
+        foreach (var observerId in validated)
+        {
+            ValidateOwner(observerId, clientId);
+        }
+
         lock (_lock)
         {
-            RegisterLocked(observerId, connection);
+            _ownedByConnection.TryGetValue(connection, out var owned);
+            var additional = validated.Count(observerId => owned is null || !owned.Contains(observerId));
+            ThrowIfOverLimit((owned?.Count ?? 0) + additional);
+
+            foreach (var observerId in validated)
+            {
+                RegisterLocked(observerId, connection);
+            }
         }
     }
 
@@ -149,6 +188,15 @@ internal sealed class RpcObserverRegistry
         {
             throw new InvalidOperationException(
                 $"Observer id {observerId} is malformed or is not owned by handshaken client '{clientId}'.");
+        }
+    }
+
+    private void ThrowIfOverLimit(int count)
+    {
+        if (count > _maxRegistrationsPerConnection)
+        {
+            throw new InvalidOperationException(
+                $"Observer registration limit of {_maxRegistrationsPerConnection} per connection was exceeded.");
         }
     }
 }

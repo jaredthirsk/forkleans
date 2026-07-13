@@ -14,15 +14,32 @@ using Granville.Rpc.TestGrainInterfaces;
 using Granville.Rpc.TestGrains;
 using Granville.Rpc.Transport.LiteNetLib;
 using Granville.Rpc.Transport;
+using Granville.Rpc.Security;
+using Granville.Rpc.Security.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Orleans;
 using Orleans.Runtime;
 using Orleans.Serialization;
+using Orleans.Serialization.Invocation;
 using Xunit;
 
 namespace Granville.Rpc.Tests;
+
+internal sealed class DenySelectedObserverSubscriptionFilter : IRpcAuthorizationFilter
+{
+    public static ConcurrentDictionary<GrainId, byte> DeniedGrains { get; } = new();
+
+    public Task<AuthorizationResult> AuthorizeAsync(
+        RpcAuthorizationContext context,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(
+            context.Method.Name == nameof(IObserverTestGrain.Subscribe)
+                && DeniedGrains.ContainsKey(context.GrainId)
+                    ? AuthorizationResult.Fail("Denied by observer registration test filter")
+                    : AuthorizationResult.Success());
+}
 
 public sealed class ObserverTests : IAsyncLifetime
 {
@@ -42,8 +59,12 @@ public sealed class ObserverTests : IAsyncLifetime
             {
                 rpc.ConfigureEndpoint(ServerPort);
                 rpc.UseLiteNetLib();
+                rpc.Services.Configure<RpcServerOptions>(options =>
+                    options.MaxObserverRegistrationsPerConnection = 4);
                 rpc.AddAssemblyContaining<ObserverTestGrain>()
                     .AddAssemblyContaining<IObserverTestGrain>();
+                rpc.Services.AddRpcAuthorization(options => options.EnableAuthorization = true);
+                rpc.Services.AddRpcAuthorizationFilter<DenySelectedObserverSubscriptionFilter>();
                 rpc.Services.AddSingleton<IRpcTransportFactory>(_ =>
                     new ObserverRecordingTransportFactory(
                         new LiteNetLibTransportFactory(isServer: true),
@@ -208,9 +229,39 @@ public sealed class ObserverTests : IAsyncLifetime
             InterfaceType = GrainInterfaceType.Create("rpc.observer.mismatch"),
             InvokablePayload = Array.Empty<byte>()
         }, RpcDeliveryMode.ReliableOrdered);
-        await WaitUntilAsync(() => !registry.IsRegistered(reference.GetGrainId()));
+        await Task.Delay(200);
+        Assert.True(registry.IsRegistered(reference.GetGrainId()));
         Assert.True(logs.Contains(LogLevel.Error, "does not exactly match")
             || logs.Contains(LogLevel.Error, "registered as"));
+        Assert.Empty(observer.Values);
+    }
+
+    [Fact]
+    public async Task Lying_Invokable_Cannot_Invoke_A_NonObserver_Method()
+    {
+        var (host, client) = await StartClientAsync("observer-lying-invokable");
+        var observer = new LyingInvokableTarget();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("lying-invokable");
+        await grain.Subscribe(reference);
+
+        var registry = GetServerRegistry();
+        await WaitUntilAsync(() => registry.TryGetConnection(reference.GetGrainId(), out _));
+        Assert.True(registry.TryGetConnection(reference.GetGrainId(), out var connection));
+
+        var payload = host.Services.GetRequiredService<RpcSerializationSessionFactory>()
+            .SerializeWithIsolatedSession<object>(
+                host.Services.GetRequiredService<Serializer>(),
+                new LyingObserverInvokable());
+        await registry.SendAsync(connection!, new RpcObserverRequest
+        {
+            ObserverId = reference.GetGrainId(),
+            InterfaceType = Assert.IsAssignableFrom<GrainReference>(reference).InterfaceType,
+            InvokablePayload = payload
+        }, RpcDeliveryMode.ReliableOrdered);
+
+        await Task.Delay(300);
+        Assert.False(observer.NonObserverMethodCalled);
         Assert.Empty(observer.Values);
     }
 
@@ -254,6 +305,131 @@ public sealed class ObserverTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Delete_During_Reconnect_Handshake_Does_Not_Resurrect_The_Route()
+    {
+        var (host, client) = await StartClientAsync("observer-delete-handshake", options =>
+        {
+            options.Reconnection.InitialDelayMs = 25;
+            options.Reconnection.MaxDelayMs = 100;
+            options.Reconnection.MaxAttempts = 30;
+        });
+        var observer = new RecordingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("delete-handshake");
+        await grain.Subscribe(reference);
+
+        var registry = GetServerRegistry();
+        await WaitUntilAsync(() => registry.TryGetConnection(reference.GetGrainId(), out _));
+        Assert.True(registry.TryGetConnection(reference.GetGrainId(), out var initialConnection));
+
+        var manifestProvider = host.Services.GetRequiredKeyedService<MultiServerManifestProvider>("rpc");
+        var updateLock = Assert.IsType<SemaphoreSlim>(
+            typeof(MultiServerManifestProvider)
+                .GetField("_updateLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(manifestProvider));
+        await updateLock.WaitAsync();
+        try
+        {
+            await GetClientTransport(host).StopAsync(CancellationToken.None);
+            await WaitUntilAsync(() =>
+                registry.TryGetConnection(reference.GetGrainId(), out var replacement)
+                && !ReferenceEquals(initialConnection, replacement));
+
+            client.DeleteObjectReference<IObserverTestObserver>(reference);
+        }
+        finally
+        {
+            updateLock.Release();
+        }
+
+        await WaitUntilAsync(
+            () => !registry.IsRegistered(reference.GetGrainId()),
+            timeoutMs: 2_000);
+    }
+
+    [Fact]
+    public async Task Superseded_Physical_Connection_Cannot_Replay_A_Late_Callback()
+    {
+        var transportFactory = new LateReplayTransportFactory();
+        var (host, client) = await StartClientAsync(
+            "observer-stale-physical",
+            options =>
+            {
+                options.Reconnection.InitialDelayMs = 25;
+                options.Reconnection.MaxDelayMs = 100;
+                options.Reconnection.MaxAttempts = 30;
+            },
+            transportFactory: transportFactory);
+        var observer = new RecordingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("stale-physical");
+        await grain.Subscribe(reference);
+        await grain.Notify(1);
+        await observer.WaitForCountAsync(1);
+
+        var oldTransport = Assert.Single(transportFactory.Created);
+        Assert.True(oldTransport.HasCapturedObserverCallback);
+        var reconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Services.GetRequiredService<IRpcClient>().ConnectionStateChanged += (_, args) =>
+        {
+            if (args.NewState == RpcConnectionState.Connected && args.IsReconnection)
+            {
+                reconnected.TrySetResult();
+            }
+        };
+
+        await oldTransport.StopAsync(CancellationToken.None);
+        await reconnected.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        oldTransport.ReplayCapturedObserverCallback();
+        await Task.Delay(300);
+
+        Assert.Equal(new[] { 1 }, observer.Values);
+    }
+
+    [Fact]
+    public async Task Reconnect_Callback_Is_Admitted_While_Manifest_Update_Is_Still_Completing()
+    {
+        var (host, client) = await StartClientAsync("observer-ack-gate", options =>
+        {
+            options.Reconnection.InitialDelayMs = 25;
+            options.Reconnection.MaxDelayMs = 100;
+            options.Reconnection.MaxAttempts = 30;
+        });
+        var (_, notifierClient) = await StartClientAsync("observer-ack-notifier");
+        var observer = new RecordingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("ack-gate");
+        var notifier = notifierClient.GetGrain<IObserverTestGrain>("ack-gate");
+        await grain.Subscribe(reference);
+        await grain.Notify(1);
+        await observer.WaitForCountAsync(1);
+
+        var registry = GetServerRegistry();
+        Assert.True(registry.TryGetConnection(reference.GetGrainId(), out var initialConnection));
+        var manifestProvider = host.Services.GetRequiredKeyedService<MultiServerManifestProvider>("rpc");
+        var updateLock = Assert.IsType<SemaphoreSlim>(
+            typeof(MultiServerManifestProvider)
+                .GetField("_updateLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(manifestProvider));
+        await updateLock.WaitAsync();
+        try
+        {
+            await GetClientTransport(host).StopAsync(CancellationToken.None);
+            await WaitUntilAsync(() =>
+                registry.TryGetConnection(reference.GetGrainId(), out var replacement)
+                && !ReferenceEquals(initialConnection, replacement));
+
+            await notifier.Notify(2);
+            await observer.WaitForCountAsync(2).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(new[] { 1, 2 }, observer.Values);
+        }
+        finally
+        {
+            updateLock.Release();
+        }
+    }
+
+    [Fact]
     public async Task Callback_Queue_Is_Bounded_And_Does_Not_Hold_Grain_Turn()
     {
         var logs = new CapturingLoggerProvider();
@@ -273,6 +449,63 @@ public sealed class ObserverTests : IAsyncLifetime
         observer.Release.Set();
         await WaitUntilAsync(() => observer.Values.Count > 0);
         Assert.InRange(observer.Values.Count, 1, 2);
+
+        await grain.Notify(99);
+        await WaitUntilAsync(() => observer.Values.Contains(99), timeoutMs: 2_000);
+    }
+
+    [Fact]
+    public async Task Observer_Add_Control_Cannot_Allocate_A_Server_Registration()
+    {
+        var (host, _) = await StartClientAsync("observer-control-add");
+        var observerId = RpcObserverId.Create("observer-control-add");
+
+        await SendObserverRegistrationAsync(host, observerId, remove: false);
+        await Task.Delay(200);
+
+        Assert.False(GetServerRegistry().IsRegistered(observerId));
+    }
+
+    [Fact]
+    public async Task Authorization_Denial_Does_Not_Register_Observer_Arguments()
+    {
+        var (_, client) = await StartClientAsync("observer-auth-denied");
+        var observer = new RecordingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("denied-registration");
+        var grainId = grain.GetGrainId();
+        DenySelectedObserverSubscriptionFilter.DeniedGrains[grainId] = 0;
+
+        try
+        {
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => grain.Subscribe(reference));
+            Assert.Contains("Authorization denied", exception.Message);
+            Assert.False(GetServerRegistry().IsRegistered(reference.GetGrainId()));
+        }
+        finally
+        {
+            DenySelectedObserverSubscriptionFilter.DeniedGrains.TryRemove(grainId, out _);
+        }
+    }
+
+    [Fact]
+    public void Observer_Registrations_Are_Capped_Per_Connection()
+    {
+        var registry = GetServerRegistry();
+        var connection = registry.CreateConnectionProbe();
+        var clientId = "observer-cap";
+        for (var index = 0; index < 4; index++)
+        {
+            registry.Register(RpcObserverId.Create(clientId), connection, clientId);
+        }
+
+        var exception = Assert.Throws<TargetInvocationException>(() =>
+            registry.Register(RpcObserverId.Create(clientId), connection, clientId));
+        Assert.IsType<InvalidOperationException>(exception.InnerException);
+        Assert.Contains("limit", exception.InnerException!.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(4, registry.Count);
+
+        registry.RemoveConnection(connection);
     }
 
     [Fact]
@@ -294,6 +527,92 @@ public sealed class ObserverTests : IAsyncLifetime
         // GetSubscriptionCount queues behind Notify in the grain's serial-turn queue. It must
         // still complete while the callback remains blocked on the client.
         Assert.Equal(1, await grain.GetSubscriptionCount().WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public async Task Delete_Does_Not_Let_An_Admitted_Callback_Start_After_It_Returns()
+    {
+        var (host, client) = await StartClientAsync("observer-delete-race");
+        var observer = new RecordingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var directory = host.Services.GetRequiredService<RpcObserverDirectory>();
+        Assert.True(directory.TryGet(reference.GetGrainId(), out var entry, out _));
+
+        Task? deleteTask = null;
+        using var invokable = new SetTargetGatedInvokable(() => deleteTask?.IsCompleted == true);
+        Assert.Equal(
+            RpcObserverDirectory.Entry.ObserverEnqueueResult.Accepted,
+            entry!.TryEnqueue(invokable));
+        Assert.True(invokable.SetTargetEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        var deleteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        deleteTask = Task.Run(() =>
+        {
+            deleteStarted.TrySetResult();
+            client.DeleteObjectReference<IObserverTestObserver>(reference);
+        });
+        await deleteStarted.Task;
+        await Task.Delay(100);
+        invokable.AllowSetTargetToReturn.Set();
+
+        await deleteTask.WaitAsync(TimeSpan.FromSeconds(2));
+        await invokable.Disposed.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(invokable.InvokedAfterDeleteReturned);
+    }
+
+    [Fact]
+    public async Task Client_Stop_Is_Not_Blocked_By_A_NonReturning_Observer_Callback()
+    {
+        var (host, client) = await StartClientAsync("observer-stop-blocked");
+        using var observer = new BlockingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("stop-blocked");
+        await grain.Subscribe(reference);
+        await grain.Notify(1);
+        Assert.True(observer.Entered.Wait(TimeSpan.FromSeconds(5)));
+
+        try
+        {
+            await host.StopAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            observer.Release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Target_Collected_After_Admission_Removes_The_Server_Route()
+    {
+        var (host, client) = await StartClientAsync(
+            "observer-collected-after-admission",
+            options => options.MaxPendingObserverCallbacks = 4);
+        using var observer = new BlockingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("collected-after-admission");
+        await grain.Subscribe(reference);
+        var registry = GetServerRegistry();
+        await WaitUntilAsync(() => registry.IsRegistered(reference.GetGrainId()));
+
+        await grain.NotifyMany(1, 2);
+        Assert.True(observer.Entered.Wait(TimeSpan.FromSeconds(5)));
+        var directory = host.Services.GetRequiredService<RpcObserverDirectory>();
+        Assert.True(directory.TryGet(reference.GetGrainId(), out var entry, out _));
+        var pendingCount = typeof(RpcObserverDirectory.Entry)
+            .GetField("_pendingCount", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await WaitUntilAsync(() => (int)pendingCount.GetValue(entry!)! == 2);
+
+        var weakTarget = Assert.IsType<WeakReference<IGrainObserver>>(
+            typeof(RpcObserverDirectory.Entry)
+                .GetField("_target", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(entry));
+        weakTarget.SetTarget(null!);
+        observer.Release.Set();
+
+        await WaitUntilAsync(
+            () => !registry.IsRegistered(reference.GetGrainId()),
+            timeoutMs: 2_000);
+        Assert.False(directory.TryGet(reference.GetGrainId(), out _, out _));
     }
 
     [Fact]
@@ -399,7 +718,8 @@ public sealed class ObserverTests : IAsyncLifetime
     private async Task<(IHost Host, IClusterClient Client)> StartClientAsync(
         string clientId,
         Action<RpcClientOptions>? configure = null,
-        Action<ILoggingBuilder>? configureLogging = null)
+        Action<ILoggingBuilder>? configureLogging = null,
+        IRpcTransportFactory? transportFactory = null)
     {
         var host = Host.CreateDefaultBuilder()
             .ConfigureLogging(logging =>
@@ -411,7 +731,12 @@ public sealed class ObserverTests : IAsyncLifetime
             {
                 rpc.ConnectTo("127.0.0.1", ServerPort);
                 rpc.UseLiteNetLib();
+                if (transportFactory is not null)
+                {
+                    rpc.Services.AddSingleton(transportFactory);
+                }
                 rpc.Services.AddSerializer(serializer => serializer.AddAssembly(typeof(IObserverTestGrain).Assembly));
+                rpc.Services.AddSerializer(serializer => serializer.AddAssembly(typeof(ObserverTests).Assembly));
                 rpc.Services.Configure<RpcClientOptions>(options =>
                 {
                     options.ClientId = clientId;
@@ -432,6 +757,34 @@ public sealed class ObserverTests : IAsyncLifetime
     }
 
     private ServerObserverRegistryProbe GetServerRegistry() => new(_server!.Services);
+
+    private static Task SendObserverRegistrationAsync(IHost host, GrainId observerId, bool remove)
+    {
+        var outsideClient = host.Services.GetRequiredService<OutsideRpcClient>();
+        var manager = Assert.IsType<RpcConnectionManager>(
+            typeof(OutsideRpcClient)
+                .GetField("_connectionManager", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(outsideClient));
+        var connection = Assert.Single(manager.GetAllConnections().Values);
+        var serializer = host.Services.GetRequiredService<RpcMessageSerializer>();
+        var data = serializer.SerializeMessage(new RpcObserverRegistration
+        {
+            ObserverIds = new[] { observerId },
+            Remove = remove
+        });
+
+        return connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
+    }
+
+    private static IRpcTransport GetClientTransport(IHost host)
+    {
+        var outsideClient = host.Services.GetRequiredService<OutsideRpcClient>();
+        var transports = Assert.IsType<ConcurrentDictionary<string, IRpcTransport>>(
+            typeof(OutsideRpcClient)
+                .GetField("_transports", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(outsideClient));
+        return Assert.Single(transports.Values);
+    }
 
     private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 10_000)
     {
@@ -549,6 +902,87 @@ public sealed class ObserverTests : IAsyncLifetime
         }
     }
 
+    private sealed class LyingInvokableTarget : IObserverTestObserver
+    {
+        private readonly ConcurrentQueue<int> _values = new();
+        public int[] Values => _values.ToArray();
+        public bool NonObserverMethodCalled { get; private set; }
+        public void OnNext(int value) => _values.Enqueue(value);
+        public void OnUnreliable(int value) => OnNext(value);
+        public void OnReliable(int value) => OnNext(value);
+        public void InvokeNonObserverMethod() => NonObserverMethodCalled = true;
+    }
+
+    [GenerateSerializer]
+    public sealed class LyingObserverInvokable : IInvokable
+    {
+        [NonSerialized]
+        private ITargetHolder? _target;
+        public object? GetTarget() => _target?.GetTarget();
+        public void SetTarget(ITargetHolder holder) => _target = holder;
+        public ValueTask<Response> Invoke()
+        {
+            var target = _target?.GetTarget() as LyingInvokableTarget
+                ?? throw new InvalidOperationException("The lying invokable was not bound to its expected test target.");
+            target.InvokeNonObserverMethod();
+            return new ValueTask<Response>(Response.Completed);
+        }
+
+        public int GetArgumentCount() => 0;
+        public object? GetArgument(int index) => throw new ArgumentOutOfRangeException(nameof(index));
+        public void SetArgument(int index, object value) => throw new ArgumentOutOfRangeException(nameof(index));
+        public string GetMethodName() => nameof(IObserverTestObserver.OnNext);
+        public string GetInterfaceName() => typeof(IObserverTestObserver).FullName!;
+        public string GetActivityName() => $"{GetInterfaceName()}.{GetMethodName()}";
+        public MethodInfo GetMethod() => typeof(IObserverTestObserver).GetMethod(nameof(IObserverTestObserver.OnNext))!;
+        public Type GetInterfaceType() => typeof(IObserverTestObserver);
+        public TimeSpan? GetDefaultResponseTimeout() => null;
+        public void Dispose() { }
+    }
+
+    private sealed class SetTargetGatedInvokable : IInvokable
+    {
+        private readonly Func<bool> _deleteReturned;
+
+        public SetTargetGatedInvokable(Func<bool> deleteReturned) => _deleteReturned = deleteReturned;
+
+        public ManualResetEventSlim SetTargetEntered { get; } = new();
+        public ManualResetEventSlim AllowSetTargetToReturn { get; } = new();
+        public Task Disposed => _disposed.Task;
+        public bool InvokedAfterDeleteReturned { get; private set; }
+        private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public object? GetTarget() => null;
+        public void SetTarget(ITargetHolder holder)
+        {
+            SetTargetEntered.Set();
+            AllowSetTargetToReturn.Wait(TimeSpan.FromSeconds(5));
+        }
+
+        public ValueTask<Response> Invoke()
+        {
+            InvokedAfterDeleteReturned = _deleteReturned();
+            return new ValueTask<Response>(Response.Completed);
+        }
+
+        public int GetArgumentCount() => 0;
+        public object? GetArgument(int index) => throw new ArgumentOutOfRangeException(nameof(index));
+        public void SetArgument(int index, object value) => throw new ArgumentOutOfRangeException(nameof(index));
+        public string GetMethodName() => nameof(IObserverTestObserver.OnNext);
+        public string GetInterfaceName() => typeof(IObserverTestObserver).FullName!;
+        public string GetActivityName() => $"{GetInterfaceName()}.{GetMethodName()}";
+        public MethodInfo GetMethod() => typeof(IObserverTestObserver).GetMethod(nameof(IObserverTestObserver.OnNext))!;
+        public Type GetInterfaceType() => typeof(IObserverTestObserver);
+        public TimeSpan? GetDefaultResponseTimeout() => null;
+
+        public void Dispose()
+        {
+            _disposed.TrySetResult();
+            SetTargetEntered.Dispose();
+            AllowSetTargetToReturn.Dispose();
+        }
+    }
+
     private sealed class CapturingLoggerProvider : ILoggerProvider
     {
         private readonly ConcurrentQueue<(LogLevel Level, string Message)> _entries = new();
@@ -634,6 +1068,83 @@ public sealed class ObserverTests : IAsyncLifetime
         }
 
         public void Dispose() => _inner.Dispose();
+    }
+
+    private sealed class LateReplayTransportFactory : IRpcTransportFactory
+    {
+        private readonly ConcurrentQueue<LateReplayTransport> _created = new();
+        public LateReplayTransport[] Created => _created.ToArray();
+
+        public IRpcTransport CreateTransport(IServiceProvider serviceProvider)
+        {
+            var result = new LateReplayTransport(new LiteNetLibTransportFactory(isServer: false).CreateTransport(serviceProvider));
+            _created.Enqueue(result);
+            return result;
+        }
+    }
+
+    private sealed class LateReplayTransport : IRpcTransport
+    {
+        private readonly IRpcTransport _inner;
+        private EventHandler<RpcDataReceivedEventArgs>? _dataReceived;
+        private (EventHandler<RpcDataReceivedEventArgs> Handler, RpcDataReceivedEventArgs Args)? _captured;
+
+        public LateReplayTransport(IRpcTransport inner)
+        {
+            _inner = inner;
+            _inner.DataReceived += OnDataReceived;
+        }
+
+        public bool HasCapturedObserverCallback => _captured.HasValue;
+        public event EventHandler<RpcDataReceivedEventArgs>? DataReceived
+        {
+            add => _dataReceived += value;
+            remove => _dataReceived -= value;
+        }
+        public event EventHandler<RpcConnectionEventArgs>? ConnectionEstablished
+        {
+            add => _inner.ConnectionEstablished += value;
+            remove => _inner.ConnectionEstablished -= value;
+        }
+        public event EventHandler<RpcConnectionEventArgs>? ConnectionClosed
+        {
+            add => _inner.ConnectionClosed += value;
+            remove => _inner.ConnectionClosed -= value;
+        }
+
+        private void OnDataReceived(object? sender, RpcDataReceivedEventArgs args)
+        {
+            var handler = _dataReceived;
+            if (handler is not null
+                && args.Data.Length > 0
+                && args.Data.Span[0] == (byte)RpcMessageType.ObserverRequest)
+            {
+                _captured = (handler, args);
+            }
+
+            handler?.Invoke(this, args);
+        }
+
+        public void ReplayCapturedObserverCallback()
+        {
+            var captured = _captured ?? throw new InvalidOperationException("No observer callback was captured.");
+            captured.Handler(this, captured.Args);
+        }
+
+        public Task StartAsync(IPEndPoint endpoint, CancellationToken cancellationToken)
+            => _inner.StartAsync(endpoint, cancellationToken);
+        public Task ConnectAsync(IPEndPoint remoteEndpoint, CancellationToken cancellationToken)
+            => _inner.ConnectAsync(remoteEndpoint, cancellationToken);
+        public Task StopAsync(CancellationToken cancellationToken) => _inner.StopAsync(cancellationToken);
+        public Task SendAsync(IPEndPoint endpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode mode, CancellationToken token)
+            => _inner.SendAsync(endpoint, data, mode, token);
+        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode mode, CancellationToken token)
+            => _inner.SendToConnectionAsync(connectionId, data, mode, token);
+        public void Dispose()
+        {
+            _inner.DataReceived -= OnDataReceived;
+            _inner.Dispose();
+        }
     }
 
     private sealed class ServerObserverRegistryProbe

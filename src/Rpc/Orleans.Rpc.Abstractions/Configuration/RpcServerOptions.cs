@@ -25,6 +25,13 @@ namespace Granville.Rpc.Configuration
         public int MaxConnections { get; set; } = 1000;
 
         /// <summary>
+        /// Gets or sets the maximum number of observer addresses which one handshaken client
+        /// connection may register. This bounds both handshake replay snapshots and observer
+        /// references admitted from authorized requests.
+        /// </summary>
+        public int MaxObserverRegistrationsPerConnection { get; set; } = 1024;
+
+        /// <summary>
         /// Gets or sets the connection timeout in milliseconds.
         /// </summary>
         public int ConnectionTimeoutMs { get; set; } = 30000;

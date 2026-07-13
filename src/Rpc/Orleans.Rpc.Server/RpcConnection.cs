@@ -128,7 +128,6 @@ namespace Granville.Rpc
             try
             {
                 invokable = DeserializeInvokable(request);
-                RegisterObserverArguments(invokable);
                 // Resolved mode is used only for the success-path response; every failure
                 // response (authorization denial, transport-level error) is hard-coded to
                 // ReliableOrdered below so the client reliably learns about the failure.
@@ -160,6 +159,11 @@ namespace Granville.Rpc
                         return;
                     }
                 }
+
+                // Registration is application-visible resource allocation. Perform it only
+                // after authorization succeeds, and admit all observer arguments atomically so
+                // a request which exceeds the per-connection cap cannot leave a partial batch.
+                RegisterObserverArguments(invokable);
 
                 // The catalog binds the invokable to the activation and executes it under the
                 // per-activation turn gate; grain exceptions come back as an ExceptionResponse,
@@ -237,6 +241,8 @@ namespace Granville.Rpc
             var clientId = _clientId
                 ?? throw new InvalidOperationException($"Connection {_connectionId} has no validated client identity.");
 
+            var observerIds = new List<GrainId>();
+
             for (var index = 0; index < invokable.GetArgumentCount(); index++)
             {
                 if (invokable.GetArgument(index) is not IGrainObserver observer)
@@ -250,7 +256,12 @@ namespace Granville.Rpc
                         $"Observer argument {index} on {invokable.GetInterfaceName()}.{invokable.GetMethodName()} is not a grain reference.");
                 }
 
-                _observerRegistry.Register(reference.GrainId, this, clientId);
+                observerIds.Add(reference.GrainId);
+            }
+
+            if (observerIds.Count > 0)
+            {
+                _observerRegistry.RegisterMany(observerIds, this, clientId);
             }
         }
 

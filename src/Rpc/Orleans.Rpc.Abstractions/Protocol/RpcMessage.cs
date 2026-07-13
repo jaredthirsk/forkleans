@@ -199,6 +199,30 @@ namespace Granville.Rpc.Protocol
     /// <summary>
     /// A client diagnostic rejecting an invalid or overloaded observer invocation.
     /// </summary>
+    public enum RpcObserverRejectionKind
+    {
+        /// <summary>The observer id has no live local target and its route is stale.</summary>
+        UnknownTarget = 0,
+
+        /// <summary>The callback named an interface other than the registered interface.</summary>
+        InterfaceMismatch = 1,
+
+        /// <summary>The callback payload was not an allowed generated observer invokable.</summary>
+        InvalidInvokable = 2,
+
+        /// <summary>The bounded callback queue was temporarily full.</summary>
+        Overloaded = 3,
+
+        /// <summary>The local observer entry has been permanently stopped.</summary>
+        ClientStopped = 4,
+
+        /// <summary>The physical connection which delivered the callback was not validated.</summary>
+        ConnectionNotValidated = 5
+    }
+
+    /// <summary>
+    /// A client diagnostic rejecting an invalid or overloaded observer invocation.
+    /// </summary>
     [GenerateSerializer]
     public sealed class RpcObserverRejection : RpcMessage
     {
@@ -213,6 +237,13 @@ namespace Granville.Rpc.Protocol
         /// </summary>
         [Id(3)]
         public string Reason { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Machine-readable disposition. Only definitive stale-target kinds permit the server
+        /// to remove the observer route; overload and validation failures are non-destructive.
+        /// </summary>
+        [Id(4)]
+        public RpcObserverRejectionKind Kind { get; set; }
     }
 
     /// <summary>

@@ -44,8 +44,10 @@ namespace Granville.Rpc
             = new ConcurrentDictionary<string, IRpcTransport>();
         private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _handshakeCompletions
             = new ConcurrentDictionary<string, TaskCompletionSource<bool>>();
-        private readonly ConcurrentDictionary<string, byte> _validatedHandshakes
-            = new ConcurrentDictionary<string, byte>();
+        private readonly ConcurrentDictionary<RpcConnection, GrainId[]> _handshakeObserverSnapshots
+            = new ConcurrentDictionary<RpcConnection, GrainId[]>();
+        private readonly ConcurrentDictionary<string, RpcConnection> _validatedHandshakes
+            = new ConcurrentDictionary<string, RpcConnection>();
         private readonly ConcurrentDictionary<string, ConnectionStateEntry> _connectionStates
             = new ConcurrentDictionary<string, ConnectionStateEntry>();
         // Loss-handling / reconnect-loop tasks per server, retained so StopAsync/Dispose can
@@ -659,6 +661,7 @@ namespace Granville.Rpc
             }
             catch (Exception ex)
             {
+                _handshakeObserverSnapshots.TryRemove(connection, out _);
                 stopwatch.Stop();
                 _logger.LogError(ex, "Failed to connect to RPC server {ServerId} at {Endpoint}", serverId, endpoint);
 
@@ -756,7 +759,7 @@ namespace Granville.Rpc
                     case Protocol.RpcHandshakeAck handshakeAck:
                         // Extract server ID from connection that sent this
                         var serverId = e.ConnectionId ?? "unknown";
-                        await HandleHandshakeAck(handshakeAck, serverId);
+                        await HandleHandshakeAck(handshakeAck, serverId, sender as RpcConnection);
                         break;
                         
                     case Protocol.RpcResponse response:
@@ -764,7 +767,7 @@ namespace Granville.Rpc
                         break;
 
                     case Protocol.RpcObserverRequest observerRequest:
-                        HandleObserverRequest(observerRequest, e.ConnectionId ?? "unknown");
+                        HandleObserverRequest(observerRequest, sender as RpcConnection);
                         break;
                         
                     case Protocol.RpcHeartbeat heartbeat:
@@ -782,7 +785,10 @@ namespace Granville.Rpc
             }
         }
 
-        private async Task HandleHandshakeAck(Protocol.RpcHandshakeAck handshakeAck, string serverId)
+        private async Task HandleHandshakeAck(
+            Protocol.RpcHandshakeAck handshakeAck,
+            string serverId,
+            RpcConnection? sourceConnection)
         {
             _logger.LogInformation("Received handshake acknowledgment from server {ServerId}, manifest included: {HasManifest}, zone: {ZoneId}",
                 handshakeAck.ServerId, handshakeAck.GrainManifest != null, handshakeAck.ZoneId);
@@ -834,47 +840,77 @@ namespace Granville.Rpc
                 return;
             }
 
-            if (handshakeAck.GrainManifest != null)
+            if (!_handshakeCompletions.TryGetValue(serverId, out var completedTcs))
             {
-                _logger.LogInformation("Handshake manifest details: {GrainCount} grains, {InterfaceCount} interfaces, {MappingCount} mappings",
-                    handshakeAck.GrainManifest.GrainProperties?.Count ?? 0,
-                    handshakeAck.GrainManifest.InterfaceProperties?.Count ?? 0,
-                    handshakeAck.GrainManifest.InterfaceToGrainMappings?.Count ?? 0);
+                _logger.LogError(
+                    "Ignoring handshake acknowledgment for server {ServerId}: no connection attempt is awaiting it",
+                    serverId);
+                return;
             }
-            
-            // Reconcile this server's zone mappings with the fresh acknowledgment: its claimed
-            // zones are (re)mapped and zones it no longer claims are pruned, so a server that
-            // restarts owning a different zone cannot keep receiving its old zone's traffic
-            // (validation-1 M4). The connection itself is already registered by the connect path.
-            _connectionManager.RefreshServerZoneMappings(serverId, handshakeAck.ZoneId, handshakeAck.ZoneToServerMapping);
-            
-            // Update the manifest provider with server's grain manifest
-            if (handshakeAck.GrainManifest != null)
+
+            if (sourceConnection is null)
             {
-                EnsureServicesResolved();
-                // Cast to the concrete type to access the UpdateFromServerAsync method
-                if (_manifestProvider is MultiServerManifestProvider multiServerManifestProvider)
+                completedTcs.TrySetException(new InvalidOperationException(
+                    $"Handshake acknowledgment for server '{serverId}' did not identify its physical RPC connection."));
+                return;
+            }
+
+            // Protocol and interface contracts for this physical connection are validated.
+            // Install callback admission before any manifest-update await: the server registers
+            // the replay snapshot before sending this ordered ack and may legitimately send a
+            // callback immediately after it. Public Connected is still delayed until all
+            // manifest/zone/replay reconciliation below completes.
+            _validatedHandshakes[serverId] = sourceConnection;
+
+            try
+            {
+                if (handshakeAck.GrainManifest != null)
                 {
-                    await multiServerManifestProvider.UpdateFromServerAsync(serverId, handshakeAck.GrainManifest);
-                    _logger.LogInformation("Updated manifest for server {ServerId} with {GrainCount} grains and {InterfaceCount} interfaces",
-                        serverId,
-                        handshakeAck.GrainManifest.GrainProperties.Count,
-                        handshakeAck.GrainManifest.InterfaceProperties.Count);
+                    _logger.LogInformation("Handshake manifest details: {GrainCount} grains, {InterfaceCount} interfaces, {MappingCount} mappings",
+                        handshakeAck.GrainManifest.GrainProperties?.Count ?? 0,
+                        handshakeAck.GrainManifest.InterfaceProperties?.Count ?? 0,
+                        handshakeAck.GrainManifest.InterfaceToGrainMappings?.Count ?? 0);
+                }
+
+                // Reconcile this server's zone mappings with the fresh acknowledgment: its claimed
+                // zones are (re)mapped and zones it no longer claims are pruned, so a server that
+                // restarts owning a different zone cannot keep receiving its old zone's traffic
+                // (validation-1 M4). The connection itself is already registered by the connect path.
+                _connectionManager.RefreshServerZoneMappings(serverId, handshakeAck.ZoneId, handshakeAck.ZoneToServerMapping);
+
+                // Update the manifest provider with server's grain manifest
+                if (handshakeAck.GrainManifest != null)
+                {
+                    EnsureServicesResolved();
+                    // Cast to the concrete type to access the UpdateFromServerAsync method
+                    if (_manifestProvider is MultiServerManifestProvider multiServerManifestProvider)
+                    {
+                        await multiServerManifestProvider.UpdateFromServerAsync(serverId, handshakeAck.GrainManifest);
+                        _logger.LogInformation("Updated manifest for server {ServerId} with {GrainCount} grains and {InterfaceCount} interfaces",
+                            serverId,
+                            handshakeAck.GrainManifest.GrainProperties.Count,
+                            handshakeAck.GrainManifest.InterfaceProperties.Count);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Manifest provider is not MultiServerManifestProvider, cannot update from server");
+                    }
                 }
                 else
                 {
-                    _logger.LogWarning("Manifest provider is not MultiServerManifestProvider, cannot update from server");
+                    _logger.LogWarning("Server handshake acknowledgment did not include grain manifest");
                 }
-            }
-            else
-            {
-                _logger.LogWarning("Server handshake acknowledgment did not include grain manifest");
-            }
 
-            if (_handshakeCompletions.TryGetValue(serverId, out var completedTcs))
-            {
-                _validatedHandshakes[serverId] = 0;
+                ReconcileHandshakeObserverSnapshot(sourceConnection);
                 completedTcs.TrySetResult(true);
+            }
+            catch (Exception completionError)
+            {
+                _validatedHandshakes.TryRemove(
+                    new KeyValuePair<string, RpcConnection>(serverId, sourceConnection));
+                _handshakeObserverSnapshots.TryRemove(sourceConnection, out _);
+                completedTcs.TrySetException(completionError);
+                throw;
             }
         }
 
@@ -936,12 +972,14 @@ namespace Granville.Rpc
         private Task SendHandshake(RpcConnection connection)
         {
             _logger.LogTrace("RPC Client SendHandshake: Creating handshake message for {ServerId}", connection.ServerId);
+            var observerIds = GetObserverDirectory().GetLiveObserverIds();
+            _handshakeObserverSnapshots[connection] = observerIds;
             var handshake = new Protocol.RpcHandshake
             {
                 ClientId = _clientOptions.ClientId,
                 ProtocolVersion = Protocol.RpcProtocolVersion.Current,
                 Features = new[] { "basic-rpc", "observers" },
-                ObserverIds = GetObserverDirectory().GetLiveObserverIds()
+                ObserverIds = observerIds
             };
 
             _logger.LogTrace("RPC Client SendHandshake: Getting message serializer");
@@ -1541,17 +1579,43 @@ namespace Granville.Rpc
 
             foreach (var connection in _connectionManager.GetAllConnections().Values)
             {
-                if (!_validatedHandshakes.ContainsKey(connection.ServerId))
+                if (!_validatedHandshakes.TryGetValue(connection.ServerId, out var validatedConnection)
+                    || !ReferenceEquals(validatedConnection, connection))
                 {
                     continue;
                 }
 
-                _ = ObserveObserverControlSendAsync(
-                    connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None),
-                    "deregistration",
-                    observerId,
-                    connection.ServerId);
+                SendObserverDeregistration(connection, observerId, data);
             }
+        }
+
+        private void ReconcileHandshakeObserverSnapshot(RpcConnection? connection)
+        {
+            if (connection is null || !_handshakeObserverSnapshots.TryRemove(connection, out var replayedIds))
+            {
+                return;
+            }
+
+            var liveIds = GetObserverDirectory().GetLiveObserverIds().ToHashSet();
+            foreach (var staleId in replayedIds.Where(id => !liveIds.Contains(id)))
+            {
+                var registration = new Protocol.RpcObserverRegistration
+                {
+                    ObserverIds = new[] { staleId },
+                    Remove = true
+                };
+                var data = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>().SerializeMessage(registration);
+                SendObserverDeregistration(connection, staleId, data);
+            }
+        }
+
+        private void SendObserverDeregistration(RpcConnection connection, GrainId observerId, byte[] data)
+        {
+            _ = ObserveObserverControlSendAsync(
+                connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None),
+                "deregistration",
+                observerId,
+                connection.ServerId);
         }
 
         private RpcObserverDirectory GetObserverDirectory()
@@ -1560,21 +1624,28 @@ namespace Granville.Rpc
         internal void AttachObserverDirectory(RpcObserverDirectory observerDirectory)
             => _observerDirectory ??= observerDirectory;
 
-        private void HandleObserverRequest(Protocol.RpcObserverRequest request, string serverId)
+        private void HandleObserverRequest(Protocol.RpcObserverRequest request, RpcConnection? sourceConnection)
         {
             IInvokable? invokable = null;
             string? rejection = null;
+            var rejectionKind = Protocol.RpcObserverRejectionKind.InvalidInvokable;
+            var serverId = sourceConnection?.ServerId ?? "unknown";
 
-            if (!_validatedHandshakes.ContainsKey(serverId))
+            if (sourceConnection is null
+                || !_validatedHandshakes.TryGetValue(serverId, out var validatedConnection)
+                || !ReferenceEquals(validatedConnection, sourceConnection))
             {
+                rejectionKind = Protocol.RpcObserverRejectionKind.ConnectionNotValidated;
                 rejection = $"Observer callback {request.MessageId} arrived before handshake validation for server '{serverId}'.";
             }
             else if (!GetObserverDirectory().TryGet(request.ObserverId, out var entry, out rejection))
             {
+                rejectionKind = Protocol.RpcObserverRejectionKind.UnknownTarget;
                 // The directory supplied the exact rejection reason.
             }
             else if (!entry!.InterfaceType.Equals(request.InterfaceType))
             {
+                rejectionKind = Protocol.RpcObserverRejectionKind.InterfaceMismatch;
                 rejection = $"Observer callback {request.MessageId} named interface '{request.InterfaceType}', but object {request.ObserverId} is registered as '{entry.InterfaceType}'.";
             }
             else
@@ -1594,12 +1665,23 @@ namespace Granville.Rpc
                         if (invokableInterface != entry.ObserverInterface
                             || !typeof(IGrainObserver).IsAssignableFrom(invokableInterface)
                             || method is null
-                            || method.ReturnType != typeof(void))
+                            || method.ReturnType != typeof(void)
+                            || !entry.IsAllowedInvokable(invokable, method))
                         {
                             rejection = $"Observer callback {request.MessageId} invokable '{invokable.GetType().FullName}' does not exactly match registered void observer interface '{entry.ObserverInterface.FullName}'.";
                         }
-                        else if (!entry.TryEnqueue(invokable))
+                        else if (entry.TryEnqueue(
+                                invokable,
+                                (kind, reason) => SendObserverRejection(
+                                    sourceConnection,
+                                    request.ObserverId,
+                                    kind,
+                                    reason)) is var enqueueResult
+                            && enqueueResult != RpcObserverDirectory.Entry.ObserverEnqueueResult.Accepted)
                         {
+                            rejectionKind = enqueueResult == RpcObserverDirectory.Entry.ObserverEnqueueResult.Stopped
+                                ? Protocol.RpcObserverRejectionKind.ClientStopped
+                                : Protocol.RpcObserverRejectionKind.Overloaded;
                             rejection = $"Observer callback queue for {request.ObserverId} is stopped or full (limit {_clientOptions.MaxPendingObserverCallbacks}).";
                         }
                         else
@@ -1624,23 +1706,29 @@ namespace Granville.Rpc
                     request.MessageId,
                     request.ObserverId,
                     rejection);
-                SendObserverRejection(serverId, request.ObserverId, rejection);
+                SendObserverRejection(sourceConnection, request.ObserverId, rejectionKind, rejection);
             }
         }
 
-        private void SendObserverRejection(string serverId, GrainId observerId, string reason)
+        private void SendObserverRejection(
+            RpcConnection? connection,
+            GrainId observerId,
+            Protocol.RpcObserverRejectionKind kind,
+            string reason)
         {
-            var connection = _connectionManager.GetConnection(serverId);
             if (connection is null)
             {
                 return;
             }
+
+            var serverId = connection.ServerId;
 
             try
             {
                 var message = new Protocol.RpcObserverRejection
                 {
                     ObserverId = observerId,
+                    Kind = kind,
                     Reason = reason
                 };
                 var data = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>().SerializeMessage(message);

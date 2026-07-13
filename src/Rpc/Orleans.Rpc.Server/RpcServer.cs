@@ -490,23 +490,24 @@ namespace Granville.Rpc
 
             foreach (var observerId in registration.ObserverIds ?? Array.Empty<GrainId>())
             {
-                if (registration.Remove)
+                if (!registration.Remove)
                 {
-                    if (!Protocol.RpcObserverId.IsOwnedBy(observerId, connection.ClientId))
-                    {
-                        _logger.LogError(
-                            "Rejecting observer deregistration for {ObserverId}: it is not owned by handshaken client {ClientId}",
-                            observerId,
-                            connection.ClientId);
-                        continue;
-                    }
+                    _logger.LogError(
+                        "Rejecting observer add control for {ObserverId}: registrations are admitted only from handshake snapshots or authorized request arguments",
+                        observerId);
+                    continue;
+                }
 
-                    _observerRegistry.Remove(observerId, connection);
-                }
-                else
+                if (!Protocol.RpcObserverId.IsOwnedBy(observerId, connection.ClientId))
                 {
-                    _observerRegistry.Register(observerId, connection, connection.ClientId);
+                    _logger.LogError(
+                        "Rejecting observer deregistration for {ObserverId}: it is not owned by handshaken client {ClientId}",
+                        observerId,
+                        connection.ClientId);
+                    continue;
                 }
+
+                _observerRegistry.Remove(observerId, connection);
             }
         }
 
@@ -526,11 +527,16 @@ namespace Granville.Rpc
             }
 
             _logger.LogError(
-                "Client {ClientId} rejected observer callback for {ObserverId}: {Reason}",
+                "Client {ClientId} rejected observer callback for {ObserverId} ({Kind}): {Reason}",
                 connection.ClientId,
                 rejection.ObserverId,
+                rejection.Kind,
                 rejection.Reason);
-            _observerRegistry.Remove(rejection.ObserverId, connection);
+            if (rejection.Kind is Protocol.RpcObserverRejectionKind.UnknownTarget
+                or Protocol.RpcObserverRejectionKind.ClientStopped)
+            {
+                _observerRegistry.Remove(rejection.ObserverId, connection);
+            }
         }
 
         private void OnConnectionEstablished(object sender, RpcConnectionEventArgs e)
