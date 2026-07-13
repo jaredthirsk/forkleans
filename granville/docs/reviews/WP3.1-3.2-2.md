@@ -1,4 +1,5 @@
 Fix commits: 62fbe1a21..6c5114080
+**Status: done.** Fresh clean-worktree bootstrap and ordered manual fallback passed; only WP3.3 warning noise remains.
 
 # WP3.1-3.2 validation — newcomer bootstrap and HelloRpc review, round 2
 
@@ -6,17 +7,18 @@ Date: 2026-07-13
 
 ## Result
 
-The clean-worktree bootstrap completed end-to-end. I created a detached worktree at the
-current implementation commit (`fe29a8fcc`) so the shared checkout's unrelated edits and
-deletions were not touched, then ran only:
+The fresh verification completed end-to-end. I preserved the shared checkout's unrelated edits
+and deletions and created a clean detached worktree at the final implementation commit
+(`107a18e62`), then ran only:
 
 ```text
 pwsh granville/scripts/bootstrap.ps1
 ```
 
-The environment had PowerShell 7.6.3 and .NET SDK 10.0.301. Bootstrap built the Granville
-packages, built the three HelloRpc projects, started the server, ran the client, and returned
-status 0. The acceptance output included:
+The clean worktree reported no tracked changes before bootstrap. The environment had PowerShell
+7.6.3 and .NET SDK 10.0.301. Bootstrap built the Granville packages into the retained
+`Artifacts/Release` feed, built the three HelloRpc projects, started the server, ran the client,
+and returned status 0. The acceptance output included:
 
 ```text
 [4/4] HelloRpc completed successfully.
@@ -29,7 +31,7 @@ path was successful, and the round-1 bootstrap blockers did not recur.
 
 ## Round-1 findings rechecked, in order
 
-1. **Dirty worktree — disputed / not a product friction point.** The shared checkout was still
+1. **Dirty worktree — disputed / not a product friction point.** The shared checkout remains
    dirty from pre-existing work, so I preserved it and used a detached clean worktree for the
    newcomer simulation. That worktree was clean before bootstrap. A newcomer cloning the repo
    does not encounter this condition, and no destructive cleanup is warranted.
@@ -66,36 +68,38 @@ path was successful, and the round-1 bootstrap blockers did not recur.
    uses two terminals and begins each command block with `cd granville/samples/HelloRpc`.
    Relative project paths are therefore understandable and correct from the documented location.
 
-9. **Read-only NuGet caches — partially fixed, with the cache-specific issue resolved.** The
-   README now explains bootstrap's temporary package, HTTP-cache, and plugin-cache directories and
-   documents PowerShell overrides for manual runs. The bootstrap itself succeeded with isolated
-   writable caches. However, the manual fallback exposed the new feed issue described below before
-   cache writability could become the limiting factor.
+9. **Read-only NuGet caches — fixed for the tested paths.** The README explains bootstrap's
+   temporary package, HTTP-cache, and plugin-cache directories and documents PowerShell overrides
+   for manual runs. Bootstrap succeeded with isolated writable caches, and the ordered manual
+   fallback succeeded with fresh writable cache directories.
 
 10. **Sample size and code quality — confirmed.** The checked-in HelloRpc sample remains small and
-    instructive: 262 lines across its source, project, solution, package, config, and README files;
-    the three C# files total 127 lines. It demonstrates reliable and unreliable calls, an observer,
+   instructive: 264 lines across its source, project, solution, package, config, and README files;
+   the three C# files total 127 lines. It demonstrates reliable and unreliable calls, an observer,
     keyed RPC DI, generated contracts, and deterministic cleanup. I found no TODO/FIXME markers,
     commented-out experiments, debug dumps, or other obvious debugging cruft.
 
-## New friction found
+## Round-2 finding reverified
 
-### Medium — README manual commands do not work after a clean bootstrap
+### Medium — README manual commands after a clean bootstrap — fixed
 
-After the successful bootstrap, I followed the README's manual server/client instructions from
-`granville/samples/HelloRpc`, using fresh writable `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, and
-`NUGET_PLUGINS_CACHE_PATH` directories. Both projects failed restore with:
+The prior round found that, after bootstrap, the README's manual server/client instructions from
+`granville/samples/HelloRpc` failed restore because the temporary local feed had already been
+removed. The final fix was checked in before this verification. Using fresh writable
+`NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, and `NUGET_PLUGINS_CACHE_PATH` directories, I started
+the documented server command in one terminal, waited for it to finish its first build and report
+that it was listening, then started the documented client command in the second terminal. Both
+commands used the retained `Artifacts/Release` source and the client exited 0 with:
 
 ```text
-error NU1301: The local source '/tmp/forkleans-wp312-YW7Gkh/Artifacts/Release' doesn't exist.
+Hello, developer! (reliable)
+Observer callback: pulse 1 (unreliable method)
 ```
 
-In a clean checkout, bootstrap feeds the sample from its per-run temporary
-`GRANVILLE_LOCAL_FEED` directory. Once the PowerShell process exits, the sample's checked-in
-`nuget.config` still points at `../../../Artifacts/Release`, which is absent in the clean detached
-worktree. Thus the one-command acceptance path is healthy, but the documented two-terminal
-fallback is not immediately usable after that path. This is a new, reproducible onboarding issue;
-the README's cache workaround does not address the missing local package source.
+The `nuget.config` source resolved to `../../../Artifacts/Release`, which existed and contained the
+packages produced by bootstrap. The prior NU1301 feed friction did not recur. Starting both
+first-run `dotnet run` commands simultaneously can race while they generate the shared Debug
+outputs, but that is distinct from the documented ordered two-terminal sequence tested here.
 
 ## Stage 5 dispositions
 
@@ -110,8 +114,8 @@ server/client commands usable after bootstrap exits.
 
 Verification: after the fix, `pwsh granville/scripts/bootstrap.ps1` exited 0 and printed the
 reliable greeting, observer callback, and completion marker. From `granville/samples/HelloRpc`, the
-documented two-terminal server/client commands also passed with fresh writable NuGet caches and
-the retained `Artifacts/Release` feed.
+ordered documented two-terminal server/client commands also exited successfully with fresh
+writable NuGet caches and the retained `Artifacts/Release` feed.
 
 ### Low — first-run package-build output remains noisy — deferred to WP3.3
 
@@ -119,9 +123,17 @@ The substantial nullable-reference and package-readme warning output remains. It
 failure and did not prevent the clean bootstrap from completing, but it still obscures the useful
 acceptance signal for a newcomer. The round-1 disposition's WP3.3 deferral remains valid.
 
+## Final-fix diff inspection
+
+The recorded range contains exactly two commits and three touched files. `62fbe1a21` removes the
+temporary `GRANVILLE_LOCAL_FEED` override and changes bootstrap to retain packages in
+`Artifacts/Release` by passing `SetupLocalFeed = $false`. `6c5114080` updates the HelloRpc README
+to describe that retained feed and adds the matching explanatory comment to `nuget.config`. The
+range has no whitespace errors and no unrelated source changes.
+
 ## Overall assessment
 
 The primary newcomer journey — a clean checkout followed by `pwsh granville/scripts/bootstrap.ps1`
-— is smooth end-to-end, and none of the round-1 bootstrap friction recurred. The new medium
-post-bootstrap manual-feed issue is fixed. The only remaining concern is the intentionally deferred
-build warning noise tracked under WP3.3.
+— is smooth end-to-end, and the ordered post-bootstrap manual fallback now works from the retained
+feed. The only remaining concern is the intentionally deferred build warning noise tracked under
+WP3.3.
