@@ -1514,6 +1514,7 @@ anything unless I ask. Save your full findings verbatim to
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** HelloRpc bootstrap completed successfully; validation found onboarding/documentation friction and a contradictory proxy-generation warning, with no source fixes made.
 
 ---
 
