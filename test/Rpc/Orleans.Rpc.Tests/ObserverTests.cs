@@ -583,7 +583,7 @@ public sealed class ObserverTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Delete_Does_Not_Let_An_Admitted_Callback_Start_After_It_Returns()
+    public async Task Delete_Prevents_New_Admission_And_Does_Not_Wait_For_A_Dequeued_Callback()
     {
         var (host, client) = await StartClientAsync("observer-delete-race");
         var observer = new RecordingObserver();
@@ -591,26 +591,20 @@ public sealed class ObserverTests : IAsyncLifetime
         var directory = host.Services.GetRequiredService<RpcObserverDirectory>();
         Assert.True(directory.TryGet(reference.GetGrainId(), out var entry, out _));
 
-        Task? deleteTask = null;
-        using var invokable = new SetTargetGatedInvokable(() => deleteTask?.IsCompleted == true);
+        using var invokable = new InvokeGatedInvokable();
         Assert.Equal(
             RpcObserverDirectory.Entry.ObserverEnqueueResult.Accepted,
             entry!.TryEnqueue(invokable));
-        Assert.True(invokable.SetTargetEntered.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(invokable.InvokeEntered.Wait(TimeSpan.FromSeconds(5)));
 
-        var deleteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        deleteTask = Task.Run(() =>
-        {
-            deleteStarted.TrySetResult();
-            client.DeleteObjectReference<IObserverTestObserver>(reference);
-        });
-        await deleteStarted.Task;
-        await Task.Delay(100);
-        invokable.AllowSetTargetToReturn.Set();
+        client.DeleteObjectReference<IObserverTestObserver>(reference);
+        Assert.Equal(
+            RpcObserverDirectory.Entry.ObserverEnqueueResult.Stopped,
+            entry.TryEnqueue(new LyingObserverInvokable()));
 
-        await deleteTask.WaitAsync(TimeSpan.FromSeconds(2));
+        invokable.AllowInvokeToComplete.Set();
         await invokable.Disposed.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.False(invokable.InvokedAfterDeleteReturned);
+        Assert.True(invokable.CompletedAfterDeleteReturned);
     }
 
     [Fact]
@@ -1018,28 +1012,22 @@ public sealed class ObserverTests : IAsyncLifetime
         public void Dispose() { }
     }
 
-    private sealed class SetTargetGatedInvokable : IInvokable
+    private sealed class InvokeGatedInvokable : IInvokable
     {
-        private readonly Func<bool> _deleteReturned;
-
-        public SetTargetGatedInvokable(Func<bool> deleteReturned) => _deleteReturned = deleteReturned;
-
-        public ManualResetEventSlim SetTargetEntered { get; } = new();
-        public ManualResetEventSlim AllowSetTargetToReturn { get; } = new();
+        public ManualResetEventSlim InvokeEntered { get; } = new();
+        public ManualResetEventSlim AllowInvokeToComplete { get; } = new();
         public Task Disposed => _disposed.Task;
-        public bool InvokedAfterDeleteReturned { get; private set; }
+        public bool CompletedAfterDeleteReturned { get; private set; }
         private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public object? GetTarget() => null;
-        public void SetTarget(ITargetHolder holder)
-        {
-            SetTargetEntered.Set();
-            AllowSetTargetToReturn.Wait(TimeSpan.FromSeconds(5));
-        }
+        public void SetTarget(ITargetHolder holder) { }
 
         public ValueTask<Response> Invoke()
         {
-            InvokedAfterDeleteReturned = _deleteReturned();
+            InvokeEntered.Set();
+            AllowInvokeToComplete.Wait(TimeSpan.FromSeconds(5));
+            CompletedAfterDeleteReturned = true;
             return new ValueTask<Response>(Response.Completed);
         }
 
@@ -1056,8 +1044,8 @@ public sealed class ObserverTests : IAsyncLifetime
         public void Dispose()
         {
             _disposed.TrySetResult();
-            SetTargetEntered.Dispose();
-            AllowSetTargetToReturn.Dispose();
+            InvokeEntered.Dispose();
+            AllowInvokeToComplete.Dispose();
         }
     }
 

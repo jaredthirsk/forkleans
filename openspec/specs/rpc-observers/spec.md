@@ -96,9 +96,11 @@ callbacks MAY be lost or reordered. The per-observer pending queue SHALL be boun
 positive option. If the queue is full, the new callback SHALL be rejected and logged rather than
 blocking the receive loop or growing memory without bound, and that transient rejection SHALL NOT
 remove the live server route. Callback exceptions SHALL be logged and SHALL NOT poison subsequent
-callbacks. Delete and client stop SHALL prevent admitted-but-not-started callbacks from beginning;
-an already-started synchronous callback is not forcibly cancelled and SHALL NOT block client
-shutdown indefinitely.
+callbacks. After `DeleteObjectReference` or client stop returns, the route SHALL be unregistered
+and no new callback SHALL be admitted or dequeued. A callback which was already dequeued MAY still
+run to completion in application code after that return; it is not forcibly cancelled and SHALL
+NOT make client shutdown wait indefinitely. This matches Orleans'
+`DeleteObjectReference` lifecycle boundary.
 
 #### Scenario: Slow observer cannot stall its grain
 

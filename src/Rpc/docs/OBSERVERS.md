@@ -71,10 +71,12 @@ Delivery guarantees end at queue admission. Callbacks rejected for overload or l
 unreliable transport are not replayed. Overload is transient: its typed rejection does not remove
 the server route, so later callbacks are admitted after capacity returns.
 
-Delete and client stop invalidate queued and dequeued-but-not-started callbacks. A synchronous
-observer method which already crossed the callback-start boundary cannot be forcibly cancelled;
-shutdown does not wait indefinitely for that application code to return. Keep observer methods
-short and arrange their own cooperative shutdown when they can block.
+After `DeleteObjectReference` or client stop returns, the local route is unregistered and no new
+callback is admitted to, or dequeued from, that observer's queue. A callback which was already
+dequeued before that return may still enter or finish application code afterwards. It cannot be
+forcibly cancelled, and shutdown does not wait indefinitely for it to return. Keep observer
+methods short and arrange their own cooperative shutdown when they can block. This is the same
+non-blocking lifecycle boundary as Orleans' `DeleteObjectReference`.
 
 ## Validation and security boundary
 

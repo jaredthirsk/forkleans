@@ -6,15 +6,13 @@ Fix commits: b42e266c0..fd070bd02
 
 ## Verdict
 
-**Ready for the requested human lifecycle-spec decision.** V2-2 is fixed with a
+**Ready after the human lifecycle-spec decision.** V2-2 is fixed with a
 physical-connection-bound handshake attempt and a discriminating delayed-ack regression. V2-3's
-test is now discriminating and proves the original weak-target cleanup delta. V2-1 is disputed as
-a stronger, incompatible interpretation of callback start: the current protected final check is
-the nonblocking lifecycle linearization point, while requiring actual `IInvokable.Invoke()` entry
-before delete/stop can return would require either holding a lock across arbitrary synchronous user
-code or awaiting a schedulable worker. The former reintroduces the fixed shutdown hang; the latter
-can itself wait forever for a paused worker. The human discussion must choose between the present
-nonblocking start-boundary contract and a stronger blocking method-entry contract.
+test is now discriminating and proves the original weak-target cleanup delta. V2-1 is
+**resolved-by-decision**: `DeleteObjectReference`/stop unregisters the route and prevents new
+callback admission or dequeue after it returns, but a callback already dequeued may run to
+completion in application code afterwards. This intentionally matches Orleans' non-blocking
+`DeleteObjectReference` semantics; no blocking start-linearization is added.
 
 ## Disposition verification
 
@@ -22,7 +20,7 @@ nonblocking start-boundary contract and a stronger blocking method-entry contrac
 |---|---|---|
 | F1 — bounded/authorized registration | **Verified.** | The server rejects add controls, authorizes before RegisterObserverArguments, and atomically bounds snapshots/batches. On dab9d0085, backported Observer_Add_Control_Cannot_Allocate_A_Server_Registration failed (route was allocated), and Authorization_Denial_Does_Not_Register_Observer_Arguments failed (the denied request retained its route). The new cap test passes on the fix; its new option/registry constructor does not exist on the base revision, whose registry has no limit at all. |
 | F2 — overload must not unregister | **Verified.** | The typed rejection is non-destructive for overload and the extended bounded-queue test passes on the fix. Its final post-drain callback failed on dab9d0085, because the old unconditional rejection handler removed the route. |
-| F3 — deletion/shutdown lifetime | **Verified at the documented start boundary; V2-1 disputed.** | The supplied delete-after-SetTarget regression fails on the base revision and passes on the fix; the stop test matches the base StopAsync wait on entry completion. The final protected check is the current nonblocking callback-start linearization point. |
+| F3 — deletion/shutdown lifetime | **Verified; V2-1 resolved-by-decision.** | The published boundary is now explicit: delete/stop unregisters the route and prevents new admission or dequeue after return, while a callback already dequeued may finish in application code. The replacement regression proves both halves without requiring shutdown to wait for user code. |
 | F4 — snapshot/delete resurrection | **Verified.** | Delete_During_Reconnect_Handshake_Does_Not_Resurrect_The_Route fails on dab9d0085 and passes on the fix. Per-physical-handshake snapshot reconciliation is present. |
 | F5 — lying invokable | **Verified.** | Lying_Invokable_Cannot_Invoke_A_NonObserver_Method fails on the base (the target's non-observer method runs) and passes on the fix. The allow-list now requires a locally generated invokable type plus an interface method. |
 | F6 — stale physical callback | **Verified for delayed callbacks and delayed acks.** | The fake-transport Superseded_Physical_Connection_Cannot_Replay_A_Late_Callback fails on the base ([1, 1]) and passes on the fix. V2-2 now binds handshake completion, callback admission, and loss handling to the exact current `RpcConnection`. |
@@ -45,8 +43,9 @@ without production changes. Each of these failed on the pre-fix source and passe
   request's route allocated.
 - Callback_Queue_Is_Bounded_And_Does_Not_Hold_Grain_Turn — the post-overflow callback never
   arrived.
-- Delete_Does_Not_Let_An_Admitted_Callback_Start_After_It_Returns — the custom invokable ran
-  after deletion returned.
+- Delete_Prevents_New_Admission_And_Does_Not_Wait_For_A_Dequeued_Callback — the replacement
+  regression proves the chosen Orleans-compatible non-blocking boundary rather than the withdrawn
+  stronger method-entry guarantee.
 - Delete_During_Reconnect_Handshake_Does_Not_Resurrect_The_Route — the stale server route
   remained registered.
 - Lying_Invokable_Cannot_Invoke_A_NonObserver_Method — the non-observer target method ran.
@@ -69,7 +68,7 @@ The round-2 regressions added in this fix pass also have pre-fix proof:
 
 ## New findings
 
-### V2-1 — [Medium, lifecycle/correctness, confirmed] Delete or stop can still return before a dequeued callback starts
+### V2-1 — [Medium, lifecycle/correctness, resolved-by-decision] Delete or stop can still return before a dequeued callback starts
 
 **Where:** RpcObserverDirectory.Entry.ProcessQueueAsync,
 src/Rpc/Orleans.Rpc.Client/RpcObserverDirectory.cs:333-348.
@@ -83,25 +82,16 @@ The following interleaving remains possible:
    and returns to the application.
 3. The worker calls IInvokable.Invoke() and enters application code.
 
-That is precisely a callback beginning after deletion returned, contrary to the published observer
-requirement and the F3 disposition. The existing gated test only makes delete win while SetTarget
-is blocked; it has no gate after the final check, so it misses this remaining window.
+That scheduling window exists. It is not a safe implementation target while retaining the
+requirement that shutdown never waits for arbitrary synchronous application code.
 
-**Required direction:** introduce an actual callback-start linearization state synchronized with
-stop/delete (and a deterministic post-check regression), or otherwise revise the documented
-guarantee to match an intentionally weaker boundary. Do not hold the queue lock across arbitrary
-synchronous user code, since that would reintroduce the shutdown hang which F3 correctly fixed.
-
-**Disposition: disputed — human lifecycle-contract decision required.** I independently verified
-the scheduling window: the final `_stopped` check occurs before `IInvokable.Invoke()`. It is not a
-safe implementation fix to close that physical instruction-level gap while retaining the other
-published guarantee that an already-started synchronous callback never blocks shutdown
-indefinitely. Holding the queue lock across `Invoke()` makes stop wait for arbitrary application
-code; reserving start then releasing the lock leaves the same scheduler gap; and making stop wait
-for the worker to reach `Invoke()` can wait forever if that worker is paused. The existing comment
-and tests define the final protected check as the logical callback-start boundary. Whether the
-contract instead means actual application-method entry is a product semantic which needs the
-requested human specification decision, not an undocumented runtime trade-off.
+**Disposition: resolved-by-decision.** The human decision weakens the published guarantee to
+Orleans' lifecycle boundary: after delete/stop returns, the route is unregistered and no new
+callback is admitted or dequeued; a callback which was already dequeued may still enter or finish
+application code. The documentation and `rpc-observers` specification now state that boundary
+exactly. The replacement regression proves that deletion rejects a subsequent enqueue while it
+returns without waiting for a previously dequeued callback to complete. No blocking
+start-linearization is added.
 
 ### V2-2 — [Medium/High, reconnect integrity/liveness, confirmed by ordering] A delayed ack from the old physical connection can complete the replacement attempt
 
