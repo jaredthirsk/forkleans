@@ -1832,6 +1832,8 @@ When this stage is complete, append a `**Status: done.** <one-line outcome>` lin
 
 --
 
+**Status: done.** Final verification stopped at clean empty-feed `build.ps1 -Samples` (MSBuild output-path failure); WP3.3-2 records the failure for human follow-up.
+
 **If final verification fails: stop. Bring `WP3.3-2.md` to a human
 conversation rather than running a third round.**
 

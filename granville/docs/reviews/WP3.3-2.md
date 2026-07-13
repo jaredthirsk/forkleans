@@ -183,6 +183,32 @@ granville/scripts/sync-upstream.ps1:261 excludes test/Rpc/historical from suppor
 No live top-level script invokes a script, generator, shim, target variant, or
 compatibility tool under `historical/`.
 
+## Stage 6 — Final verification
+
+Date: 2026-07-13
+
+The Stage 5 range was verified as the single commit `31e7bbe3f` (`fix(build): populate
+local feed for sample builds`). Its final-fix diff was inspected and is clean; it changes
+only `granville/docs/BUILDING.md`, `granville/scripts/build.ps1`, and
+`granville/scripts/pack.ps1`, with no upstream Orleans file changes.
+
+Verification ran in the clean detached worktree `/tmp/forkleans-wp33-final-20260713`.
+The canonical clean command passed, and `build.ps1` passed the full RPC source and
+supported-test build from the empty-output state, including the read-only default NuGet
+cache fallback. The required empty-feed `build.ps1 -Samples` run then failed before
+packaging or sample restore while building `Orleans.Rpc.Server`:
+
+```
+MSB3101: Could not write state file .../obj\Release/net10.0/Orleans.Rpc.Server.csproj.AssemblyReference.cache
+error: Could not find a part of the path .../obj/Release/net10.0/Orleans.Rpc.Server.GeneratedMSBuildEditorConfig.editorconfig
+```
+
+The command exited nonzero, so the automated loop was stopped as required. `pack.ps1`,
+`build.ps1 -UpstreamOrleans -SkipTests`, the standalone `bump-version.ps1`,
+`sync-upstream.ps1 -VerifyOnly`, and `bootstrap.ps1` were not run in this final
+verification. Consequently, the Stage 5 dispositions are not closed by this round and
+WP3.3 requires human follow-up; no fix was attempted.
+
 ## Overall disposition
 
 All five original WP3.3-1 dispositions hold, and the one new Medium finding from this
