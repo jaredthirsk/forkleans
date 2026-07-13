@@ -2333,6 +2333,7 @@ your full findings verbatim to `granville/docs/upstream-pitch/red-team-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Red-team review found the pitch not ready: its API/support boundary is underspecified, the ambient-context and proxy asks need separate evidence, and several factual claims lack the requested source trail.
 
 ---
 
