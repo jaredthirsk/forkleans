@@ -2019,6 +2019,8 @@ validation-2 G1).
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Shooter now delegates recovery to Granville RPC, synchronizes zone/game-phase handoffs, passes all 8 simple tests, and completed a 15-minute 3-bot soak with 46 transitions and zero hangs, deadlocks, timeouts, or evictions.
+
 ---
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)

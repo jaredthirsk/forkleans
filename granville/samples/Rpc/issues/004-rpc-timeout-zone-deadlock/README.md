@@ -1,7 +1,19 @@
 # Issue 004: RPC Timeout Causing Zone Transition Deadlock
 
 ## Status
-**OPEN** - Discovered 2025-10-07
+**RESOLVED (re-tested 2026-07-13).**
+
+The framework now owns multi-server connections and reconnection. WP4.1 replaced the sample's
+disconnect/rebuild/reconnect transition with an atomic zone-route change, serialized application
+registration, observer resubscription, and best-effort cleanup of the old registration. World
+state uses reliable fragmented delivery and sequential polling; input uses true one-way dispatch.
+
+World snapshots now carry their authoritative game phase as well, so moving to a zone which
+already published its restart event cannot leave the client latched in victory pause.
+
+Evidence: the WP4.1 three-bot soak completed 46 transitions in both directions during
+`2026-07-13 08:18:54`–`08:33:54`, with no 30-second RPC timeout, player eviction, prolonged
+mismatch, transition failure, hang, or deadlock.
 
 ## Summary
 Zone transitions are failing due to 30-second RPC request timeouts, causing players to be stuck in mismatched zones for extended periods (31+ seconds observed).

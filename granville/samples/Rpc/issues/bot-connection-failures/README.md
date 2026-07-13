@@ -1,5 +1,12 @@
 # Bot Connection Failures Issue
 
+## Status
+
+**Resolved (re-tested 2026-07-13).** WP1.4's startup/readiness ordering and retry behavior are
+present in the current AppHost. In the WP4.1 soak all three bots registered, established RPC and
+SignalR connections, and entered their game loops by `08:18:35`; none subsequently disconnected
+or re-registered during the 15-minute measured window.
+
 ## Issue Summary
 Bots are unable to connect to the game, experiencing registration failures and immediate disconnection. This appears to be related to HTTP connection issues when trying to reach ActionServers.
 

@@ -5,7 +5,15 @@ This document tracks all modifications made to upstream Orleans files in the Gra
 **Note**: For repository organization guidelines and the location of Granville-specific files, see `/granville/REPO-ORGANIZATION.md`.
 
 **Last assessed**: 2025-07-16 (compared against upstream merge base: 6905fa9b309446682aabd7265ce98d8825e0390d)
-**Last updated**: 2026-07-13 (WP3.3 fork-build retirement)
+**Last updated**: 2026-07-13 (WP4.1 Shooter stabilization)
+
+### 2026-07-13 WP4.1 one-way RPC completion
+
+- `Directory.Build.props` remains the only upstream-root file changed by WP4.1. Its documented
+  `GranvilleRevision` was bumped from `2` to `3` for the one-way protocol/runtime fix, producing
+  `Granville.Rpc.*` 10.2.1.3 packages.
+- The implementation and tests are confined to the Granville-owned `src/Rpc/` and `test/Rpc/`
+  trees. No Orleans runtime source file was changed.
 
 ### 2026-07-13 WP3.3 fork-build retirement
 

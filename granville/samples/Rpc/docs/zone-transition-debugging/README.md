@@ -1,5 +1,12 @@
 # Zone Transition Debugging Documentation
 
+> The investigations in this directory describe the 2025 sample-owned recovery architecture.
+> WP4.1 used their failure signatures to validate the replacement, then retired
+> `ZoneTransitionHealthMonitor`, `ZoneTransitionDebouncer`, `ConnectionResilienceManager`, and
+> `RobustTimerManager`. For current code, begin with `GameClientPollingLoop`,
+> `ZoneTransitionPolicy`, `ZoneTransitionCoordinator`, and Granville RPC's per-server
+> `ConnectionStateChanged` events. Files under `historical/` remain unchanged evidence.
+
 This directory contains comprehensive documentation about debugging zone transition issues in the Granville RPC Shooter sample application.
 
 ## Overview

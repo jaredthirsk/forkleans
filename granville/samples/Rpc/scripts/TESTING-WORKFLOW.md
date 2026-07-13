@@ -258,15 +258,15 @@ grep "ZONE_TRANSITION.*took" logs/client*.log | \
 
 ### Issue: Rapid Zone Transitions
 **Symptom**: Player bouncing between zones rapidly
-**Fix**: Increase hysteresis distance in `ZoneTransitionDebouncer.cs`
+**Fix**: Review the boundary thresholds exercised by `ZoneTransitionPolicy` tests
 
 ### Issue: Timer Freeze
 **Symptom**: World state polling stops for 10+ seconds
-**Fix**: Use `RobustTimerManager` to protect timers during transitions
+**Fix**: Verify `GameClientPollingLoop` operations remain sequential during transitions
 
 ### Issue: Connection Timeout
 **Symptom**: RPC requests timing out after 30 seconds
-**Fix**: Check `ConnectionResilienceManager` backoff settings
+**Fix**: Check Granville RPC `RpcClientOptions.Reconnection` and `ConnectionStateChanged` events
 
 ### Issue: Zone Mismatch
 **Symptom**: Client and server disagree on player zone

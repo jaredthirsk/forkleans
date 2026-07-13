@@ -1,5 +1,10 @@
 # Client Resilience Integration Guide
 
+> Historical architecture (2025). WP4.1 retired the sample-owned reconnect manager, timer
+> manager, health monitor and debouncer after WP1.3 moved connection recovery into Granville RPC.
+> Current code uses `GameClientPollingLoop`, `ZoneTransitionPolicy`, and
+> `ZoneTransitionCoordinator`; use this document only when interpreting old logs or commits.
+
 ## Overview
 
 This guide documents the integration of three protection components into the Shooter client to prevent freezes and improve stability during zone transitions and connection issues.

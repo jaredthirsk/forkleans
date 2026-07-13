@@ -1,5 +1,9 @@
 # Client Freeze Fixes - Implementation Summary
 
+> Historical architecture (2025). The watchdog/reconnect/timer fixes below were superseded by
+> Granville RPC framework recovery and removed in WP4.1. Current diagnostics should start with
+> `GameClientPollingLoop`, `ZoneTransitionPolicy`, and framework `ConnectionStateChanged` events.
+
 ## Problem Identified
 
 On 2025-08-07, the Shooter client experienced a 22-second freeze (09:41:25 to 09:41:47) caused by:

@@ -1,5 +1,14 @@
 # Zone Transition Deadlock Issue
 
+## Status
+
+**Resolved (re-tested 2026-07-13).** WP1.3 supplies per-server state, stable zone routing and
+automatic recovery. WP4.1 deleted `ZoneTransitionHealthMonitor`, `ZoneTransitionDebouncer`,
+`ConnectionResilienceManager`, and `RobustTimerManager`; the focused replacement serializes only
+the application handoff and never rebuilds the RPC host. The three-bot soak completed repeated
+crossings with continuous world-state/status output and zero prolonged mismatch, transition
+timeout, hang, or deadlock.
+
 ## Issue Summary
 Players get stuck in a prolonged zone mismatch state where they are physically in one zone but remain connected to the ActionServer for a different zone. This results in no world state updates and eventual connection timeout.
 

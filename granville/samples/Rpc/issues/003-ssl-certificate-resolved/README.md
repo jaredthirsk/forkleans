@@ -4,7 +4,19 @@
 Development SSL certificate was not trusted by the system, causing connection failures for bots and clients.
 
 ## Status
-**RESOLVED** - Fixed on 2025-09-25
+**RESOLVED** - Fixed on 2025-09-25; portable fix re-verified 2026-07-13
+
+## Current-bit verification
+
+The original machine-wide trust-store workaround did not survive a fresh Linux environment. A
+two-browser headless Firefox re-test reproduced `UntrustedRoot` when the development silo
+redirected HTTP discovery to its development HTTPS endpoint. Shooter.Client now uses a named
+HTTP client which accepts the ASP.NET Core development certificate only in Development;
+production keeps normal certificate validation. AppHost also propagates its environment to the
+client.
+
+Evidence: two independent Firefox profiles can load `/game` concurrently after a clean AppHost
+start, with two isolated Blazor circuits and no `UntrustedRoot`/SSL failure in the client log.
 
 ## Symptoms (Historical)
 - Bots failed to connect to Silo

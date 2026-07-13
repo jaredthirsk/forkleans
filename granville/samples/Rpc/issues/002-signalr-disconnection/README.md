@@ -4,7 +4,17 @@
 SignalR connections between client and server are being unexpectedly closed, affecting real-time communication for chat and game state updates.
 
 ## Status
-**Active** - Occurs regularly, may be related to client hang issue
+**Resolved (re-tested 2026-07-13).**
+
+## Current-bit verification
+
+The bot was pointed at Shooter.Client even though `/gamehub` is hosted by Shooter.Silo. Once the
+endpoint was corrected, the old `UFX.Orleans.SignalRBackplane` 8.2.2 package exposed an Orleans 10
+ABI mismatch (`ITargetHolder.GetTarget()`); the sample now uses UFX 10.1.0.
+
+Evidence: in the WP4.1 three-bot soak each bot connected to `http://localhost:7071/gamehub`, sent
+its join message, and stayed connected for the full `2026-07-13 08:18:54`–`08:33:54` window with
+no reconnecting, closed, `MissingMethodException`, or failed-send entry.
 
 ## Symptoms
 - SignalR connection closes unexpectedly

@@ -1,5 +1,12 @@
 # SignalR Connection Closures Issue
 
+## Status
+
+**Resolved (re-tested 2026-07-13).** This is the same historical symptom tracked in Issue 002.
+WP1.4 prevents the startup cascade, and WP4.1 corrected the hub endpoint plus the Orleans-major
+backplane mismatch. The three-bot soak had one successful connection and join send per bot, with
+zero lost/reconnecting/closed events in the measured 15-minute window.
+
 ## Issue Summary
 SignalR connections are unexpectedly closing for both the client and bot applications. This appears to be a cascading failure following other connection issues.
 

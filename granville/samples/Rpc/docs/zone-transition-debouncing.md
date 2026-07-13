@@ -1,5 +1,9 @@
 # Zone Transition Debouncing System
 
+> Historical implementation note. `ZoneTransitionDebouncer` was removed in WP4.1. Boundary UX is
+> now synchronous and deterministic in `Shooter.Client.Common/ZoneTransitionPolicy.cs`, while
+> `ZoneTransitionCoordinator` serializes the application registration handoff.
+
 ## Overview
 
 The Zone Transition Debouncing system is a client-side stability mechanism that prevents technical failures caused by rapid zone transitions while preserving game integrity and server authority. This document explains the problem it solves, how it works, and its impact on gameplay.

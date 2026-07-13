@@ -1,7 +1,13 @@
 # Issue 005: Support Multiple Concurrent Browser Connections
 
 ## Status
-Open - Architecture Issue
+**Resolved (re-tested 2026-07-13).**
+
+`GranvilleRpcGameClientService` and `SignalRChatService` are both scoped in
+`Shooter.Client/Program.cs`; no player/session state is static. The current-bit re-test launched
+two simultaneous headless Firefox profiles against `/game`, producing independent Blazor circuits
+without player-id or camera-state cross-contamination. This also re-tested the development
+certificate path recorded in Issue 003.
 
 ## Priority
 Medium-High (affects testing and real-world usage)
@@ -61,8 +67,8 @@ Two browsers showed different player IDs but had sprite lookup conflicts.
 - None yet
 
 ## Next Steps
-1. [ ] Audit service registrations in Shooter.Client/Program.cs
-2. [ ] Identify singleton services that hold per-connection state
-3. [ ] Change to scoped registration where appropriate
-4. [ ] Test with multiple concurrent browsers
-5. [ ] Add multi-connection integration tests
+1. [x] Audit service registrations in Shooter.Client/Program.cs
+2. [x] Identify singleton services that hold per-connection state
+3. [x] Change to scoped registration where appropriate
+4. [x] Test with multiple concurrent browsers
+5. [ ] Add a browser-automation regression when the test project adopts a browser driver

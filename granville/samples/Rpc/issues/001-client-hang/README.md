@@ -4,7 +4,20 @@
 Client experiences periodic hangs lasting 42-45 seconds where the application becomes completely unresponsive. No errors are logged during the hang period.
 
 ## Status
-**Active** - Monitoring implemented but root cause not yet identified
+**Resolved (re-tested 2026-07-13).**
+
+## Current-bit verification
+
+The old client could overlap timer callbacks and waited for replies to input calls which were
+intended to be one-way. The resulting timeout/recovery loops made log inactivity look like a
+42–45 second process hang. WP1.3 now owns connection recovery; WP4.1 removed the sample's
+watchdogs, reconnect loops and overlapping timers, made polling sequential, and completed the
+framework's one-way dispatch path.
+
+Evidence: `run-tests.sh --simple` passes the non-overlapping polling regression, and the WP4.1
+three-bot soak window (`2026-07-13 08:18:54`–`08:33:54`) produced 180/180 healthy status samples
+per bot with at most a six-second gap and no request timeout, hang, deadlock, or loss of world
+state. Logs are intentionally not committed.
 
 ## Symptoms
 - Client freezes for 42-45 seconds

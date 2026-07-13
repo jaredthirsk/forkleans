@@ -224,8 +224,8 @@ if ($ShowRecommendations) {
         Write-Host "`n📋 Zone Mismatch Fixes:" -ForegroundColor Yellow
         Write-Host "  1. Check zone assignment logic in WorldGrain" -ForegroundColor Gray
         Write-Host "  2. Verify ActionServer zone mappings are correct" -ForegroundColor Gray
-        Write-Host "  3. Review ZoneTransitionDebouncer thresholds" -ForegroundColor Gray
-        Write-Host "  4. Consider implementing forced reconnection after prolonged mismatch" -ForegroundColor Gray
+        Write-Host "  3. Review ZoneTransitionPolicy thresholds and regression tests" -ForegroundColor Gray
+        Write-Host "  4. Inspect framework ConnectionStateChanged events for prolonged recovery" -ForegroundColor Gray
     }
 
     if ($issues.SSLCertificate.Count -gt 0) {

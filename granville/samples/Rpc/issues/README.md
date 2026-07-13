@@ -1,62 +1,19 @@
-# Shooter RPC Sample - Known Issues
+# Shooter RPC sample issue archive
 
-This directory documents known issues with the Shooter RPC sample application, including active problems and resolved issues for historical reference.
+All recorded Shooter issues were re-tested against the net10.0, stock-Orleans 10.2.1,
+Granville.Rpc 10.2.1.3 sample on 2026-07-13. There are no active issues in this archive.
 
-## Issue Categories
+| Issue | Current status | Closure evidence |
+| --- | --- | --- |
+| [001 client hang](./001-client-hang/README.md) | Resolved | Sequential polling and true one-way input; 15-minute soak had continuous status output |
+| [002 SignalR disconnection](./002-signalr-disconnection/README.md) | Resolved | Correct silo hub endpoint and UFX 10.1.0; no reconnect/close in soak |
+| [003 SSL certificate](./003-ssl-certificate-resolved/README.md) | Resolved | Development-only certificate handling; two independent browser profiles |
+| [004 RPC timeout / zone deadlock](./004-rpc-timeout-zone-deadlock/README.md) | Resolved | Repeated live transitions without RPC timeout or prolonged mismatch |
+| [005 multi-browser support](./005-multi-browser-support/README.md) | Resolved | Scoped client/chat services and two simultaneous Blazor circuits |
+| [Bot connection failures](./bot-connection-failures/README.md) | Resolved | WP1.4 readiness; all three bots entered the game loop |
+| [SignalR connection closures](./signalr-connection-closures/README.md) | Resolved | Duplicate historical symptom of 002; clean soak |
+| [Zone transition deadlock](./zone-transition-deadlock/README.md) | Resolved | Framework routing plus serialized application handoff; clean soak |
 
-### Active Issues
-- **[001-client-hang](./001-client-hang/README.md)** - Client experiences 42-45 second hangs with no error messages
-- **[002-signalr-disconnection](./002-signalr-disconnection/README.md)** - SignalR connections unexpectedly closing
-
-### Resolved Issues
-- **[003-ssl-certificate-resolved](./003-ssl-certificate-resolved/README.md)** - SSL certificate trust issue (RESOLVED 2025-09-25)
-
-## Quick Status Summary
-
-| Issue ID | Title | Status | Severity | Last Updated |
-|----------|-------|--------|----------|--------------|
-| 001 | Client Hang (42-45s) | **Active** | Critical | 2025-09-25 |
-| 002 | SignalR Disconnection | **Active** | High | 2025-09-25 |
-| 003 | SSL Certificate Trust | **Resolved** | Critical | 2025-09-25 |
-
-## Monitoring & Detection
-
-### AI Development Loop
-The AI dev loop (`/scripts/ai-dev-loop.ps1`) continuously monitors for these issues with:
-- Real-time log analysis
-- Pattern matching for known errors
-- Hang detection via log inactivity monitoring
-- Automatic error report generation
-
-### Enhanced Monitoring Features
-- **ClientHeartbeatService** - Detects client unresponsiveness
-- **Error Pattern Detection** - SSL, RPC, zone transition issues
-- **Log Inactivity Detection** - Identifies hangs when logs stop
-
-## Common Patterns
-
-### Related Issues
-- Issues 001 and 002 appear to be related - both occur around the same time
-- The 42-second hang affects all components simultaneously
-- SignalR disconnection may be a symptom of the broader hang issue
-
-### Environment
-- WSL2/Ubuntu environment
-- .NET 9.0
-- Aspire orchestration
-- Orleans/Granville RPC
-
-## Contributing
-When adding new issues:
-1. Create a new directory with format: `NNN-issue-name/`
-2. Include a `README.md` with the standard template
-3. Document evidence, symptoms, and potential causes
-4. Update this index file
-
-## Log Locations
-- AI dev loop sessions: `/mnt/c/forks/orleans/ai-dev-loop/`
-- Component logs: `../logs/`
-- Aspire dashboard: http://localhost:15033
-
-## Contact
-For questions about these issues, refer to the main [Shooter RPC documentation](../CLAUDE.md) or the [Granville fork documentation](../../../../CLAUDE.md).
+The validation window was `2026-07-13 08:18:54`–`08:33:54` (America/Edmonton), beginning only
+after all three bots entered their game loops. The generated logs under `logs/` are not committed.
+See [KNOWN-ISSUES.md](../KNOWN-ISSUES.md) for the commands and acceptance criteria.
