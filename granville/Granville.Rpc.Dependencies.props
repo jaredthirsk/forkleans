@@ -3,19 +3,41 @@
        fork-exit runtime canary. Per-release upgrades change this single pin. -->
   <PropertyGroup>
     <GranvilleRpcOrleansVersion Condition="'$(GranvilleRpcOrleansVersion)' == ''">10.2.1</GranvilleRpcOrleansVersion>
+    <!-- The fork flavor is built after Granville.Orleans packages and must consume that same
+         four-part version. The build script supplies this property explicitly so a clean clone
+         never falls back to the stale pre-Orleans-10 feed pin. -->
+    <GranvilleForkPackageVersion Condition="'$(GranvilleForkPackageVersion)' == ''">10.2.1.1</GranvilleForkPackageVersion>
     <!-- Orleans 10.2.1 has direct lower bounds on the 10.0.5 Microsoft.Extensions line. -->
     <GranvilleRpcMicrosoftExtensionsVersion Condition="'$(GranvilleRpcMicrosoftExtensionsVersion)' == ''">10.0.5</GranvilleRpcMicrosoftExtensionsVersion>
   </PropertyGroup>
 
   <!-- Override the repository's Orleans 9-era central pins only within the RPC build graph. -->
   <ItemGroup Condition="'$(ManagePackageVersionsCentrally)' == 'true'">
+    <PackageVersion Update="Microsoft.Extensions.Configuration" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.Configuration.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.Binder" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.CommandLine" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Configuration.Json" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.Hosting" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.Hosting.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Logging" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.Logging.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.Logging.Console" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Debug" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
     <PackageVersion Update="Microsoft.Extensions.Options" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Granville.Orleans.Core" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Core.Abstractions" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Runtime" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Serialization" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Serialization.Abstractions" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.CodeGenerator" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Sdk" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Analyzers" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Server" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Client" Version="$(GranvilleForkPackageVersion)" />
+    <PackageVersion Update="Granville.Orleans.Reminders" Version="$(GranvilleForkPackageVersion)" />
   </ItemGroup>
 </Project>

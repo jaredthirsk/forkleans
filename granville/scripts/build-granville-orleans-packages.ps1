@@ -4,7 +4,8 @@
 param(
     [string]$Configuration = "Release",
     [string]$Version = "",
-    [switch]$SkipClean = $false
+    [switch]$SkipClean = $false,
+    [switch]$SkipBuild = $false
 )
 
 Write-Host "Building and packaging Granville.Orleans packages..." -ForegroundColor Green
@@ -25,26 +26,17 @@ if (-not $isContainer -and (Test-Path "/proc/version")) {
 # In containers, always use native dotnet; in WSL2 (not container), use dotnet-win
 $dotnetCmd = if ($isContainer) { "dotnet" } elseif ($isWSL) { "dotnet-win" } else { "dotnet" }
 
-# Get version dynamically if not provided
+# Get version dynamically if not provided. current-revision.txt is retained for historical
+# tooling, but Directory.Build.props is the source of truth after the Orleans 10 bump.
 if ([string]::IsNullOrEmpty($Version)) {
-    # Try to read from current-revision.txt first
-    $revisionFile = Join-Path $PSScriptRoot "../current-revision.txt"
-    if (Test-Path $revisionFile) {
-        $revision = Get-Content $revisionFile -Raw
-        $revision = $revision.Trim()
-        $Version = "9.1.2.$revision"
-        Write-Host "Using revision from current-revision.txt: $Version" -ForegroundColor Cyan
-    }
-    else {
-        # Fall back to reading from Directory.Build.props
-        $buildPropsPath = Join-Path $PSScriptRoot "../../Directory.Build.props"
-        if (Test-Path $buildPropsPath) {
-            $content = Get-Content $buildPropsPath -Raw
-            if ($content -match '<GranvilleRevision[^>]*>([0-9]+)</GranvilleRevision>') {
-                $revision = $matches[1]
-                $Version = "9.1.2.$revision"
-                Write-Host "Using revision from Directory.Build.props: $Version" -ForegroundColor Cyan
-            }
+    $buildPropsPath = Join-Path $PSScriptRoot "../../Directory.Build.props"
+    if (Test-Path $buildPropsPath) {
+        $content = Get-Content $buildPropsPath -Raw
+        $versionPrefix = [regex]::Match($content, '<VersionPrefix[^>]*>([0-9]+\.[0-9]+\.[0-9]+)</VersionPrefix>').Groups[1].Value
+        $revision = [regex]::Match($content, '<GranvilleRevision[^>]*>([0-9]+)</GranvilleRevision>').Groups[1].Value
+        if ($versionPrefix -and $revision) {
+            $Version = "$versionPrefix.$revision"
+            Write-Host "Using version from Directory.Build.props: $Version" -ForegroundColor Cyan
         }
     }
     
@@ -71,11 +63,15 @@ $projects = @(
 # First build all dependencies
 # Note: We disable NuGet audit to avoid failing on vulnerable packages in upstream Orleans
 # that aren't part of the Granville RPC packages we're building
-Write-Host "Building Orleans.sln to ensure all dependencies are built..." -ForegroundColor Yellow
-& $dotnetCmd build Orleans.sln -c $Configuration -p:BuildAsGranville=true -p:NuGetAudit=false
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to build Orleans.sln"
-    exit 1
+if (-not $SkipBuild) {
+    Write-Host "Building Orleans.sln to ensure all dependencies are built..." -ForegroundColor Yellow
+    & $dotnetCmd build Orleans.sln -c $Configuration -p:BuildAsGranville=true -p:NuGetAudit=false
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to build Orleans.sln"
+        exit 1
+    }
+} else {
+    Write-Host "Skipping Orleans.sln build; using outputs from the preceding Granville build." -ForegroundColor Cyan
 }
 
 # Then pack each project with proper naming

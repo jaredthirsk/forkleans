@@ -78,7 +78,8 @@ param(
     [switch]$CleanArtifacts = $false,
     [switch]$BumpRevision = $false,
     [switch]$SetupLocalFeed = $false,
-    [switch]$SkipSampleTfmCheck = $false
+    [switch]$SkipSampleTfmCheck = $false,
+    [switch]$SkipOrleansSolutionBuild = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -177,9 +178,9 @@ Write-Host "`nPackaging Granville Orleans assemblies..." -ForegroundColor Yellow
 $packageScript = "$PSScriptRoot/build-granville-orleans-packages.ps1"
 if (Test-Path $packageScript) {
     if ($SkipClean) {
-        & $packageScript -Configuration $Configuration -SkipClean
+        & $packageScript -Configuration $Configuration -SkipClean -SkipBuild:$SkipOrleansSolutionBuild
     } else {
-        & $packageScript -Configuration $Configuration
+        & $packageScript -Configuration $Configuration -SkipBuild:$SkipOrleansSolutionBuild
     }
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Failed to package Granville Orleans assemblies"

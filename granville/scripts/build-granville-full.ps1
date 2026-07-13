@@ -59,7 +59,10 @@ $projects = @(
     
     # Client and Server
     "src/Orleans.Client/Orleans.Client.csproj",
-    "src/Orleans.Server/Orleans.Server.csproj"
+    "src/Orleans.Server/Orleans.Server.csproj",
+    # Reminders is included in the Granville package set and must have an assets file before
+    # build-granville-orleans-packages.ps1 packs with --no-build.
+    "src/Orleans.Reminders/Orleans.Reminders.csproj"
 )
 
 # Function to create compatibility symlinks

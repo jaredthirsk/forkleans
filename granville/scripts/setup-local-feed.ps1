@@ -1,8 +1,12 @@
 # Setup local NuGet feed for Granville packages
 param(
-    [string]$FeedPath = "$HOME\.nuget\local-feed\Granville",
+    [string]$FeedPath = "",
     [string]$SourcePath = ".\Artifacts\Release"
 )
+
+if ([string]::IsNullOrWhiteSpace($FeedPath)) {
+    $FeedPath = if ($env:GRANVILLE_LOCAL_FEED) { $env:GRANVILLE_LOCAL_FEED } else { "$HOME\.nuget\local-feed\Granville" }
+}
 
 Write-Host "Setting up local NuGet feed for Granville packages..." -ForegroundColor Green
 

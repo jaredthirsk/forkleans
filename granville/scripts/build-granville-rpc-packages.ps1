@@ -3,13 +3,29 @@
 param(
     [string]$Configuration = "Release",
     [string]$OutputPath = ".\Artifacts\Release",
+    [string]$PackageVersion = "",
+    [switch]$UseGranvilleOrleans = $false,
     [switch]$SkipClean = $false,
     [switch]$SkipSampleTfmCheck = $false
 )
 
 Write-Host "Building Granville.Rpc packages..." -ForegroundColor Green
 
-# Guard (WP-R validation-2 G1): Granville.Rpc.* assets are net10.0-only since the fork exit,
+if ([string]::IsNullOrWhiteSpace($PackageVersion)) {
+    $buildPropsPath = Join-Path $PSScriptRoot "../../Directory.Build.props"
+    $content = Get-Content $buildPropsPath -Raw
+    $versionPrefix = [regex]::Match($content, '<VersionPrefix[^>]*>([0-9]+\.[0-9]+\.[0-9]+)</VersionPrefix>').Groups[1].Value
+    $revision = [regex]::Match($content, '<GranvilleRevision[^>]*>([0-9]+)</GranvilleRevision>').Groups[1].Value
+    if ($versionPrefix -and $revision) {
+        $PackageVersion = "$versionPrefix.$revision"
+    } else {
+        throw "Could not determine Granville package version from Directory.Build.props."
+    }
+}
+Write-Host "Package version: $PackageVersion" -ForegroundColor Cyan
+Write-Host "Orleans flavor: $(if ($UseGranvilleOrleans) { 'Granville fork' } else { 'stock Microsoft.Orleans' })" -ForegroundColor Cyan
+
+# Guard (WP2.1b validation-2 G1): Granville.Rpc.* assets are net10.0-only since the fork exit,
 # and this script deletes the existing feed packages below — repacking while a sample still
 # targets net8.0/net9.0 leaves that sample unable to restore (NU1202). Fail before deleting.
 # WP-K retires this guard when it bumps the samples to net10.0.
@@ -52,14 +68,18 @@ foreach ($project in $rpcProjects) {
     # Build the project with BuildAsGranville to ensure Orleans dependencies get -granville-shim suffix.
     # UseGranvilleOrleans=true selects the Granville.Orleans.* package references (fork pipeline);
     # since the fork exit (exit-orleans-fork) the default build uses stock Microsoft.Orleans.*.
-    dotnet build $project -c $Configuration -p:BuildAsGranville=true -p:UseGranvilleOrleans=true
+    $buildProperties = @("-p:BuildAsGranville=true", "-p:GranvilleForkPackageVersion=$PackageVersion")
+    if ($UseGranvilleOrleans) { $buildProperties += "-p:UseGranvilleOrleans=true" }
+    dotnet build $project -c $Configuration @buildProperties
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Build failed for $project"
         exit 1
     }
 
     # Pack the project with BuildAsGranville to ensure Orleans dependencies get -granville-shim suffix
-    dotnet pack $project -c $Configuration -o $OutputPath --no-build -p:BuildAsGranville=true -p:UseGranvilleOrleans=true
+    $packProperties = @("-p:BuildAsGranville=true", "-p:GranvilleForkPackageVersion=$PackageVersion")
+    if ($UseGranvilleOrleans) { $packProperties += "-p:UseGranvilleOrleans=true" }
+    dotnet pack $project -c $Configuration -o $OutputPath --no-build @packProperties
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Pack failed for $project"
         exit 1
