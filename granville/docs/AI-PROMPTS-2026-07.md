@@ -2574,7 +2574,20 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 --
 **Status: done.** Fixed stale physical handshake acknowledgements and added a discriminating weak-target regression; V2-1 is documented for the required human lifecycle-contract decision.
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
+## Stage 6 — Final verification (Opus 4.8, extended thinking) — only if Stage 5 ran
+
+--
+Fresh final verification of WP1.9. Read `openspec/changes/add-observer-support/reviews/validation-2.md`
+and the Stage 5 `Fix commits:` range. Verify all dispositions and regression tests, rerun callback
+delivery plus disconnect/reconnect registry races, and inspect the final-fix diff. Do not fix
+anything. Record the result in validation-2.md; a failure stops the automated loop.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+**Status: done.** Final WP1.9 verification passed: all dispositions hold, 33 ObserverTests plus five callback/reconnect race iterations and 12 Security tests are green; ready for human closure/archive review.
+
+**If final verification fails: stop. Bring `validation-2.md` to a human
 conversation rather than running a third round.**
 
 ---

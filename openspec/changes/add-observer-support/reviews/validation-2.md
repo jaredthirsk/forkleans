@@ -160,3 +160,30 @@ removal plus `UnknownTarget` rejection path.
 - `dotnet test test/Rpc/Orleans.Rpc.Security.Tests/Orleans.Rpc.Security.Tests.csproj
   --no-restore --logger 'console;verbosity=minimal'`: **12 passed**.
 - `openspec validate rpc-observers --strict`: **valid**.
+
+## Final verification (Stage 6, 2026-07-12)
+
+**Verdict: verified; no new WP1.9 finding.** Every F1–F8 disposition and the V2-1
+resolved-by-decision lifecycle boundary holds. The Stage 5 patch was inspected in full:
+`b42e266c0` binds the handshake completion, handshake validation, callback admission, and close/loss
+cleanup to the exact current `RpcConnection`, and uses exact key/value removal so an old attempt
+cannot delete replacement state. `fd070bd02`'s weak-target regression uses an owned replay and
+observes `RpcObserverDirectory.Count` directly, so it remains discriminating rather than relying on
+`TryGet` cleanup.
+
+Completed runs on the final tree:
+
+- `ObserverTests`: **33 passed**. This includes all callback delivery, bounded-queue, validation,
+  delete/stop, weak-target, handshake, and reconnect-registration regressions.
+- The 10 callback-delivery and disconnect/reconnect-registry tests were run **five consecutive
+  times: 50 passed, 0 failed**. This includes replayed stale callback/ack, delete during the
+  handshake, manifest-update admission, re-registration/stale-close ownership, and weak-target
+  cleanup.
+- `Orleans.Rpc.Security.Tests`: **12 passed**.
+- `openspec validate rpc-observers --strict`: **valid**.
+
+The unfiltered broad RPC runner again did not produce a completion summary after discovery. A
+non-transport-stress retry exposed three unrelated fixed-port (`11721`) bind collisions in
+`ReconnectionAdversarialTests`; each affected test passed when run alone. This is test-process
+parallelism contention, not an observer assertion or a regression in the Stage 5 fix, so it does
+not change the WP1.9 verdict and is not reported as a broad-suite pass.
