@@ -67,7 +67,11 @@ namespace Granville.Rpc.Hosting
             // Grain factory and references: RpcGrainFactory is a public-API IGrainFactory
             // implementation over the RPC-owned (keyed "rpc") GrainReferenceActivator + the
             // keyed ("rpc") resolvers.
-            services.TryAddSingleton<RpcObserverDirectory>();
+            services.TryAddSingleton<RpcObserverDirectory>(sp => new RpcObserverDirectory(
+                sp.GetRequiredKeyedService<GrainReferenceActivator>(RpcServiceProviderExtensions.ServiceKey),
+                sp.GetRequiredService<GrainInterfaceTypeResolver>(),
+                sp.GetRequiredService<IOptions<RpcClientOptions>>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RpcObserverDirectory>>()));
             services.TryAddSingleton<RpcGrainFactory>(sp =>
             {
                 var observerDirectory = sp.GetRequiredService<RpcObserverDirectory>();
