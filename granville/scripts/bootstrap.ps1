@@ -17,10 +17,10 @@ $bootstrapTemp = Join-Path ([IO.Path]::GetTempPath()) "granville-bootstrap-$([Gu
 $env:NUGET_PACKAGES = Join-Path $bootstrapTemp "packages"
 $env:NUGET_HTTP_CACHE_PATH = Join-Path $bootstrapTemp "http-cache"
 $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $bootstrapTemp "plugins-cache"
-$env:GRANVILLE_LOCAL_FEED = Join-Path $bootstrapTemp "local-feed"
 
 # The repository NuGet.config references Artifacts/Release during restore. A truly fresh clone
-# has no ignored Artifacts directory yet, so create the empty source before the first build.
+# has no ignored Artifacts directory yet, so create the source before the first build. Keep this
+# feed in the repository: the manual HelloRpc commands use it after bootstrap exits.
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 
 function Invoke-Checked {
@@ -54,7 +54,9 @@ try {
         # A clean clone has no source outputs to remove; skipping the legacy recursive source
         # scan avoids an expensive first-run walk while preserving the package build itself.
         SkipClean = $true
-        SetupLocalFeed = $true
+        # Packages remain in Artifacts/Release, the persistent feed referenced by HelloRpc's
+        # checked-in nuget.config. A temporary feed would disappear before manual fallback runs.
+        SetupLocalFeed = $false
     }
 
     Write-Host "[2/4] Building HelloRpc..." -ForegroundColor Cyan
