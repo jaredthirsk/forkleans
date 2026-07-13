@@ -1,20 +1,27 @@
 # RPC observers (`IGrainObserver`)
 
 Granville RPC supports Orleans' standard client-observer pattern over the existing duplex RPC
-connection. A client creates a typed object reference, passes it to a grain, and receives one-way
-server-pushed callbacks without polling or opening a reverse connection.
+connection. A client creates a typed object reference, passes it to a grain, and receives
+server-pushed callbacks without polling or opening a reverse connection. Observer methods can be
+one-way or awaited round trips, just as they can in Orleans.
 
 ## Define and subscribe an observer
 
-Observer interfaces must derive from `IGrainObserver`, and every method must return `void`:
+Observer interfaces must derive from `IGrainObserver`. Methods may return `void`, `Task`,
+`Task<T>`, `ValueTask`, or `ValueTask<T>`:
 
 ```csharp
 public interface IGameObserver : IGrainObserver
 {
-    void ChatReceived(string sender, string message);
+    Task ChatReceived(string sender, string message);
+
+    Task<string> GetNickname();
+
+    [OneWay]
+    Task PositionChanged(float x, float y);
 
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
-    void PositionChanged(float x, float y);
+    void AmbientEffectPlayed(string effect);
 }
 ```
 
@@ -49,10 +56,17 @@ RPC observer references specifically address objects owned by connected clients.
 
 ## Delivery, ordering, and overload
 
-Observer methods are always one-way. A grain call to an observer returns after the generated
-invokable is serialized and the transport send is initiated. It does not wait for client execution,
-queue capacity, transport acknowledgment, reconnection, or a callback result. In particular, an
-observer call made during a WP1.5 activation turn does not hold that turn while client code runs.
+`void` observer methods are always one-way. `[OneWay]` is also the explicit fire-and-forget opt-in
+for `Task` and `ValueTask` methods. Those calls return after the generated invokable is serialized
+and the transport send is initiated; they do not wait for client execution, queue capacity,
+transport acknowledgment, reconnection, or a callback result.
+
+A non-`[OneWay]`, non-`void` observer call is a real round trip. The server correlates the
+callback's existing request id with the client's normal `RpcResponse`, so values and application
+exceptions flow back to the calling grain. Awaiting that callback inside a grain turn blocks that
+turn until the callback completes or faults, exactly as in Orleans. `[Reentrant]` can allow other
+eligible calls to interleave, but does not make this await one-way; use `[OneWay]` or do not await
+the returned task when fire-and-forget behavior is required.
 
 `[RpcMethod(DeliveryMode = ...)]` controls the callback transport channel:
 
@@ -64,8 +78,9 @@ The client executes callbacks sequentially per observer. Different observers hav
 queues. `RpcClientOptions.MaxPendingObserverCallbacks` bounds each queue (default `1024`, must be
 positive), counting the executing callback. If the bound is reached, the new callback is rejected
 and logged at Error instead of blocking the receive loop or growing memory without limit. Keep
-observer methods short and offload expensive work. A callback exception is logged and the next
-queued callback still runs.
+observer methods short and offload expensive work. A one-way callback exception is logged and the
+next queued callback still runs; an awaited callback exception is returned to its caller while the
+queue continues.
 
 Delivery guarantees end at queue admission. Callbacks rejected for overload or lost with an
 unreliable transport are not replayed. Overload is transient: its typed rejection does not remove
@@ -78,14 +93,21 @@ forcibly cancelled, and shutdown does not wait indefinitely for it to return. Ke
 methods short and arrange their own cooperative shutdown when they can block. This is the same
 non-blocking lifecycle boundary as Orleans' `DeleteObjectReference`.
 
+Awaited callbacks use an Orleans invokable-specific response timeout when one is set; otherwise
+they use `RpcServerOptions.ObserverResponseTimeoutMs` (30 seconds by default). A timeout faults the
+awaiting grain with `TimeoutException`. A disconnected connection, deleted/stopped target, unknown
+target, or overload rejection faults it promptly with a descriptive error instead of waiting for
+the timeout. A late response after a timeout or disconnect is ignored.
+
 ## Validation and security boundary
 
-Server-initiated invocations are admitted only after the protocol-v3 handshake is validated for the
+Server-initiated invocations are admitted only after the protocol-v4 handshake is validated for the
 exact physical connection which delivered them. Before
 deserializing or running application code, the client requires an exact live object id and an exact
 registered `GrainInterfaceType`. It then requires a locally known Orleans-generated `IInvokable`
-type for an exact `void` method on that same `IGrainObserver` interface; invokable-supplied metadata
-alone is not trusted.
+type for an exact supported observer method on that same `IGrainObserver` interface. The client's
+derived response expectation from the method return type and `IRequest.Options` must exactly equal
+the request flag; invokable-supplied metadata alone is not trusted.
 
 Unknown/deleted ids, interface mismatches, malformed or non-invokable payloads, non-observer
 methods, pre-handshake callbacks, and callback-queue overflow are logged at Error and invoke no
@@ -125,8 +147,10 @@ application-restarted. See [CONNECTION-RESILIENCE.md](CONNECTION-RESILIENCE.md).
 
 ## Wire format and coexistence
 
-Protocol version 3 adds observer registration, invocation, and rejection message bytes 9–11; bytes
-6–8 remain reserved for the retired push-streaming protocol. Version-2 peers fail the handshake.
+Protocol version 4 adds a response-expectation flag to observer invocation and uses the existing
+`RpcResponse` message for correlated client-to-server callback results and failures. Observer
+registration, invocation, and rejection use bytes 9–11; bytes 6–8 remain reserved for the retired
+push-streaming protocol. Version-3 and earlier peers fail the handshake.
 
 Generated invokables carry typed observer references through an RPC-owned surrogate. During an
 isolated RPC serialization session it binds through keyed `"rpc"` services. Outside that scope it
@@ -135,9 +159,10 @@ Orleans client does not replace Orleans reference binding.
 
 ## Tests
 
-`test/Rpc/Orleans.Rpc.Tests/ObserverTests.cs` covers ordered push, unsubscribe and delete, two
-clients on one grain, disconnect cleanup, forged ids and invokables, reconnect/delete/generation
-races, bounded overload recovery, blocked-callback shutdown, weak-target cleanup, callback exception
-continuity, delivery-mode routing, API validation, registration caps, and address shape.
+`test/Rpc/Orleans.Rpc.Tests/ObserverTests.cs` covers ordered push, unsubscribe and delete, one-way
+and two-way callbacks, returned values and callback exceptions, disconnected callback failure,
+two-client response isolation, forged ids and invokables, reconnect/delete/generation races,
+bounded overload recovery, blocked-callback shutdown, weak-target cleanup, delivery-mode routing,
+API validation, registration caps, and address shape.
 `DiCoexistenceTests` covers stock-Orleans/keyed-RPC serializer coexistence, and
 `ReferenceBindingTests` pins the unsupported server-side object-reference APIs.
