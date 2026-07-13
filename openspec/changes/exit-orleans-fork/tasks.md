@@ -96,3 +96,9 @@
   documenting that throwing from `TryGet` is safe only while the provider lives solely in
   the keyed `"rpc"` activator.
 - [x] 9.6 Full `test/Rpc` suite re-run green against stock packages.
+
+## 10. WP3.3 retirement obligations
+- [x] 10.1 Delete the fork package flavor and temporary `-stock` suffix.
+- [x] 10.2 Repoint Shooter to stock Orleans and bump every Granville.Rpc sample consumer to net10.0.
+- [x] 10.3 Bump the Granville revision, regenerate the local feed, and retire the sample-TFM guard.
+- [x] 10.4 Archive shim/redirect/build-variant machinery and delete the committed generator executable.

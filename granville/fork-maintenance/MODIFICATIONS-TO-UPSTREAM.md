@@ -5,7 +5,24 @@ This document tracks all modifications made to upstream Orleans files in the Gra
 **Note**: For repository organization guidelines and the location of Granville-specific files, see `/granville/REPO-ORGANIZATION.md`.
 
 **Last assessed**: 2025-07-16 (compared against upstream merge base: 6905fa9b309446682aabd7265ce98d8825e0390d)
-**Last updated**: 2026-07-12 (Granville version line updated for the stock Orleans 10.2.1 RPC dependency)
+**Last updated**: 2026-07-13 (WP3.3 fork-build retirement)
+
+### 2026-07-13 WP3.3 fork-build retirement
+
+- `Directory.Build.targets` was restored to its upstream Orleans content. Granville assembly
+  renaming, compatibility copies, custom pack injection, and generated-nuspec rewriting were
+  removed.
+- `Directory.Build.targets.original`, `.compatibility`, `.pack`, and
+  `Directory.Build.Granville.props` were moved to
+  `granville/historical/build-target-variants/`; build files are never swapped.
+- Fork-only codegen, redirect, UFX, and `Granville.Orleans.Shims` experiments were moved to
+  `granville/historical/fork-compatibility/`; no supported build consumes them.
+- `Directory.Packages.props` now pins official `Microsoft.Orleans.*` packages rather than local
+  `-granville-shim` packages, and the obsolete `Granville.Orleans.*` central pins were removed.
+- `Directory.Build.props` remains modified for Granville's four-part package version. The revision
+  was bumped to `2`, producing `10.2.1.2` packages.
+- No Orleans C# source file was changed by WP3.3. Older fork-only source changes remain documented
+  below but are not used by the Granville RPC package pipeline, which consumes stock NuGet assets.
 
 ### 2026-07-12 version-line update
 
@@ -16,7 +33,8 @@ This document tracks all modifications made to upstream Orleans files in the Gra
 
 ## Assessment Summary
 
-Based on automated analysis using `/granville/compatibility-tools/Assess-UpstreamChanges.ps1`:
+The counts below are the 2025 assessment retained for history. Its assessment tool is now at
+`granville/historical/compatibility-tools/Assess-UpstreamChanges.ps1`.
 
 **For upgrade procedures using this information**, see [Upstream Sync Procedures](procedures/SYNC-FROM-UPSTREAM.md).
 
@@ -54,8 +72,9 @@ These files are completely new and do not exist in upstream Orleans:
 ### Root Directory Files (Added)
 - `CLAUDE.md` - Guidance for Claude Code when working with this fork
 
-### Granville-Specific Projects Added
-- `src/Granville.Orleans.Shims/` - Helper package for Orleans shim compatibility
+### Granville-Specific Projects Added (retired)
+- `granville/historical/fork-compatibility/src/Granville.Orleans.Shims/` - Archived helper package
+  for the retired Orleans shim approach
 
 ### Build Files Added to Source Projects
 - `src/Orleans.Core/build/Granville.Orleans.Core.props` - Auto-disables official Orleans code generator
@@ -95,10 +114,11 @@ These modifications enable Orleans to discover metadata in Granville assemblies 
 
 These modifications ensure that when building with BuildAsGranville=true, the ApplicationPart attributes are generated with the correct Granville assembly names instead of the original Orleans names.
 
-### Granville.Orleans.Shims (New Project)
-- `src/Granville.Orleans.Shims/` - New project providing helper methods for shim compatibility
-- Provides `AddOrleansShims()` extension method to work around serialization metadata discovery issues
-- See `/granville/docs/SERIALIZATION-SHIM-ISSUE.md` for details
+### Granville.Orleans.Shims (retired project)
+- `granville/historical/fork-compatibility/src/Granville.Orleans.Shims/` - Archived project which
+  provided helper methods for shim compatibility
+- Provided `AddOrleansShims()` as a serialization metadata discovery workaround; see the
+  historical analysis in `/granville/docs/SERIALIZATION-SHIM-ISSUE.md`.
 
 Note: All other Granville-specific files are located under `/granville/` directory as per our repository organization guidelines.
 

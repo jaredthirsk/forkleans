@@ -12,9 +12,7 @@ We strive to keep Orleans upstream C# and other source files as untouched as pos
 All Granville-specific additions that are not part of upstream Orleans are organized under the `/granville/` directory:
 
 - **`/granville/scripts/`** - Build and maintenance scripts
-  - `build-granville-orleans.ps1` - Builds Granville Orleans assemblies
-  - `bump-granville-version.ps1` - Version management
-  - `Fix-*.ps1` - Various fork maintenance scripts
+  - Six canonical entry points: build, pack, bootstrap, clean, bump-version, sync-upstream
   - `/historical/` - Archived/obsolete scripts kept for reference
 
 - **`/granville/docs/`** - Granville-specific documentation
@@ -22,19 +20,16 @@ All Granville-specific additions that are not part of upstream Orleans are organ
   - `build-scripts-migration-summary.md` - Build system documentation
   - `/historical/` - Outdated documentation kept for reference
 
-- **`/granville/test/`** - Test projects for Granville features
-  - `test-option2/` - Assembly redirect approach testing
-  - `test-ufx-integration/` - UFX SignalR integration testing
+- **`/granville/test/`** - Test projects for supported Granville features
+  - `fork-exit-spike/` - Stock-Orleans API canary used by dependency-sync validation
 
 - **`/granville/samples/`** - Sample applications
   - `/Rpc/` - RPC samples including the Shooter game
   - `/Streaming/` - Streaming samples (if any)
   - `/etc/` - Other sample categories
 
-- **`/granville/compatibility-tools/`** - Compatibility Tools
-  - Type forwarding shim generators
-  - Assembly redirect templates and examples
-  - Documentation for compatibility strategies
+- **`/granville/historical/compatibility-tools/`** - Retired pre-fork-exit compatibility tools
+- **`/granville/historical/fork-compatibility/`** - Retired shim, redirect, codegen, and UFX experiments
 
 - **`/granville/fork-maintenance/`** - Fork Maintenance Documentation
   - `MODIFICATIONS-TO-UPSTREAM.md` - Comprehensive list of all modifications to upstream files
@@ -59,12 +54,12 @@ The complete Granville RPC implementation. This remains in `/src/` (not under `/
 4. Consider using MSBuild targets/props for build-time modifications instead of source changes
 
 ### Build Customizations
-- `Directory.Build.targets` - Renames assemblies from Microsoft.Orleans.* to Granville.Orleans.*
-- Individual projects can override with local Directory.Build.targets
+- Root `Directory.Build.targets` retains upstream Orleans behavior.
+- Granville RPC package metadata lives under `src/Rpc/`; no target-file swapping is supported.
 
 ### Build Output
 - **NuGet Packages**: All built NuGet packages (.nupkg files) are output to `/Artifacts/Release/`
-  - This includes both Granville.Orleans.* and Granville.Rpc.* packages
+  - This includes Granville.Rpc.* packages
   - The `/Artifacts/Release/` directory serves as a local NuGet feed for testing
   - Configure NuGet.config to include this as a package source
 
@@ -72,23 +67,23 @@ The complete Granville RPC implementation. This remains in `/src/` (not under `/
 
 1. **`/granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`** - Lists all upstream modifications
 2. **`/granville/docs/BUILDING.md`** - Comprehensive build instructions
-3. **`/granville/scripts/build-all.ps1/.sh`** - Meta scripts to build everything
+3. **`/granville/scripts/`** - Six canonical PowerShell entry points
 4. **`/CLAUDE.md`** - Instructions for AI assistance with this codebase
 5. **`/src/Rpc/docs/`** - RPC-specific documentation
-6. **`/granville/compatibility-tools/README.md`** - Compatibility strategies documentation
+6. **`/granville/docs/FORK-EXIT-SPIKE.md`** - Fork-exit decision and constraints
 
 ## Syncing with Upstream
 
 When syncing with upstream Orleans:
 1. Review `/granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md`
-2. Use scripts in `/granville/scripts/` to reapply Granville customizations
-3. Test compatibility tools and assembly redirects
+2. Run `granville/scripts/sync-upstream.ps1` to update and validate the stock dependency pin
+3. Run the fork-exit canary and RPC tests
 4. Update documentation as needed
 
 ## Versioning
 
-Granville Orleans uses a versioning suffix to distinguish from upstream:
-- Upstream: `9.1.2`
-- Granville: `9.1.2-granville`
+Granville RPC follows Orleans' three-part version and adds a fourth revision:
+- Orleans: `10.2.1`
+- Granville RPC: `10.2.1.2`
 
-Use `/granville/scripts/bump-granville-version.ps1` to manage versions.
+Use `/granville/scripts/bump-version.ps1` to manage versions.

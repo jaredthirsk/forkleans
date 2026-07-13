@@ -1723,6 +1723,7 @@ until then it fail-fasts any feed regeneration.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Consolidated the stock-Orleans pipeline to six commands, archived fork/shim tooling, produced and repinned net10.0 `10.2.1.2` packages, and passed clean bootstrap plus dependency-sync gates.
 
 ---
 

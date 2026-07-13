@@ -258,13 +258,17 @@ packages become the only flavor. *(Corrected per validation-2 G2: this section o
 claimed the flavors differ in TFM — a model inherited from comparing a stale pre-fork-exit
 artifact against a fresh pack.)*
 
+**WP3.3 disposition (2026-07-13):** the fork flavor, shims, and assembly redirects are retired.
+The remaining stock package graph uses the plain `x.y.z.N` version, so the temporary `-stock`
+suffix and `UseGranvilleOrleans` selection are deleted. Shooter and every other
+`Granville.Rpc.*` sample consumer now target net10.0 and use the regenerated `10.2.1.2` feed line.
+
 ## Risks / Trade-offs
 
 - **Behavior-changing reimplementations are unprobed** (spike's own warning): mitigated by the
   full `test/Rpc` suite against stock packages plus the fork-pipeline compile check.
-- **Coexistence fallback removal (D-5)** could surface in mixed Orleans+RPC hosts (Shooter):
-  samples stay on pinned fork packages until WP-K, so exposure is deferred and WP-K's
-  validation covers it; the keyed-only cleanup (ROADMAP 2.4) is the real fix.
+- **Coexistence fallback removal (D-5)** is exercised by the stock-Orleans Shooter package graph;
+  the keyed-only cleanup (ROADMAP 2.4) remains the real fix for the residual unkeyed aliases.
 - **SDK 10 for the whole repo**: `Orleans.sln` and fork scripts must still build; verified as
   part of this change's test pass.
 - **Accessor bindings are runtime-late**: mitigated by the startup self-check + the
@@ -277,8 +281,9 @@ Stages land as separate commits, fork-buildable at every point:
 2. DI audit deletions/replacements (suite green on fork).
 3. Streaming internals replacement (suite green on fork).
 4. `OrleansInternals` + self-check.
-5. Package flip (conditional refs, net10.0, SDK 10) — suite green on **stock**; fork pipeline
-   compile-verified with `UseGranvilleOrleans=true`.
+5. Package flip (conditional refs, net10.0, SDK 10) — suite green on **stock**; the fork pipeline
+   remained temporarily compile-verified through WP3.3.
+6. WP3.3 retires the conditional fork references, shims, redirects, and package suffix.
 
 Rollback: revert the flip commit(s); stages 1–4 are safe to keep regardless.
 

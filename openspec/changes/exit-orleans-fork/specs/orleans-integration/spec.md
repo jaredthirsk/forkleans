@@ -20,19 +20,11 @@ build configuration.
 - **WHEN** the `test/Rpc` suite runs against the default (stock-package) build
 - **THEN** all tests pass
 
-#### Scenario: Fork pipeline still supported until retirement
+#### Scenario: Stock package identity after fork retirement
 
-- **WHEN** the build is invoked with `UseGranvilleOrleans=true` (as the fork packaging scripts
-  do)
-- **THEN** the same sources compile against `Granville.Orleans.*` packages, preserving the
-  forked distribution channel until it is retired
-
-#### Scenario: The two build flavors never share a package identity
-
-- **WHEN** a `src/Rpc` project is packed in the default (stock) flavor
-- **THEN** the produced package version carries a `-stock` prerelease suffix, distinct from the
-  plain `x.y.z.N` version the fork flavor produces, so neither flavor can overwrite the other
-  in a feed or in the NuGet global cache
+- **WHEN** a `src/Rpc` project is packed
+- **THEN** it produces the plain `x.y.z.N` Granville version with stock
+  `Microsoft.Orleans.*` dependencies and no fork-flavor suffix
 
 ### Requirement: Grain-reference binding is explicit and name-agnostic
 

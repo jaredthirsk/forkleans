@@ -201,7 +201,7 @@ Ensure the upgrade maintains our minimal impact strategy:
 
 ```bash
 # Test Orleans compatibility
-cd /mnt/g/forks/orleans/granville/test/test-ufx-integration
+cd /mnt/g/forks/orleans/granville/historical/fork-compatibility/test/test-ufx-integration
 dotnet run
 
 # Test shim packages

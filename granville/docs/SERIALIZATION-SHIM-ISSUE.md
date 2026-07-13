@@ -740,3 +740,8 @@ builder.Services.AddSerializer(serializerBuilder =>
     serializerBuilder.AddGranvilleAssemblies();
 });
 ```
+# Historical status
+
+> WP3.3 retired the fork, shim packages, and assembly redirects. This document describes the
+> former approach and is not a supported integration guide. Use stock `Microsoft.Orleans.*`
+> packages as documented in `granville/docs/BUILDING.md`.
