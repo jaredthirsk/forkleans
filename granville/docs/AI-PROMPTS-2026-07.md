@@ -1976,6 +1976,7 @@ Record the result in WP3.4-3.5-2.md; any failure stops the automated loop.
 When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
 
 --
+**Status: done.** All dispositions and changed claims verified; seven temporary packages inspected and publication remains explicit human action.
 
 **If final verification fails: stop. Bring `WP3.4-3.5-2.md` to a human conversation. Remember:
 do not run `publish.ps1` against the real API key until you have explicitly reviewed and approved

@@ -159,3 +159,41 @@ PSK-guide defects are fixed in the documentation-only pass above. The package be
 changed: encrypted-only admission remains outside the current implementation and is now disclosed
 as such. Focused security and RPC regression tests remain the verification evidence; neither suite
 is a documentation-snippet or encrypted-only-admission test.
+
+## Stage 6 final verification — passed
+
+I independently rechecked every disposition and every claim changed by `bdb7276ee` against the
+current source, samples, scripts, and a freshly generated package set. All dispositions hold:
+
+- The PSK overview and guide now accurately limit encryption to PSK sessions which complete the
+  handshake, and accurately disclose the pass-through paths in
+  `PskEncryptedTransport.ProcessReceivedDataAsync`; neither claims encrypted-only admission.
+- The revised illustrative Shooter snippets match the current required-property
+  `CreateSessionRequest` shape and point to the maintained
+  `ClusterSecurityServiceHolder`/`PskLookupWithIdentity` wiring. The timeout table matches public
+  `DtlsPskOptions.HandshakeTimeoutMs` (`int`, default `5000`) and its
+  `TimeSpan.FromMilliseconds` use. `RpcStatus.Unauthenticated` is not present in the source.
+- The earlier Ruffles, authorization, non-public Orleans-coupling, package-metadata, and
+  publication-readiness dispositions remain supported by the cited implementation.
+
+`pwsh granville/scripts/pack.ps1 -OutputPath /tmp/wp345-final-pack` completed successfully and
+validated seven `Granville.Rpc.*.10.2.1.2` archives. Direct archive inspection confirmed one
+`lib/net10.0` DLL and `README.md` in each package, `README.md` nuspec metadata, and stock
+`Microsoft.Orleans.* 10.2.1` dependencies where required; no `Granville.Orleans`, shim, or stock
+suffix appeared. The pack emitted existing nullable warnings and NU1900 warnings because the
+environment cannot write NuGet's vulnerability cache.
+
+The only repository `dotnet nuget push` invocation is in `granville/scripts/publish.ps1` and is
+reachable only through its `ShouldProcess` block. No build, bootstrap, CI, or other repository
+script invokes it. With the complete temporary package set, `publish.ps1` without an API key
+failed before a push, while `-WhatIf` reported all seven packages as “Would push.” A real push
+therefore requires an explicit invocation of that separate script together with a supplied
+`-ApiKey` or `NUGET_API_KEY`; no automated command path publishes packages.
+
+Sequential regression verification passed: `Orleans.Rpc.Security.Tests` **12/12** and the focused
+Ruffles/authorization/observer subset **36/36**. An initial parallel invocation caused a
+workspace-local `GenerateDepsFile` lock on the shared SDK Debug output; its sequential retry
+passed, so it is not a product-test failure.
+
+Final result: **passed**. No fixes or publication were performed; the automated loop may proceed
+to the required human closure/archive decision.
