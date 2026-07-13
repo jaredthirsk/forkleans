@@ -1,3 +1,5 @@
+Fix commits: 31e7bbe3f..31e7bbe3f
+
 # WP3.3 Stage 4 — Validation round 2
 
 Date: 2026-07-13
@@ -49,6 +51,20 @@ fallback to `Artifacts/NuGetCache`, and the same `build.ps1 -Samples` command pa
 after `pack.ps1` populated the local feed. It is nevertheless a real fresh-checkout
 failure of an advertised canonical entry point and is not covered by the Stage 3
 disposition. No fix was attempted during this review.
+
+**Disposition: fixed (`31e7bbe3f`).** `build.ps1 -Samples` now regenerates the local package
+feed after building the RPC source and test projects, before restoring either package-referenced
+sample solution. A new `pack.ps1 -NoBuild` path reuses those fresh binaries while retaining all
+seven package-content validations; the build entry point passes `-NoRestore` as well, so the fix
+does not duplicate compilation or restore work. The documented canonical command now states this
+feed behavior explicitly.
+
+The exact reproduction sequence above was rerun after removing all RPC, test, sample, and artifact
+outputs. With the same read-only default cache fallback exercised, the single `build.ps1 -Samples`
+invocation produced and validated all seven `Granville.Rpc.*` packages, then restored and built
+both HelloRpc and the Shooter solution without a preparatory command. Post-fix verification also
+passed the RPC suite (194 passed / 1 intentionally skipped), Security (12/12), the executable RPC
+integration harness, and a clean `bootstrap.ps1` live reliable-call/observer exchange.
 
 ## Original finding dispositions
 
@@ -113,7 +129,7 @@ optional samples are requested before packages have been packed.
 |---|---|---|
 | `clean.ps1 -Scope All -Artifacts -Force` | PASS | Clean detached worktree removed RPC, test, sample, and feed outputs. |
 | `build.ps1` | PASS | Supported RPC source and tests built from the empty-feed state; cache fallback was exercised. |
-| `build.ps1 -Samples` | FAIL from empty feed; PASS after `pack.ps1` | Empty-feed invocation failed with seven NU1101 restore errors; after packing, HelloRpc and Shooter built successfully. |
+| `build.ps1 -Samples` | PASS after fix from empty feed | The command built RPC/test projects, produced and validated seven packages without rebuilding, then restored and built HelloRpc and Shooter. |
 | `build.ps1 -UpstreamOrleans -SkipTests` | PASS | `Orleans.sln` built successfully with the documented audit override. |
 | `pack.ps1` | PASS | Seven packages produced; metadata, README, retired-dependency, and net10.0 asset checks passed. Existing nullable compiler warnings remain, but no pack/readme warning occurred. |
 | `bump-version.ps1` | PASS | Isolated worktree advanced 10.2.1.2 to 10.2.1.3 and updated the root/RPC/sample version pins. |
@@ -157,9 +173,9 @@ documentation:
 
 ```
 granville/scripts/build.ps1:66   excludes test/Rpc/historical from supported test discovery
-granville/scripts/build.ps1:81   documents the upstream NuGet-audit compatibility override
-granville/scripts/pack.ps1:62   rejects -stock and -granville-shim package names
-granville/scripts/pack.ps1:78   rejects retired dependency/suffix text in nuspecs
+granville/scripts/build.ps1:89   documents the upstream NuGet-audit compatibility override
+granville/scripts/pack.ps1:65   rejects -stock and -granville-shim package names
+granville/scripts/pack.ps1:81   rejects retired dependency/suffix text in nuspecs
 granville/scripts/sync-upstream.ps1:16  excludes historical diagnostic executables from supported tests
 granville/scripts/sync-upstream.ps1:261 excludes test/Rpc/historical from supported test discovery
 ```
@@ -169,11 +185,9 @@ compatibility tool under `historical/`.
 
 ## Overall disposition
 
-All five original WP3.3-1 dispositions hold under this fresh verification, and the
-fixed sync, RPC, Security, package, upstream, and bootstrap gates are green. The
-package comparison shows no lost component files or types; the only deliberate
-payload addition is the embedded README. However, the adversarial from-scratch run
-found one new Medium issue: `build.ps1 -Samples` is not self-contained when the local
-feed is empty and requires `pack.ps1` first. WP3.3 is therefore not fully clean for
-automated closure; the new finding should be addressed or explicitly documented in a
-follow-up fix pass.
+All five original WP3.3-1 dispositions hold, and the one new Medium finding from this
+round is fixed by `31e7bbe3f`. The exact adversarial empty-feed sequence is now green as
+one `build.ps1 -Samples` invocation, with no lost package validation and no redundant
+package compilation. RPC 194/1, Security 12/12, the executable integration harness, and
+the clean bootstrap live exchange all pass after the fix. No upstream Orleans file was
+changed. WP3.3 is ready for its final verification stage.

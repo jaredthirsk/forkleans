@@ -1818,6 +1818,7 @@ next stage can find them without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Fixed in `31e7bbe3f`: fresh `build.ps1 -Samples` now regenerates and validates all seven RPC packages before both sample builds; RPC 194/1, Security 12/12, the integration harness, and bootstrap pass.
 
 ## Stage 6 — Final verification (Sonnet 5) — only if Stage 5 ran
 
