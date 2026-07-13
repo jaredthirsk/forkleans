@@ -9,6 +9,26 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
+is_writable_path() {
+    local path="$1"
+    while [ ! -e "$path" ] && [ "$path" != "/" ]; do
+        path="$(dirname "$path")"
+    done
+
+    [ -w "$path" ]
+}
+
+# Restricted CI/sandbox hosts can expose the user's normal NuGet caches read-only. Preserve
+# explicitly configured paths, but use a stable temporary cache when the defaults are unwritable.
+NUGET_FALLBACK_ROOT="${TMPDIR:-/tmp}/granville-shooter-nuget-${UID:-$(id -u)}"
+if [ -z "${NUGET_PACKAGES:-}" ] && ! is_writable_path "${HOME}/.nuget/packages"; then
+    export NUGET_PACKAGES="${NUGET_FALLBACK_ROOT}/packages"
+fi
+if [ -z "${NUGET_HTTP_CACHE_PATH:-}" ] && ! is_writable_path "${HOME}/.local/share/NuGet/http-cache"; then
+    export NUGET_HTTP_CACHE_PATH="${NUGET_FALLBACK_ROOT}/http-cache"
+fi
+mkdir -p "${NUGET_PACKAGES:-${HOME}/.nuget/packages}" "${NUGET_HTTP_CACHE_PATH:-${HOME}/.local/share/NuGet/http-cache}"
+
 echo -e "${GREEN}Running Shooter Integration Tests${NC}"
 echo "=================================="
 
