@@ -1541,7 +1541,7 @@ conversation rather than running a third round.**
 ---
 
 # WP3.1-3.2 · HelloRpc + one-command bootstrap
-<!-- workflow: priority=60; depends=WP1.9; closure=pending -->
+<!-- workflow: priority=60; depends=WP1.9; closure=closed -->
 
 ## Stage 1 — Implement (Sonnet 5, medium thinking)
 
@@ -1675,6 +1675,8 @@ When this stage is complete, append a `**Status: done.** <one-line outcome>` lin
 
 --
 
+**Status: done.** Final verification clean (`15a79b34f`): clean-checkout bootstrap works end-to-end and the manual fallback now restores from the retained feed; only the deferred WP3.3 build-warning noise remains.
+
 **If final verification fails: stop. Bring `WP3.1-3.2-2.md` to a human conversation — a
 newcomer sample that still confuses a fresh AI session after two fix rounds needs a design
 rethink, not another patch.**
@@ -1683,7 +1685,7 @@ rethink, not another patch.**
 ---
 
 # WP3.3 · Build machinery consolidation
-<!-- workflow: priority=70; depends=WP2.1b,WP3.1-3.2; closure=pending -->
+<!-- workflow: priority=70; depends=WP2.1b,WP3.1-3.2; closure=closed -->
 
 `after WP2.1 decision` · D11
 
@@ -1723,7 +1725,7 @@ until then it fail-fasts any feed regeneration.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** Consolidated the stock-Orleans pipeline to six commands, archived fork/shim tooling, produced and repinned net10.0 `10.2.1.2` packages, and passed clean bootstrap, dependency-sync, sample, and upstream compile gates.
+**Status: done.** Commits `039fd0be6..31851040b`. Consolidated the stock-Orleans pipeline to six commands, archived fork/shim tooling, produced and repinned net10.0 `10.2.1.2` packages, and passed clean bootstrap, dependency-sync, sample, and upstream compile gates.
 
 ---
 
@@ -1832,7 +1834,7 @@ When this stage is complete, append a `**Status: done.** <one-line outcome>` lin
 
 --
 
-**Status: done.** Final verification stopped at clean empty-feed `build.ps1 -Samples` (MSBuild output-path failure); WP3.3-2 records the failure for human follow-up.
+**Status: done.** Final verification green after human follow-up (`eedf9f792`). Both automated rounds failed only inside the Codex sandbox's read-only-NuGet-cache worktree (MSB3101, then CS0006); neither reproduces outside it. Verified by hand from a clean worktree: cold `build.ps1`, `build.ps1 -Samples`, `pack.ps1` (7 packages) and `bootstrap.ps1` all succeed; `sync-upstream.ps1 -VerifyOnly` runs (its detached-HEAD null-ref is fixed to report the branch guard).
 
 **If final verification fails: stop. Bring `WP3.3-2.md` to a human
 conversation rather than running a third round.**
