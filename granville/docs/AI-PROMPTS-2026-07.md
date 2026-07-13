@@ -1,53 +1,68 @@
 # AI Prompts — copy/paste pack (July 2026)
 
 Every prompt needed to execute [ROADMAP.md](../ROADMAP.md) via
-[AI-PROMPTING-PLAN-2026-07.md](AI-PROMPTING-PLAN-2026-07.md), fully expanded through two rounds of
-validation + fix per work package (the plan's stated maximum before escalating to a human spec
-conversation). Each stage is self-contained and ready to paste into a **new session** — file paths
+[AI-PROMPTING-PLAN-2026-07.md](AI-PROMPTING-PLAN-2026-07.md), fully expanded through two fix
+passes with fresh validation after each pass. Each stage is self-contained and ready to paste into
+a **new session** — file paths
 for validation reports are pre-assigned so nothing needs to be improvised mid-run.
 
 **How to use this file:**
-- Work top to bottom within a work package; packages themselves follow the suggested calendar at
-  the bottom of AI-PROMPTING-PLAN-2026-07.md.
+- Work top to bottom within a work package. Package HTML metadata is authoritative for priority,
+  dependencies, and closure; `next-prompt.ps1` refuses to cross an unsatisfied closure gate.
 - Every stage names its model + effort. Start a fresh session, paste the prompt, run it to
   completion.
 - If a validation stage comes back clean (no findings, or only trivial/disputed-and-rejected ones),
   skip the rest of that package's stages and move to the next package.
-- If round 2 validation still has real findings, stop — do not paste a "round 3" prompt (none is
-  provided, deliberately). Bring it to a human spec conversation per the fix-loop rule.
+- If round 2 validation has real findings, run Stage 5 once and then its fresh final-verification
+  stage. If that verification rejects any disposition, stop for a human spec conversation; there
+  is no third fix pass.
 - Each stage prompt ends by telling the session to mark itself done in this file (a
   `**Status: done.** ...` line under its stage) — `granville/scripts/next-prompt.ps1` relies on
   those markers to find the next pending stage. If a session forgets, add the line by hand.
-- No commit-range placeholders need filling in. Every stage that reviews commits is told to
-  find them itself via `git log --oneline`, and every fix-pass stage is told to prepend a
-  `Fix commits: <first>..<last>` line to the top of the review file it edits, so the next
-  stage can locate the right commits without you doing anything.
+- Stage status is not package closure. After all required stages pass, the human reviews the
+  OpenSpec/review trail and changes that package's workflow metadata from `closure=pending` to
+  `closure=closed` (and archives the OpenSpec change when appropriate). Downstream packages remain
+  blocked until that explicit edit. If a conditional stage does not run, mark it `Status: skipped`.
+- Every implementation and fix status must record its exact commit range before validation starts.
+  Validators must use the pinned range, never infer scope from “most recent commits.”
 
-Status as of 2026-07-11: **WP-A, WP-B, WP-C are complete** (see each package's status lines).
-**WP-E is complete and closed** — all five stages ran; round-2's one finding (V2-1) was confirmed
+**GPT-5.6 alternatives:** when Claude is unavailable or a Codex session is preferred, translate
+the model label consistently: Fable 5 high/max → GPT-5.6 Sol `max` (`ultra` for security,
+wire-protocol, or final adjudication); Opus 4.8 extended → GPT-5.6 Terra `high`–`xhigh` (Sol `high`
+for architecture-heavy synthesis); Opus fast → Terra `medium`; Sonnet 5 high-thinking → Terra
+`medium`–`high`; Sonnet medium/validation → Luna `high` or Terra `medium` when adversarial judgment
+dominates. These are capability-equivalent recommendations, not context-window equivalence—split
+work explicitly where an Opus 1M-context assignment relied on holding the whole repository view.
+
+Status as of 2026-07-12: **WP1.1, WP1.2, WP1.4 are complete** (see each package's status lines).
+**WP1.5 is complete and closed** — all five stages ran; round-2's one finding (V2-1) was confirmed
 and fixed; dispositions in `openspec/changes/add-activation-semantics/reviews/validation-2.md`.
-**WP-D is complete and closed** — all five stages ran; round-2's five findings (V2-1..V2-5) were
+**WP1.3 is complete and closed** — all five stages ran; round-2's five findings (V2-1..V2-5) were
 all confirmed and fixed in the Stage 5 pass (commits `75097ddf8`..`bb9d5cf9c`); dispositions in
-the validation-2 report. The change was archived before validation ran, so WP-D's review files live under
+the validation-2 report. The change was archived before validation ran, so WP1.3's review files live under
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/` — the Stage 3–5 prompts
-below already point there. **WP-F is complete and closed** (round-2 fix pass `559a6c4ef`..`b8681fec8`; its three
-reserved design questions live in `granville/docs/reviews/WP-F-2.md`). **WP-G is complete** —
+below already point there. **WP1.6 is complete and closed** (round-2 fix pass `559a6c4ef`..`b8681fec8`; its three
+reserved design questions live in `granville/docs/reviews/WP1.6-validation-2.md`). **WP2.1 is complete** —
 fork-exit spike verdict **GO**, sanity-checked; see `granville/docs/FORK-EXIT-SPIKE.md`.
-Consequences (decided 2026-07-11): **WP-R (fork exit, ROADMAP 2.1b)** was added — **net10.0-only**
-(net8.0 support is dropped at fork exit; net8 EOLs Nov 2026) — and **WP-H was rewritten** from a
-fork merge into a post-fork-exit dependency bump. Sequencing: **WP-P → WP-R → WP-H**; WP-P/WP-Q
-carry a no-new-internal-APIs constraint so they shrink WP-R's surface instead of growing it.
-Two new packages were added 2026-07-10 for the new ROADMAP items: **WP-P (1.8 streaming rework)**
-and **WP-Q (1.9 observer support)** — run WP-Q after both WP-P and WP-D close (it amends the
-`rpc-client-resilience` spec).
+Consequences (decided 2026-07-11): **WP2.1b (fork exit)** was added — **net10.0-only**
+(net8.0 support is dropped at fork exit; net8 EOLs Nov 2026) — and **WP2.2-2.3 was rewritten** from a
+fork merge into a post-fork-exit dependency bump. Sequencing: **WP1.8 → WP2.1b → WP2.2-2.3**; WP1.8/WP1.9
+carry a no-new-internal-APIs constraint so they shrink WP2.1b's surface instead of growing it.
+**WP2.1b's implementation and two fix passes are complete, but it is not closed:** it requires the
+new fresh final verification followed by the human OpenSpec closure/archive decision. **WP1.8
+Stages 1–2 are complete; validation-1 found one confirmed Medium/High authorization/cleanup defect
+plus lower-severity lifecycle findings, so Stage 3 is next.** WP1.9 waits for WP1.8 and WP1.3 to
+close. WP2.2-2.3 waits for WP2.1b to close.
 
-Tip: `granville/scripts/next-prompt.ps1` prints (or launches with `-Launch`) the first stage in
-this file not yet marked `**Status: done`.
+Tip: `granville/scripts/next-prompt.ps1` prints the highest-priority pending stage whose declared
+dependencies have `closure=closed`. `-Launch` starts an interactive Codex session using the mapped
+GPT-5.6 model/effort; add `-Claude` to launch Claude instead.
 
 ---
 ---
 
-# WP-A · 1.1 Generated invokables over the wire
+# WP1.1 · Generated invokables over the wire
+<!-- workflow: priority=100; depends=none; closure=closed -->
 
 `change-id: replace-method-dispatch-with-invokables` · D1+D2
 
@@ -61,7 +76,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP item 1.1 / critical-review D1+D2: replace Granville RPC's ordinal
+Implement WP1.1 / critical-review D1+D2: replace Granville RPC's ordinal
 method-ID dispatch with Orleans' generated invokables serialized over the wire. Start
 with an OpenSpec change proposal (`change-id: replace-method-dispatch-with-invokables`)
 covering: new `RpcRequest` payload (serialized `IInvokable`, drop
@@ -113,7 +128,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-A (`replace-method-dispatch-with-invokables`). Read
+Fix pass for WP1.1 (`replace-method-dispatch-with-invokables`). Read
 `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (this package's entry and the fix loop),
 the OpenSpec change `openspec/changes/replace-method-dispatch-with-invokables/`, and the
 validator report at
@@ -132,7 +147,7 @@ without being told.
 --
 
 **Status: done.** Fix commits `d73d04297`..`926f3fe41`; dispositions in validation-1.md
-(findings 1–5 fixed, 6 deferred to ROADMAP 1.8, 7 rejected).
+(findings 1–5 fixed, 6 deferred to WP1.8, 7 rejected).
 
 ---
 
@@ -172,7 +187,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-A (`replace-method-dispatch-with-invokables`), round 2 — this is the
+Fix pass for WP1.1 (`replace-method-dispatch-with-invokables`), round 2 — this is the
 last automated round before this goes to a human spec conversation, so be thorough. Read
 `openspec/changes/replace-method-dispatch-with-invokables/reviews/validation-2.md` and
 the disposition history in `validation-1.md`. For each round-2 finding: independently
@@ -187,7 +202,7 @@ needs the human's input, not another fix.
 --
 
 **Status: done.** Fix commits `983527e90`..`69ff55f75`; both findings confirmed and fixed with
-tests, none disputed. Change archived 2026-07-09 (`openspec archive`) — WP-A closed.
+tests, none disputed. Change archived 2026-07-09 (`openspec archive`) — WP1.1 closed.
 
 **If Stage 4's re-validation (round 2) still surfaces real, undisputed findings after Stage 5: stop.
 Do not run a third automated round. Bring `validation-2.md` to a human conversation to resolve the
@@ -196,9 +211,10 @@ underlying spec ambiguity, then restart the loop from a corrected OpenSpec propo
 ---
 ---
 
-# WP-B · 1.2 Wire `[RpcMethod(DeliveryMode)]`
+# WP1.2 · Wire `[RpcMethod(DeliveryMode)]`
+<!-- workflow: priority=110; depends=WP1.1; closure=closed -->
 
-`after WP-A` · D3
+`after WP1.1` · D3
 
 ## Stage 1 — Implement (Sonnet 5, high thinking)
 
@@ -210,8 +226,8 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.2 / D3: make `[RpcMethod(DeliveryMode=...)]` real. Resolve the
-attribute from the invokable's method metadata (post-WP-A this is available at send
+Implement WP1.2 / D3: make `[RpcMethod(DeliveryMode=...)]` real. Resolve the
+attribute from the invokable's method metadata (post-WP1.1 this is available at send
 time), map to per-send delivery classes in both transports
 (`src/Rpc/Orleans.Rpc.Transport.LiteNetLib/`, `.../Orleans.Rpc.Transport.Ruffles/`);
 default unattributed methods to ReliableOrdered. Then audit every property on
@@ -228,11 +244,11 @@ channels (assert via transport-layer test hooks).
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)
 
-Report path: `granville/docs/reviews/WP-B-1.md`
+Report path: `granville/docs/reviews/WP1.2-validation-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D3 and this package's spec/notes
-in `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-B entry). Adversarially review
+in `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP1.2 entry). Adversarially review
 commits (identify them yourself via `git log --oneline` — they're the most recent
 commits on this branch touching the relevant paths for this stage). Your job is to find
 what's wrong, not to summarize what's right: hunt for correctness bugs, unwired options,
@@ -241,7 +257,7 @@ Specifically grep-gate that no options property on `RpcTransportOptions` or rela
 classes lacks a reader/consumer. Build the solution, run the test suite under
 `test/Rpc/`, and write at least two new tests that attempt to break the change. Report
 findings ranked by severity; do not fix anything unless I ask. Save your full findings
-verbatim to `granville/docs/reviews/WP-B-1.md`.
+verbatim to `granville/docs/reviews/WP1.2-validation-1.md`.
 --
 
 **Status: done.** Findings at the path above.
@@ -258,30 +274,30 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-B (delivery-mode wiring). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-B entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-B-1.md`. For each finding, in order of
+Fix pass for WP1.2 (delivery-mode wiring). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP1.2 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP1.2-validation-1.md`. For each finding, in order of
 severity: independently verify it before changing anything — the validator can be wrong;
 reproduce the failure (write the failing test) or, if you cannot, mark it disputed in
 the review file with your reasoning and move on. Fix confirmed findings with tests;
 leave out-of-scope findings untouched but record them. Update
-`granville/docs/reviews/WP-B-1.md` in place with the disposition of every finding: fixed
+`granville/docs/reviews/WP1.2-validation-1.md` in place with the disposition of every finding: fixed
 / rejected (why) / deferred (where tracked). Commit in logical chunks. Then prepend a
 `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the
 commits you just made) to the top of the review file you just edited, so the next stage
 can find them without being told.
 --
 
-**Status: done.** Dispositions in WP-B-1.md.
+**Status: done.** Dispositions in WP1.2-validation-1.md.
 
 ---
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-B-2.md`
+Report path: `granville/docs/reviews/WP1.2-validation-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-B-1.md` (now annotated with dispositions)
+Fresh review. Read `granville/docs/reviews/WP1.2-validation-1.md` (now annotated with dispositions)
 and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
 commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
 to the top of the review file; if that note is missing, they're the most recent commits
@@ -292,10 +308,10 @@ for regressions, and do one more adversarial pass of your own against
 `granville/docs/CRITICAL-REVIEW-2026-07.md` item D3 as if this were a first review.
 Report anything that doesn't hold up; if all dispositions verify and no new issues
 appear, say so plainly. Save your full findings verbatim to
-`granville/docs/reviews/WP-B-2.md`.
+`granville/docs/reviews/WP1.2-validation-2.md`.
 --
 
-**Status: done.** Round-2 dispositions recorded in WP-B-2.md.
+**Status: done.** Round-2 dispositions recorded in WP1.2-validation-2.md.
 
 ---
 
@@ -309,26 +325,27 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-B, round 2 — this is the last automated round before this goes to a
-human spec conversation, so be thorough. Read `granville/docs/reviews/WP-B-2.md` and the
-disposition history in `WP-B-1.md`. For each round-2 finding: independently verify
+Fix pass for WP1.2, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read `granville/docs/reviews/WP1.2-validation-2.md` and the
+disposition history in `WP1.2-validation-1.md`. For each round-2 finding: independently verify
 before changing anything; reproduce with a failing test or mark disputed with reasoning;
-fix confirmed findings with tests. Update `granville/docs/reviews/WP-B-2.md` in place
+fix confirmed findings with tests. Update `granville/docs/reviews/WP1.2-validation-2.md` in place
 with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
 --
 
-**Status: done — WP-B closed** (see WP-B-2.md dispositions).
+**Status: done — WP1.2 closed** (see WP1.2-validation-2.md dispositions).
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `WP-B-2.md` to a human
+**If round 2 still surfaces real, undisputed findings: stop. Bring `WP1.2-validation-2.md` to a human
 conversation rather than running a third round.**
 
 ---
 ---
 
-# WP-C · 1.4 Transport hardening
+# WP1.4 · Transport hardening
+<!-- workflow: priority=90; depends=none; closure=closed -->
 
 `independent — can start immediately` · D8
 
@@ -342,7 +359,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.4 / D8 in `src/Rpc/Orleans.Rpc.Transport.LiteNetLib/` and
+Implement WP1.4 / D8 in `src/Rpc/Orleans.Rpc.Transport.LiteNetLib/` and
 `.../Ruffles/`: (1) replace the `Task.Run` + `Task.Delay(15)` poll loop with
 event-driven receive (LiteNetLib supports this natively; match the pattern in Ruffles as
 closely as its API allows); (2) eliminate hot-path allocations — no `ToArray()` per
@@ -365,7 +382,7 @@ the RPC handshake — documented, stress test skipped for Ruffles.
 
 ## Stage 2 — Validate, round 1 (Opus 4.8, extended thinking)
 
-Report path: `granville/docs/reviews/WP-C-1.md`
+Report path: `granville/docs/reviews/WP1.4-validation-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D8. Adversarially review commits
@@ -380,7 +397,7 @@ suite under `test/Rpc/` including the new stress test repeatedly (at least 5 run
 for flakiness), and write at least two new tests that attempt to break the change (e.g.
 connection churn under load, peer identity collision from the same IP different ports).
 Report findings ranked by severity; do not fix anything unless I ask. Save your full
-findings verbatim to `granville/docs/reviews/WP-C-1.md`.
+findings verbatim to `granville/docs/reviews/WP1.4-validation-1.md`.
 --
 
 **Status: done.** Five findings (one real LOW-MEDIUM concurrency defect: torn read of
@@ -398,14 +415,14 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-C (transport hardening). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-C entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-C-1.md`. For each finding, in order of
+Fix pass for WP1.4 (transport hardening). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP1.4 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP1.4-validation-1.md`. For each finding, in order of
 severity: independently verify it before changing anything — the validator can be wrong;
 reproduce the failure (write the failing test, or for races, a repeated stress run that
 demonstrates it) or, if you cannot, mark it disputed in the review file with your
 reasoning and move on. Fix confirmed findings with tests. Update
-`granville/docs/reviews/WP-C-1.md` in place with the disposition of every finding: fixed
+`granville/docs/reviews/WP1.4-validation-1.md` in place with the disposition of every finding: fixed
 / rejected (why) / deferred (where tracked). Commit in logical chunks. Then prepend a
 `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the
 commits you just made) to the top of the review file you just edited, so the next stage
@@ -414,16 +431,16 @@ can find them without being told.
 
 **Status: done.** Fix commits `ad5e0f236`..`8f2958447`; all five findings confirmed and fixed
 with tests (Finding 2's suggested fix was itself corrected — `NetPeer` inherits endpoint-only
-`Equals`, so removal uses `ReferenceEquals`). Dispositions in WP-C-1.md.
+`Equals`, so removal uses `ReferenceEquals`). Dispositions in WP1.4-validation-1.md.
 
 ---
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-C-2.md`
+Report path: `granville/docs/reviews/WP1.4-validation-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-C-1.md` (now annotated with dispositions)
+Fresh review. Read `granville/docs/reviews/WP1.4-validation-1.md` (now annotated with dispositions)
 and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
 commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
 to the top of the review file; if that note is missing, they're the most recent commits
@@ -433,14 +450,14 @@ fail on the pre-fix commit; rejected items' reasoning holds; deferred items are 
 tracked. Then check the fixes themselves for regressions, and do one more field-by-field
 concurrency pass of your own as if this were a first review. Report anything that
 doesn't hold up; if all dispositions verify and no new issues appear, say so plainly.
-Save your full findings verbatim to `granville/docs/reviews/WP-C-2.md`.
+Save your full findings verbatim to `granville/docs/reviews/WP1.4-validation-2.md`.
 --
 
 **Status: done — clean.** All five round-1 dispositions verified (including pre-fix repro of
 Finding 1 and empirical confirmation that the `ReferenceEquals` correction was necessary). No
-new real issues; two non-blocking notes recorded in WP-C-2.md (pre-existing torn read of
+new real issues; two non-blocking notes recorded in WP1.4-validation-2.md (pre-existing torn read of
 `_netManager` in the client-mode send path, and two wording imprecisions in dispositions).
-**Stage 5 skipped — not needed. WP-C closed.**
+**Stage 5 skipped — not needed. WP1.4 closed.**
 
 ---
 
@@ -454,29 +471,30 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-C, round 2 — this is the last automated round before this goes to a
+Fix pass for WP1.4, round 2 — this is the last automated round before this goes to a
 human spec conversation, so be thorough, especially on any remaining concurrency
-finding. Read `granville/docs/reviews/WP-C-2.md` and the disposition history in
-`WP-C-1.md`. For each round-2 finding: independently verify before changing anything;
+finding. Read `granville/docs/reviews/WP1.4-validation-2.md` and the disposition history in
+`WP1.4-validation-1.md`. For each round-2 finding: independently verify before changing anything;
 reproduce with a failing test/stress run or mark disputed with reasoning; fix confirmed
-findings with tests. Update `granville/docs/reviews/WP-C-2.md` in place with
+findings with tests. Update `granville/docs/reviews/WP1.4-validation-2.md` in place with
 dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
 without being told.
 --
 
-**Status: skipped — not needed.** Round-2 re-validation came back clean; WP-C closed.
+**Status: skipped — not needed.** Round-2 re-validation came back clean; WP1.4 closed.
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `WP-C-2.md` to a human
+**If round 2 still surfaces real, undisputed findings: stop. Bring `WP1.4-validation-2.md` to a human
 conversation rather than running a third round.**
 
 ---
 ---
 
-# WP-D · 1.3 Reconnection
+# WP1.3 · Reconnection
+<!-- workflow: priority=120; depends=WP1.4; closure=closed -->
 
-`change-id: add-client-reconnection` · `after WP-C` · D4
+`change-id: add-client-reconnection` · `after WP1.4` · D4
 
 ## Stage 1 — Implement (Fable 5, high effort)
 
@@ -488,7 +506,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.3 / D4: connection resilience for Granville RPC clients. OpenSpec
+Implement WP1.3 / D4: connection resilience for Granville RPC clients. OpenSpec
 proposal first (`change-id: add-client-reconnection`) defining semantics precisely:
 reconnect with exponential backoff + jitter; fate of in-flight requests (fail-fast vs
 retry — pick fail-fast with a clear exception type, document why);
@@ -548,8 +566,8 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-D (`add-client-reconnection`). The change is already archived, so read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-D entry and the fix loop), the
+Fix pass for WP1.3 (`add-client-reconnection`). The change is already archived, so read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP1.3 entry and the fix loop), the
 archived OpenSpec change `openspec/changes/archive/2026-07-10-add-client-reconnection/`
 plus the published spec `openspec/specs/rpc-client-resilience/spec.md`, and the
 validator report at
@@ -574,7 +592,7 @@ without being told.
 **Status: done.** Fix commits `e1dd8ef82`..`d6c2eddff` (report committed first as
 `5ccc9d475`, dispositions as `edb08c9a1`). H1, H2, M1–M4, L1–L3, L5, L6 fixed — the three
 adversarial tests committed green plus new `ReconnectionPolicyUnitTests` (option validation,
-backoff NaN saturation, stale-zone pruning); H3+L4 deferred to ROADMAP 1.8 (spec requirement
+backoff NaN saturation, stale-zone pruning); H3+L4 deferred to WP1.8 (spec requirement
 struck until the streaming path is wired); M5/M6 deferred to new ROADMAP 1.3b. Post-fix:
 Orleans.Rpc.Tests 110 passed / 1 pre-existing skip; Security 12/12. Dispositions inline in
 validation-1.md.
@@ -622,7 +640,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-D, round 2 — this is the last automated round before this goes to a
+Fix pass for WP1.3, round 2 — this is the last automated round before this goes to a
 human spec conversation, so be thorough. Read
 `openspec/changes/archive/2026-07-10-add-client-reconnection/reviews/validation-2.md`
 and the disposition history in `validation-1.md` (same directory). The validation-2
@@ -648,7 +666,8 @@ conversation rather than running a third round.**
 ---
 ---
 
-# WP-E · 1.5 Turn-based execution + lifecycle + eviction
+# WP1.5 · Turn-based execution + lifecycle + eviction
+<!-- workflow: priority=120; depends=WP1.1; closure=closed -->
 
 `change-id: add-activation-semantics` · D5
 
@@ -662,7 +681,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.5 / D5. OpenSpec proposal (`change-id: add-activation-semantics`)
+Implement WP1.5 / D5. OpenSpec proposal (`change-id: add-activation-semantics`)
 covering: (1) per-activation serial execution — requests to one grain activation execute
 one turn at a time (lightweight work-queue per activation in
 `RpcCatalog`/`SimpleRpcGrainContext`, `src/Rpc/Orleans.Rpc.Server/`), with `[Reentrant]`
@@ -678,7 +697,7 @@ load.
 --
 
 **Status: done.** Commits `45739741a`..`593f4d1ef`. Consumer guide:
-`src/Rpc/docs/ACTIVATION-SEMANTICS.md`; ROADMAP 1.5 marked done, 1.2b test-timing item closed.
+`src/Rpc/docs/ACTIVATION-SEMANTICS.md`; WP1.5 marked done, 1.2b test-timing item closed.
 
 ---
 
@@ -716,8 +735,8 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-E (`add-activation-semantics`). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-E entry and the fix loop), the
+Fix pass for WP1.5 (`add-activation-semantics`). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP1.5 entry and the fix loop), the
 OpenSpec change `openspec/changes/add-activation-semantics/`, and the validator report
 at `openspec/changes/add-activation-semantics/reviews/validation-1.md`. For each
 finding, in order of severity: independently verify it before changing anything — the
@@ -772,7 +791,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-E, round 2 — this is the last automated round before this goes to a
+Fix pass for WP1.5, round 2 — this is the last automated round before this goes to a
 human spec conversation, so be thorough, especially on any remaining concurrency
 finding. Read `openspec/changes/add-activation-semantics/reviews/validation-2.md` and
 the disposition history in `validation-1.md`. For each round-2 finding: independently
@@ -786,7 +805,7 @@ without being told.
 
 **Status: done.** Fix commits `4173c7b62`..`49f9827ec` (V2-1 confirmed and fixed — the
 deactivation hook is now awaited unboundedly past the budget, like the drain; F3 latent note
-hardened); dispositions recorded in `239095aba`. **WP-E closed** — the change under
+hardened); dispositions recorded in `239095aba`. **WP1.5 closed** — the change under
 `openspec/changes/add-activation-semantics/` is ready to `openspec archive`.
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -795,7 +814,8 @@ conversation rather than running a third round.**
 ---
 ---
 
-# WP-F · 1.6 De-Shooter the framework
+# WP1.6 · De-Shooter the framework
+<!-- workflow: priority=80; depends=none; closure=closed -->
 
 `independent — do early` · D6
 
@@ -809,7 +829,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.6 / D6: remove all `Shooter.*` knowledge from `/src/Rpc/`. Known
+Implement WP1.6 / D6: remove all `Shooter.*` knowledge from `/src/Rpc/`. Known
 sites: `RpcServer.HandleHandshake` reflectively probing
 `Shooter.ActionServer.Simulation.IWorldSimulation` for zone id; convention fallbacks in
 `OutsideRpcClient` (~line 888) and `RpcGrainReferenceRuntime.Cast` (~line 199) — grep
@@ -843,9 +863,9 @@ runtime not installed here; unrelated to this change).
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)
 
-Report path: `granville/docs/reviews/WP-F-1.md`
+Report path: `granville/docs/reviews/WP1.6-validation-1.md`
 
-Report path: `granville/docs/reviews/WP-F-1.md`
+Report path: `granville/docs/reviews/WP1.6-validation-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D6. Adversarially review commits
@@ -858,7 +878,7 @@ correctness bugs, remaining sync-over-async in the multiplexer, and missing test
 coverage for `IZoneProvider`. Build the solution, run the test suite under `test/Rpc/`,
 and write at least two new tests that attempt to break the change. Report findings
 ranked by severity; do not fix anything unless I ask. Save your full findings verbatim
-to `granville/docs/reviews/WP-F-1.md`.
+to `granville/docs/reviews/WP1.6-validation-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -867,7 +887,7 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 `test/Rpc` suite, 124/125 with 4 new multiplexer tests added); found 1 HIGH pre-existing bug
 (`RpcClientMultiplexer` can never actually connect — no transport ever selected) plus 2 MEDIUM
 scope gaps (typed-key `GetGrainAsync` overloads missing; multiplexer had zero test coverage) —
-findings in `granville/docs/reviews/WP-F-1.md`. **Update:** after .NET 8/9 SDKs were installed,
+findings in `granville/docs/reviews/WP1.6-validation-1.md`. **Update:** after .NET 8/9 SDKs were installed,
 Shooter.Silo/AppHost built and a live Silo→ActionServer→Bot run directly confirmed zone assignment
 end to end through the rewritten `IZoneAwareRpcServer` handshake path (see report). Proceeding to
 Stage 3.
@@ -884,13 +904,13 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-F (de-Shooter the framework). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-F entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-F-1.md`. For each finding, in order of
+Fix pass for WP1.6 (de-Shooter the framework). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP1.6 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP1.6-validation-1.md`. For each finding, in order of
 severity: independently verify it before changing anything — the validator can be wrong;
 reproduce the failure (write the failing test) or, if you cannot, mark it disputed in
 the review file with your reasoning and move on. Fix confirmed findings with tests.
-Update `granville/docs/reviews/WP-F-1.md` in place with the disposition of every
+Update `granville/docs/reviews/WP1.6-validation-1.md` in place with the disposition of every
 finding: fixed / rejected (why) / deferred (where tracked). Commit in logical chunks.
 Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
 SHAs of the commits you just made) to the top of the review file you just edited, so the
@@ -906,16 +926,16 @@ it (missing → actionable error), and a new test drives a real connect + round-
 live LiteNetLib server. F2 fixed (`GetGrainAsync` for all five typed-key shapes), F3 fixed
 (multiplexer coverage 0 → 5 tests), F4 fixed (stale `ShooterZoneDetectionStrategy` doc snippets),
 F6 fixed (`IAsyncDisposable`), F5 informational/no action. Suite: 125 passed, 1 pre-existing skip,
-0 failed. Dispositions in `granville/docs/reviews/WP-F-1.md`.
+0 failed. Dispositions in `granville/docs/reviews/WP1.6-validation-1.md`.
 
 ---
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-F-2.md`
+Report path: `granville/docs/reviews/WP1.6-validation-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-F-1.md` (now annotated with dispositions)
+Fresh review. Read `granville/docs/reviews/WP1.6-validation-1.md` (now annotated with dispositions)
 and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
 commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
 to the top of the review file; if that note is missing, they're the most recent commits
@@ -925,11 +945,11 @@ reasoning holds; deferred items are actually tracked. Then check the fixes thems
 for regressions, re-run the Shooter zone-routing check, and do one more adversarial pass
 as if this were a first review. Report anything that doesn't hold up; if all
 dispositions verify and no new issues appear, say so plainly. Save your full findings
-verbatim to `granville/docs/reviews/WP-F-2.md`.
+verbatim to `granville/docs/reviews/WP1.6-validation-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** All six WP-F-1 dispositions verify (F1/F2 tests confirmed to fail on pre-fix code via surgical reversion); zone routing reproduces end to end; one MEDIUM new finding (N1: fix ships only in source — Artifacts feed still has the pre-fix multiplexer under the same version 9.1.2.203) plus four LOW/INFO residuals — Stage 5 warranted.
+**Status: done.** All six WP1.6-validation-1 dispositions verify (F1/F2 tests confirmed to fail on pre-fix code via surgical reversion); zone routing reproduces end to end; one MEDIUM new finding (N1: fix ships only in source — Artifacts feed still has the pre-fix multiplexer under the same version 9.1.2.203) plus four LOW/INFO residuals — Stage 5 warranted.
 
 ---
 
@@ -943,11 +963,11 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-F, round 2 — this is the last automated round before this goes to a
-human spec conversation, so be thorough. Read `granville/docs/reviews/WP-F-2.md` and the
-disposition history in `WP-F-1.md`. For each round-2 finding: independently verify
+Fix pass for WP1.6, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read `granville/docs/reviews/WP1.6-validation-2.md` and the
+disposition history in `WP1.6-validation-1.md`. For each round-2 finding: independently verify
 before changing anything; reproduce with a failing test or mark disputed with reasoning;
-fix confirmed findings with tests. Update `granville/docs/reviews/WP-F-2.md` in place
+fix confirmed findings with tests. Update `granville/docs/reviews/WP1.6-validation-2.md` in place
 with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -955,15 +975,16 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** All five WP-F-2 findings fixed, none disputed or deferred (559a6c4ef..b8681fec8): packages rebuilt as 9.1.2.204 so the multiplexer fix actually ships (N1); N2's bot-HTTPS failure root-caused past the review to a real AppHost bug (generic-host Bot never got DOTNET_ENVIRONMENT, so its dev-cert bypass never activated) and fixed — the full four-zone AppHost run including the bot handshake now reproduces; async counterparts added for the untyped GetGrain shapes with an unscoped guard (N3); ConfigureClient validated at construction (N4); dead IServiceProvider removed — breaking ctor change (N5). test/Rpc 128 passed / 1 skipped / 0 failed, each new guard confirmed to fail on pre-fix code. Three design questions left for the human spec conversation (see WP-F-2.md's closing section).
+**Status: done.** All five WP1.6-validation-2 findings fixed, none disputed or deferred (559a6c4ef..b8681fec8): packages rebuilt as 9.1.2.204 so the multiplexer fix actually ships (N1); N2's bot-HTTPS failure root-caused past the review to a real AppHost bug (generic-host Bot never got DOTNET_ENVIRONMENT, so its dev-cert bypass never activated) and fixed — the full four-zone AppHost run including the bot handshake now reproduces; async counterparts added for the untyped GetGrain shapes with an unscoped guard (N3); ConfigureClient validated at construction (N4); dead IServiceProvider removed — breaking ctor change (N5). test/Rpc 128 passed / 1 skipped / 0 failed, each new guard confirmed to fail on pre-fix code. Three design questions left for the human spec conversation (see WP1.6-validation-2.md's closing section).
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `WP-F-2.md` to a human
+**If round 2 still surfaces real, undisputed findings: stop. Bring `WP1.6-validation-2.md` to a human
 conversation rather than running a third round.**
 
 ---
 ---
 
-# WP-G · 2.1 UnsafeAccessor fork-exit spike
+# WP2.1 · UnsafeAccessor fork-exit spike
+<!-- workflow: priority=130; depends=WP1.1; closure=closed -->
 
 `research spike — no production code` · D10
 
@@ -973,8 +994,8 @@ conversation rather than running a third round.**
 Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
 `CLAUDE.md` first.
 
-Research spike, ROADMAP 2.1 / D10 — no production code. Question: can Granville RPC's
-remaining Orleans-internal access (post-WP-A surface; enumerate it first by grepping
+Research spike, WP2.1 / D10 — no production code. Question: can Granville RPC's
+remaining Orleans-internal access (post-WP1.1 surface; enumerate it first by grepping
 `src/Rpc/` for the types listed in D10/the fork-machinery analysis:
 `GrainReferenceShared`, `GrainReferenceActivator`, `GrainReferenceRuntime`,
 `MessageFactory`, `CodecProvider`, `SerializerSessionPool`, `IRuntimeClient`,
@@ -1003,7 +1024,7 @@ This is a sanity read, not an adversarial review: confirm the prototype actually
 compiles and runs as claimed, check the go/no-go recommendation isn't overclaiming (e.g.
 claiming a TFM or runtime capability that doesn't actually exist yet, or glossing over
 an API that turned out unreachable), and confirm the effort estimate for the migration
-outline is plausible given what WP-K (build machinery consolidation) and WP-H (Orleans
+outline is plausible given what WP3.3 (build machinery consolidation) and WP2.2-2.3 (Orleans
 10 bump) will need to do with this result. Report plainly: does the doc's conclusion
 hold up? No file output needed — a direct response is fine unless you find something
 worth recording, in which case append it to `granville/docs/FORK-EXIT-SPIKE.md` under a
@@ -1012,7 +1033,7 @@ worth recording, in which case append it to `granville/docs/FORK-EXIT-SPIKE.md` 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**Status: done.** GO verdict holds — probe re-run reproduces the full Appendix A matrix green and no capability is overclaimed; recorded three qualifications in `FORK-EXIT-SPIKE.md` § Sanity-check notes (probe covers only Orleans.Core, not Orleans.Runtime; the 2–4 d "package flip" step is WP-K's scope, not additive; WP-H's fork-merge plan conflicts with the recommended de-internalize-first sequencing and fork-exit doesn't remove the ArcBuffer break surface).
+**Status: done.** GO verdict holds — probe re-run reproduces the full Appendix A matrix green and no capability is overclaimed; recorded three qualifications in `FORK-EXIT-SPIKE.md` § Sanity-check notes (probe covers only Orleans.Core, not Orleans.Runtime; the 2–4 d "package flip" step is WP3.3's scope, not additive; WP2.2-2.3's fork-merge plan conflicts with the recommended de-internalize-first sequencing and fork-exit doesn't remove the ArcBuffer break surface).
 
 *(No fix/re-validate rounds for this package — it's a research deliverable, not shipped code. If
 the sanity check disagrees with the conclusion, resolve it directly with the human rather than
@@ -1021,9 +1042,10 @@ looping.)*
 ---
 ---
 
-# WP-R · 2.1b Fork exit — de-internalize Orleans access (net10.0-only)
+# WP2.1b · Fork exit — de-internalize Orleans access (net10.0-only)
+<!-- workflow: priority=20; depends=WP1.8; closure=closed -->
 
-`change-id: exit-orleans-fork` · `after WP-P; before WP-H` · D10, D11 · added 2026-07-11
+`change-id: exit-orleans-fork` · `after WP1.8; before WP2.2-2.3` · D10, D11 · added 2026-07-11
 
 ## Stage 1 — Implement (Fable 5, high effort)
 
@@ -1035,7 +1057,7 @@ Orleans; prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical ch
 with conventional messages. Definition of done: code + tests passing + a short summary
 of what changed and what you verified.
 
-Implement ROADMAP 2.1b: exit the Orleans fork. Make `src/Rpc/` build and run against
+Implement WP2.1b: exit the Orleans fork. Make `src/Rpc/` build and run against
 stock `Microsoft.Orleans.*` 9.1.2 NuGet packages from nuget.org, per the GO plan in
 FORK-EXIT-SPIKE.md. Decisions already made (2026-07-11): target **net10.0 only** — do
 NOT multi-target net8.0 and do NOT write reflection fallbacks; `[UnsafeAccessorType]`
@@ -1056,7 +1078,7 @@ reimplement `RpcManifestProvider` from public `IGrainPropertiesProvider` /
 Orleans' internal service defaults: delete or replace each on public APIs — do not
 blanket-register internal types via reflection. (4) Eliminate the remaining
 accessor-impossible internals: `InterfaceToImplementationMappingCache` (nested struct)
-and internal `AsyncEnumerable<T>` (closed generic) — coordinate with what WP-P already
+and internal `AsyncEnumerable<T>` (closed generic) — coordinate with what WP1.8 already
 reworked; the streaming path should no longer need either (use own types or
 `System.Threading.Channels`). (5) Add one small `OrleansInternals` static class using
 `[UnsafeAccessorType]` for the irreducible remainder — `RuntimeContext`
@@ -1067,15 +1089,15 @@ eliminating an access over shimming it (e.g. replace the `GrainReference.Runtime
 identity check with `reference is RpcGrainReference`). (6) Flip `src/Rpc/` and
 `test/Rpc/` package/project references to stock `Microsoft.Orleans.*` 9.1.2 and prove
 it: the full `test/Rpc/` suite green against stock packages. Do NOT delete the fork
-build machinery, shims, or repoint samples — that is ROADMAP 3.3 (WP-K) scope; the
-forked build must keep working until WP-K retires it. Budget guide: ~6–9 focused days
-per the spike (WP-K overlap removed); if the DI audit or a reimplementation balloons
+build machinery, shims, or repoint samples — that is WP3.3 (WP3.3) scope; the
+forked build must keep working until WP3.3 retires it. Budget guide: ~6–9 focused days
+per the spike (WP3.3 overlap removed); if the DI audit or a reimplementation balloons
 well past that, stop and write up why instead of forcing it. Gate, implement, test.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**Status: done.** `src/Rpc`+`test/Rpc` build and pass against stock `Microsoft.Orleans.*` 9.1.2 from nuget.org, net10.0-only, zero IVT (suite 126 passed / 1 skipped on both flavors — the 2 reconnection failures are pre-existing env-timing failures on unmodified main): probe extended first (`GetLocalVersion` + Orleans.Runtime ALC row now ✅ against 9.1.2 and 10.2.1); P1 reimplemented on public APIs; all ~20 internal DI registrations deleted/replaced (one deletion — `DefaultGrainTypeOptionsProvider` — turned out load-bearing for handshake contract validation and became the RPC-owned `RpcClientGrainTypeOptionsProvider`, caught by the suite); mapping cache + `AsyncEnumerable<T>` replaced with own types; `OrleansInternals` (`RuntimeContext` accessors) + loud startup self-check; fork pipeline retained via `-p:UseGranvilleOrleans=true` (packaging verified to scratch — do NOT rebuild the `9.1.2.204` feed packages until WP-K bumps the revision and the Shooter TFM, since Granville.Rpc assets are now net10.0-only). Commits `404b33974`..`f69d4bf01` + docs; change `exit-orleans-fork` validated `--strict`.
+**Status: done.** `src/Rpc`+`test/Rpc` build and pass against stock `Microsoft.Orleans.*` 9.1.2 from nuget.org, net10.0-only, zero IVT (suite 126 passed / 1 skipped on both flavors — the 2 reconnection failures are pre-existing env-timing failures on unmodified main): probe extended first (`GetLocalVersion` + Orleans.Runtime ALC row now ✅ against 9.1.2 and 10.2.1); P1 reimplemented on public APIs; all ~20 internal DI registrations deleted/replaced (one deletion — `DefaultGrainTypeOptionsProvider` — turned out load-bearing for handshake contract validation and became the RPC-owned `RpcClientGrainTypeOptionsProvider`, caught by the suite); mapping cache + `AsyncEnumerable<T>` replaced with own types; `OrleansInternals` (`RuntimeContext` accessors) + loud startup self-check; fork pipeline retained via `-p:UseGranvilleOrleans=true` (packaging verified to scratch — do NOT rebuild the `9.1.2.204` feed packages until WP3.3 bumps the revision and the Shooter TFM, since Granville.Rpc assets are now net10.0-only). Commits `404b33974`..`f69d4bf01` + docs; change `exit-orleans-fork` validated `--strict`.
 
 ---
 
@@ -1084,7 +1106,7 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 Report path: `openspec/changes/exit-orleans-fork/reviews/validation-1.md`
 
 --
-Adversarial review of the fork-exit implementation (WP-R / ROADMAP 2.1b, OpenSpec change
+Adversarial review of the fork-exit implementation (WP2.1b, OpenSpec change
 `exit-orleans-fork`). Read the change, `granville/docs/FORK-EXIT-SPIKE.md` (including
 its Sanity-check notes), and the implementation commits (find them via
 `git log --oneline`). Verify claims, don't trust them: (1) run a Roslyn
@@ -1119,7 +1141,7 @@ Constraints: Granville RPC uses keyed DI ("rpc"); net10.0-only (no net8 fallback
 prefer PowerShell scripts (`#!/usr/bin/env pwsh`); commit in logical chunks with
 conventional messages.
 
-Fix pass for WP-R (fork exit, OpenSpec change `exit-orleans-fork`). Read the change and
+Fix pass for WP2.1b (fork exit, OpenSpec change `exit-orleans-fork`). Read the change and
 the validator report at `openspec/changes/exit-orleans-fork/reviews/validation-1.md`.
 For each finding, in order of severity: independently verify it before changing
 anything; reproduce the failure or, if you cannot, mark it disputed in the review file
@@ -1134,7 +1156,7 @@ stage can find them without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**Status: done.** All 11 findings independently re-verified (F1/F2/F9 reproduced with a live repro, none disputed) and dispositioned in `validation-1.md` (fix commits `6fa13e4b2..694e30331`): F1 fixed per the addendum — keyed ("rpc") `GrainReferenceActivator` binds every resolvable interface, no name heuristics, coexistence = keyed-DI boundary (kills F4's hijack vectors too); F2 = explicit unsupported-with-clear-error codec (choice recorded for WP-P in design D-13); F3 = stock packs get `-stock` suffix; F5/F6/F7/F8 fixed; F9/F10/F11 recorded; 6 regression tests added (incl. a deliberately non-"Rpc"-named grain); stock gate 132 passed / 2 known-flaky / 1 skipped of 135 + Security 12/12, fork flavor compiles.
+**Status: done.** All 11 findings independently re-verified (F1/F2/F9 reproduced with a live repro, none disputed) and dispositioned in `validation-1.md` (fix commits `6fa13e4b2..694e30331`): F1 fixed per the addendum — keyed ("rpc") `GrainReferenceActivator` binds every resolvable interface, no name heuristics, coexistence = keyed-DI boundary (kills F4's hijack vectors too); F2 = explicit unsupported-with-clear-error codec (choice recorded for WP1.8 in design D-13); F3 = stock packs get `-stock` suffix; F5/F6/F7/F8 fixed; F9/F10/F11 recorded; 6 regression tests added (incl. a deliberately non-"Rpc"-named grain); stock gate 132 passed / 2 known-flaky / 1 skipped of 135 + Security 12/12, fork flavor compiles.
 
 ---
 
@@ -1169,7 +1191,7 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 Read `granville/ROADMAP.md`, `granville/docs/FORK-EXIT-SPIKE.md`, and `CLAUDE.md` first.
 Constraints: keyed DI ("rpc"); net10.0-only; conventional commits.
 
-Fix pass for WP-R, round 2 — the last automated round before this goes to a human spec
+Fix pass for WP2.1b, round 2 — the last automated round before this goes to a human spec
 conversation, so be thorough. Read
 `openspec/changes/exit-orleans-fork/reviews/validation-2.md` and the disposition
 history in `validation-1.md`. For each round-2 finding: independently verify before
@@ -1181,18 +1203,35 @@ against stock packages. Commit in logical chunks. Then prepend a
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**Status: done.** All four round-2 findings independently confirmed (none disputed) and closed, dispositions in `validation-2.md` (fix commits `0f4bf7637..b1a23ed4b`): G1 = executable guard `granville/scripts/check-sample-tfm.ps1` fail-fasts `build-granville-rpc-packages.ps1` (before feed deletion) and `build-all-granville.ps1` (before the bump mutates anything) while a Granville.Rpc-consuming sample targets below net10.0 — option (b), preserving WP-K's sequencing, `-SkipSampleTfmCheck` to override, verified `-BumpRevision` now changes nothing; G2 = D-14 + `Directory.Build.props` comment + validation-1 F3 row corrected (both flavors are net10.0-only, differing only in Orleans dep closure); G3 = WP-B → WP-P/ROADMAP P.1; G4 = obligations pushed into the WP-K/WP-P/WP-M prompt bodies + tasks.md §9; Part-4 throw-site comment adopted. Final gate green: stock suite 134 passed / 0 failed / 1 skipped of 135 + Security 12/12; `openspec validate --strict` passes. No undisputed findings remain open — WP-R is ready for the human spec conversation.
+**Status: done.** All four round-2 findings independently confirmed (none disputed) and closed, dispositions in `validation-2.md` (fix commits `0f4bf7637..b1a23ed4b`): G1 = executable guard `granville/scripts/check-sample-tfm.ps1` fail-fasts `build-granville-rpc-packages.ps1` (before feed deletion) and `build-all-granville.ps1` (before the bump mutates anything) while a Granville.Rpc-consuming sample targets below net10.0 — option (b), preserving WP3.3's sequencing, `-SkipSampleTfmCheck` to override, verified `-BumpRevision` now changes nothing; G2 = D-14 + `Directory.Build.props` comment + validation-1 F3 row corrected (both flavors are net10.0-only, differing only in Orleans dep closure); G3 = WP1.2 → WP1.8/ROADMAP P.1; G4 = obligations pushed into the WP3.3/WP1.8/WP4.1 prompt bodies + tasks.md §9; Part-4 throw-site comment adopted. Final gate green: stock suite 134 passed / 0 failed / 1 skipped of 135 + Security 12/12; `openspec validate --strict` passes. No undisputed findings remain open — WP2.1b is ready for the human spec conversation.
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
-conversation. Regardless of outcome, WP-K (machinery deletion) and WP-H (10.2.x bump) must not
-start until WP-R is closed.**
+## Stage 6 — Final verification (Opus 4.8, extended thinking) — only if Stage 5 ran
+
+--
+Fresh final verification of WP2.1b. Read `openspec/changes/exit-orleans-fork/reviews/validation-2.md`
+and the Stage 5 `Fix commits:` range. Verify every disposition against tests/evidence, rerun the
+stock RPC and Security gates plus the sample-TFM fail-fast check, and inspect only the final-fix
+diff for regressions. Do not fix anything. Record the result in `validation-2.md`; if clean, state
+that WP2.1b is validated and ready for the human closure/archive decision. If anything fails, stop
+the automated loop and request a human spec decision.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**Status: done.** WP2.1b final verification passed: all Stage 5 dispositions hold, stock RPC is 134/0/1 and Security is 12/12, the sample-TFM guard fails safely before mutation, and it is ready for human closure/archive decision.
+
+**If final verification fails: stop. Bring `validation-2.md` to a human
+conversation. Regardless of outcome, WP3.3 (machinery deletion) and WP2.2-2.3 (10.2.x bump) must not
+start until WP2.1b is closed.**
 
 ---
 ---
 
-# WP-H · 2.2–2.3 Orleans 10.2.x dependency bump (post-fork-exit)
+# WP2.2-2.3 · Orleans 10.2.x dependency bump (post-fork-exit)
+<!-- workflow: priority=40; depends=WP2.1b; closure=closed -->
 
-`change-id: upgrade-orleans-10 (existing)` · `after WP-R` · D12 · rewritten 2026-07-11 (was a fork merge; WP-R makes it a dependency upgrade)
+`change-id: upgrade-orleans-10 (existing)` · `after WP2.1b` · D12 · rewritten 2026-07-11 (was a fork merge; WP2.1b makes it a dependency upgrade)
 
 ## Stage 1 — Implement (Fable 5, high effort)
 
@@ -1204,7 +1243,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Prereq: WP-R (fork exit) is closed — `src/Rpc/` builds and tests green against stock
+Prereq: WP2.1b (fork exit) is closed — `src/Rpc/` builds and tests green against stock
 `Microsoft.Orleans.*` 9.1.2 packages. Execute the Orleans 10 upgrade as a **dependency
 bump, NOT a fork merge**. An OpenSpec change `upgrade-orleans-10` already exists under
 `openspec/changes/` but predates the fork exit — reconcile it first: rewrite its tasks
@@ -1247,7 +1286,6 @@ to `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 **Status: done.** Scoped stock 10.2.1 gates pass (194 RPC, 12 Security, canary green), but the executable `test/Rpc` integration harness has a runtime `TypeLoadException`; findings are in `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
-
 ---
 
 ## Stage 3 — Fix pass, round 1 (Opus 4.8, 1M context, extended thinking) — only if Stage 2 found real issues
@@ -1260,8 +1298,8 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-H (Orleans 10.2.x bump, branch `orleans-10-upgrade`). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-H entry and the fix loop), the
+Fix pass for WP2.2-2.3 (Orleans 10.2.x bump, branch `orleans-10-upgrade`). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP2.2-2.3 entry and the fix loop), the
 OpenSpec change `openspec/changes/upgrade-orleans-10/`, and the validator report at
 `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`. For each finding, in
 order of severity: independently verify it before changing anything; reproduce the
@@ -1315,7 +1353,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-H, round 2, branch `orleans-10-upgrade` — this is the last automated
+Fix pass for WP2.2-2.3, round 2, branch `orleans-10-upgrade` — this is the last automated
 round before this goes to a human spec conversation, so be thorough. Read
 `openspec/changes/upgrade-orleans-10/reviews/validation-2.md` and the disposition
 history in `validation-1.md`. For each round-2 finding: independently verify before
@@ -1328,16 +1366,33 @@ just edited, so the next stage can find them without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
+**Status: skipped — not needed.** Validation round 2 came back clean; no round-2 fix pass required.
+
+## Stage 6 — Final verification (Sonnet 5, fast triage) — only if Stage 5 ran
+
+--
+Fresh final verification of WP2.2-2.3. Read `openspec/changes/upgrade-orleans-10/reviews/validation-2.md`
+and its Stage 5 `Fix commits:` range. Verify all dispositions, rerun the probe canary and stock RPC
+and Security gates, and inspect the final-fix diff for regressions or renewed fork/internal access.
+Do not fix anything. Record the result in `validation-2.md`; a failure requires a human spec
+decision, while a clean result is only ready for human branch approval, not authorization to merge.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**Status: skipped — not needed.** Stage 5 did not run.
+**If final verification fails: stop. Bring `validation-2.md` to a human
 conversation (this is a major-version bump — do not merge to main until the human has reviewed the
 branch regardless of automated-round outcome).**
 
 ---
 ---
 
-# WP-I · 2.4 DI coexistence cleanup
+# WP2.4 · DI coexistence cleanup
+<!-- workflow: priority=50; depends=WP1.1; closure=pending -->
 
-`after WP-A` · D7
+`after WP1.1` · D7
 
 ## Stage 1 — Implement (Opus 4.8, extended thinking)
 
@@ -1349,7 +1404,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 2.4 / D7. Today RPC registers services both keyed ("rpc") and unkeyed,
+Implement WP2.4 / D7. Today RPC registers services both keyed ("rpc") and unkeyed,
 and correctness depends on registration order relative to Orleans
 (`src/Rpc/docs/Differences-from-Orleans.md` documents the overwrite behavior;
 `src/Rpc/docs/reference/ORLEANS-COUPLING-FRAGILITY.md` documents the fragility). Change
@@ -1365,13 +1420,13 @@ resolve the correct services.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** Keyed-only defaults, explicit standalone APIs, typed accessors, and registration-order coverage are implemented.
+**Status: done.** Commits: `0a6322b35..792ab79f0` — keyed-only defaults, explicit standalone APIs, typed accessors, and registration-order coverage are implemented.
 
 ---
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)
 
-Report path: `granville/docs/reviews/WP-I-1.md`
+Report path: `granville/docs/reviews/WP2.4-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D7. Adversarially review commits
@@ -1383,7 +1438,7 @@ or standalone mode toggled mid-lifetime). Confirm the startup diagnostic actuall
 on ambiguous registration and confirm it does NOT false-positive on the three documented
 supported orders. Build the solution, run the test suite under `test/Rpc/`. Report
 findings ranked by severity; do not fix anything unless I ask. Save your full findings
-verbatim to `granville/docs/reviews/WP-I-1.md`.
+verbatim to `granville/docs/reviews/WP2.4-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1401,12 +1456,12 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-I (DI coexistence cleanup). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-I entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-I-1.md`. For each finding, in order of
+Fix pass for WP2.4 (DI coexistence cleanup). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP2.4 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP2.4-1.md`. For each finding, in order of
 severity: independently verify it before changing anything; reproduce the failure (write
 the failing test) or mark it disputed in the review file with your reasoning. Fix
-confirmed findings with tests. Update `granville/docs/reviews/WP-I-1.md` in place with
+confirmed findings with tests. Update `granville/docs/reviews/WP2.4-1.md` in place with
 the disposition of every finding. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -1415,14 +1470,15 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: skipped — not needed.** Stage 2 confirmed no real D7 issues (only the known-flaky reconnection tests).
 ---
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-I-2.md`
+Report path: `granville/docs/reviews/WP2.4-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-I-1.md` (now annotated with dispositions)
+Fresh review. Read `granville/docs/reviews/WP2.4-1.md` (now annotated with dispositions)
 and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
 commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
 to the top of the review file; if that note is missing, they're the most recent commits
@@ -1430,10 +1486,12 @@ made since the prior review). For each original finding, verify the claimed disp
 holds, check for regressions, and try one more DI registration-order combination of your
 own as if this were a first review. Report anything that doesn't hold up; if all
 dispositions verify and no new issues appear, say so plainly. Save your full findings
-verbatim to `granville/docs/reviews/WP-I-2.md`.
+verbatim to `granville/docs/reviews/WP2.4-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+
+**Status: skipped — not needed.** Stage 3 did not run.
 
 ---
 
@@ -1447,11 +1505,11 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-I, round 2 — this is the last automated round before this goes to a
-human spec conversation, so be thorough. Read `granville/docs/reviews/WP-I-2.md` and the
-disposition history in `WP-I-1.md`. For each round-2 finding: independently verify
+Fix pass for WP2.4, round 2 — this is the last automated round before this goes to a
+human spec conversation, so be thorough. Read `granville/docs/reviews/WP2.4-2.md` and the
+disposition history in `WP2.4-1.md`. For each round-2 finding: independently verify
 before changing anything; reproduce with a failing test or mark disputed with reasoning;
-fix confirmed findings with tests. Update `granville/docs/reviews/WP-I-2.md` in place
+fix confirmed findings with tests. Update `granville/docs/reviews/WP2.4-2.md` in place
 with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -1460,13 +1518,30 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `WP-I-2.md` to a human
+**Status: skipped — not needed.** Stage 4 did not run.
+
+## Stage 6 — Final verification (Sonnet 5) — only if Stage 5 ran
+
+--
+Fresh final verification of WP2.4. Read `granville/docs/reviews/WP2.4-2.md` and its Stage 5
+`Fix commits:` range. Verify all dispositions and regression tests, rerun the DI registration-order
+matrix, and inspect the final-fix diff. Do not fix anything. Record the result in WP2.4-2.md; any
+failure stops the automated loop for a human design decision.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**Status: skipped — not needed.** Stage 5 did not run.
+
+**If final verification fails: stop. Bring `WP2.4-2.md` to a human
 conversation rather than running a third round.**
 
 ---
 ---
 
-# WP-J · 3.1–3.2 HelloRpc + one-command bootstrap
+# WP3.1-3.2 · HelloRpc + one-command bootstrap
+<!-- workflow: priority=60; depends=WP1.9; closure=pending -->
 
 ## Stage 1 — Implement (Sonnet 5, medium thinking)
 
@@ -1478,7 +1553,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 3.1–3.2. (1) Create `granville/samples/HelloRpc/` — server + client
+Implement WP3.1-3.2. (1) Create `granville/samples/HelloRpc/` — server + client
 console apps, under 300 LOC total, demonstrating: a reliable RPC call, an
 unreliable-attributed method, an observer callback, and clean shutdown; heavily
 commented as the project's front-door sample; wire it into the samples solution. (2)
@@ -1492,13 +1567,13 @@ Aspire workload) in the README it prints.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** HelloRpc, tolerant package bootstrap, and clean-clone smoke verification complete.
+**Status: done.** Commits `3e4af1f7d..d484524ba`. HelloRpc, tolerant package bootstrap, and clean-clone smoke verification complete.
 
 ---
 
 ## Stage 2 — Validate, round 1 (Sonnet 5, fresh session, newcomer simulation)
 
-Report path: `granville/docs/reviews/WP-J-1.md`
+Report path: `granville/docs/reviews/WP3.1-3.2-1.md`
 
 --
 Clean worktree of this repo. Follow `granville/README.md` quick start as a newcomer
@@ -1510,7 +1585,7 @@ never seen this repo. Then, having gotten it running, review
 `granville/samples/HelloRpc/` itself: is it genuinely under 300 LOC, genuinely
 instructive, free of debugging cruft? Report findings ranked by severity; do not fix
 anything unless I ask. Save your full findings verbatim to
-`granville/docs/reviews/WP-J-1.md`.
+`granville/docs/reviews/WP3.1-3.2-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1528,13 +1603,13 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-J (HelloRpc + bootstrap). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-J entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-J-1.md`. For each friction point /
+Fix pass for WP3.1-3.2 (HelloRpc + bootstrap). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP3.1-3.2 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP3.1-3.2-1.md`. For each friction point /
 finding, in order of severity: independently verify it (reproduce the same
 clean-worktree experience) before changing anything; fix confirmed issues; if something
 in the report doesn't reproduce, mark it disputed with your reasoning. Update
-`granville/docs/reviews/WP-J-1.md` in place with the disposition of every finding.
+`granville/docs/reviews/WP3.1-3.2-1.md` in place with the disposition of every finding.
 Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -1542,7 +1617,6 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-
 **Status: done.** Fixes cover root/sample onboarding, clean-clone feed/cache initialization, the normal stock proxy-provider log, and bootstrap shutdown latency; clean bootstrap and RPC/security gates pass.
 
 ---
@@ -1577,27 +1651,41 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-J, round 2 — this is the last automated round before this goes to a
-human conversation, so be thorough. Read `granville/docs/reviews/WP-J-2.md` and the
-disposition history in `WP-J-1.md`. Fix confirmed remaining friction points; update
-`granville/docs/reviews/WP-J-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP3.1-3.2, round 2 — this is the last automated round before this goes to a
+human conversation, so be thorough. Read `granville/docs/reviews/WP3.1-3.2-2.md` and the
+disposition history in `WP3.1-3.2-1.md`. Fix confirmed remaining friction points; update
+`granville/docs/reviews/WP3.1-3.2-2.md` in place with dispositions. Commit in logical chunks.
 Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
 SHAs of the commits you just made) to the top of the review file you just edited, so the
 next stage can find them without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** The persistent `Artifacts/Release` feed now survives bootstrap for the documented manual HelloRpc fallback; bootstrap and the two-terminal sample run pass, with warning noise deferred to WP3.3.
 
-**If round 2 still surfaces real friction: stop. Bring `WP-J-2.md` to a human conversation — a
+## Stage 6 — Final verification (Sonnet 5, newcomer simulation) — only if Stage 5 ran
+
+--
+Fresh final verification of WP3.1-3.2. Read `granville/docs/reviews/WP3.1-3.2-2.md` and its Stage 5
+`Fix commits:` range, then run the clean-worktree bootstrap as a newcomer. Verify every disposition
+and inspect the final-fix diff. Do not fix anything. Record the result in WP3.1-3.2-2.md; any surviving
+friction stops the automated loop.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**If final verification fails: stop. Bring `WP3.1-3.2-2.md` to a human conversation — a
 newcomer sample that still confuses a fresh AI session after two fix rounds needs a design
 rethink, not another patch.**
 
 ---
 ---
 
-# WP-K · 3.3 Build machinery consolidation
+# WP3.3 · Build machinery consolidation
+<!-- workflow: priority=70; depends=WP2.1b,WP3.1-3.2; closure=pending -->
 
-`after WP-G decision` · D11
+`after WP2.1 decision` · D11
 
 ## Stage 1 — Implement (Opus 4.8, 1M context, extended thinking)
 
@@ -1609,7 +1697,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 3.3 / D11 — scope first: read `granville/docs/FORK-EXIT-SPIKE.md`; if
+Implement WP3.3 / D11 — scope first: read `granville/docs/FORK-EXIT-SPIKE.md`; if
 the fork exit is a go, consolidate only what survives. Reduce `granville/scripts/` (~66
 scripts) + `granville/compatibility-tools/` (~40) to ≤6 canonical entry points (build,
 pack, shims-if-still-needed, clean, bump-version, sync-upstream), moving the rest to
@@ -1618,11 +1706,11 @@ where feasible; build the type-forwarding generator from source in the pipeline 
 the committed `.exe`); reconcile the `Directory.Build.targets` variants story
 (`.original`/`.compatibility`/`.pack`) into documented, selectable configurations rather
 than file-swapping. Prove the consolidated pipeline by producing packages and running
-WP-J's `bootstrap.ps1` from clean.
+WP3.1-3.2's `bootstrap.ps1` from clean.
 
-Fork-exit obligations transferred from WP-R (added 2026-07-12 per validation-2 G4; see
+Fork-exit obligations transferred from WP2.1b (added 2026-07-12 per validation-2 G4; see
 `openspec/changes/exit-orleans-fork/design.md` D-14 and `reviews/validation-2.md` G1–G2) —
-these are WP-K deliverables, not optional notes: (1) bump every project under
+these are WP3.3 deliverables, not optional notes: (1) bump every project under
 `granville/samples/` that consumes `Granville.Rpc.*` packages from net8.0/net9.0 to
 **net10.0** — Granville.Rpc assets are net10.0-only since the fork exit, and the published
 `9.1.2.204` feed packages the Shooter currently pins are stale pre-fork-exit net8.0
@@ -1640,7 +1728,7 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)
 
-Report path: `granville/docs/reviews/WP-K-1.md`
+Report path: `granville/docs/reviews/WP3.3-1.md`
 
 --
 Read `granville/docs/CRITICAL-REVIEW-2026-07.md` item D11 and
@@ -1653,7 +1741,7 @@ what the pre-consolidation scripts produced (check a prior tag/commit if needed)
 any missing files, types, or metadata. Confirm nothing under `historical/` is silently
 still depended on by a live script (grep for cross-references). Report findings ranked
 by severity; do not fix anything unless I ask. Save your full findings verbatim to
-`granville/docs/reviews/WP-K-1.md`.
+`granville/docs/reviews/WP3.3-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1670,12 +1758,12 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-K (build machinery consolidation). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-K entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-K-1.md`. For each finding, in order of
+Fix pass for WP3.3 (build machinery consolidation). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP3.3 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP3.3-1.md`. For each finding, in order of
 severity: independently verify it before changing anything (reproduce the script failure
 or package diff); fix confirmed findings; mark disputed with reasoning otherwise. Update
-`granville/docs/reviews/WP-K-1.md` in place with the disposition of every finding.
+`granville/docs/reviews/WP3.3-1.md` in place with the disposition of every finding.
 Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -1688,10 +1776,10 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-K-2.md`
+Report path: `granville/docs/reviews/WP3.3-2.md`
 
 --
-Fresh review, clean worktree. Read `granville/docs/reviews/WP-K-1.md` (now annotated
+Fresh review, clean worktree. Read `granville/docs/reviews/WP3.3-1.md` (now annotated
 with dispositions) and the fix commits (identify them yourself via `git log --oneline` —
 look for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix session
 should have prepended to the top of the review file; if that note is missing, they're
@@ -1699,7 +1787,7 @@ the most recent commits made since the prior review). Re-run every canonical scr
 `bootstrap.ps1` from scratch. Verify each original finding's disposition holds, check
 for regressions, and diff package contents once more. Report anything that doesn't hold
 up; if everything verifies clean, say so plainly. Save your full findings verbatim to
-`granville/docs/reviews/WP-K-2.md`.
+`granville/docs/reviews/WP3.3-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1716,10 +1804,10 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-K, round 2 — this is the last automated round before this goes to a
-human conversation, so be thorough. Read `granville/docs/reviews/WP-K-2.md` and the
-disposition history in `WP-K-1.md`. Fix confirmed remaining findings; update
-`granville/docs/reviews/WP-K-2.md` in place with dispositions. Commit in logical chunks.
+Fix pass for WP3.3, round 2 — this is the last automated round before this goes to a
+human conversation, so be thorough. Read `granville/docs/reviews/WP3.3-2.md` and the
+disposition history in `WP3.3-1.md`. Fix confirmed remaining findings; update
+`granville/docs/reviews/WP3.3-2.md` in place with dispositions. Commit in logical chunks.
 Then prepend a `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short
 SHAs of the commits you just made) to the top of the review file you just edited, so the
 next stage can find them without being told.
@@ -1727,13 +1815,26 @@ next stage can find them without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**If round 2 still surfaces real, undisputed findings: stop. Bring `WP-K-2.md` to a human
+## Stage 6 — Final verification (Sonnet 5) — only if Stage 5 ran
+
+--
+Fresh final verification of WP3.3. Read `granville/docs/reviews/WP3.3-2.md` and its Stage 5
+`Fix commits:` range. Verify all dispositions, execute every canonical script from a clean worktree,
+and inspect the final-fix diff. Do not fix anything. Record the result in WP3.3-2.md; any failure
+stops the automated loop.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**If final verification fails: stop. Bring `WP3.3-2.md` to a human
 conversation rather than running a third round.**
 
 ---
 ---
 
-# WP-L · 3.4–3.5 Publish + docs curation
+# WP3.4-3.5 · Publish + docs curation
+<!-- workflow: priority=80; depends=WP3.3; closure=pending -->
 
 `human-in-the-loop for the actual nuget.org push`
 
@@ -1747,7 +1848,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 3.4–3.5. (1) Prepare nuget.org publication of `Granville.Rpc.*`:
+Implement WP3.4-3.5. (1) Prepare nuget.org publication of `Granville.Rpc.*`:
 package metadata (description, tags, repo URL, license, README embedding), a
 `publish.ps1` that pushes with an API key I will supply — stop before actually pushing.
 (2) Docs curation: promote `src/Rpc/docs/Differences-from-Orleans.md` to a first-class,
@@ -1764,7 +1865,7 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 
 ## Stage 2 — Validate, round 1 (Opus 4.8, fast mode)
 
-Report path: `granville/docs/reviews/WP-L-1.md`
+Report path: `granville/docs/reviews/WP3.4-3.5-1.md`
 
 --
 Fact-check pass over every user-facing doc touched or referenced by commits (identify
@@ -1778,7 +1879,7 @@ about dispatch, delivery modes, reconnection, activation semantics that Phase 1
 changed). Confirm the alpha-honesty requirement: limitations and Orleans-semantics
 differences are stated plainly, not buried. Report findings ranked by severity; do not
 fix anything unless I ask. Save your full findings verbatim to
-`granville/docs/reviews/WP-L-1.md`.
+`granville/docs/reviews/WP3.4-3.5-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1795,12 +1896,12 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-L (publish + docs curation). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-L entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-L-1.md`. For each unverifiable or stale
+Fix pass for WP3.4-3.5 (publish + docs curation). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP3.4-3.5 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP3.4-3.5-1.md`. For each unverifiable or stale
 claim: either find the code/test that backs it and cite it, or correct the doc to match
 reality, or mark it disputed with reasoning if you believe the validator missed the
-supporting evidence. Update `granville/docs/reviews/WP-L-1.md` in place with the
+supporting evidence. Update `granville/docs/reviews/WP3.4-3.5-1.md` in place with the
 disposition of every finding. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -1813,17 +1914,17 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, fast mode) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-L-2.md`
+Report path: `granville/docs/reviews/WP3.4-3.5-2.md`
 
 --
-Fresh fact-check pass. Read `granville/docs/reviews/WP-L-1.md` (now annotated with
+Fresh fact-check pass. Read `granville/docs/reviews/WP3.4-3.5-1.md` (now annotated with
 dispositions) and the fix commits (identify them yourself via `git log --oneline` — look
 for a `Fix commits: <first-short-sha>..<last-short-sha>` line the fix session should
 have prepended to the top of the review file; if that note is missing, they're the most
 recent commits made since the prior review). Re-verify every claim in the touched docs
 against code/tests once more, independent of the round-1 list. Report anything still
 unverifiable or stale; if everything checks out, say so plainly. Save your full findings
-verbatim to `granville/docs/reviews/WP-L-2.md`.
+verbatim to `granville/docs/reviews/WP3.4-3.5-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1840,9 +1941,9 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-L, round 2 — last automated round. Read
-`granville/docs/reviews/WP-L-2.md` and the disposition history in `WP-L-1.md`. Correct
-remaining stale/unverifiable claims; update `granville/docs/reviews/WP-L-2.md` in place
+Fix pass for WP3.4-3.5, round 2 — last automated round. Read
+`granville/docs/reviews/WP3.4-3.5-2.md` and the disposition history in `WP3.4-3.5-1.md`. Correct
+remaining stale/unverifiable claims; update `granville/docs/reviews/WP3.4-3.5-2.md` in place
 with dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -1851,14 +1952,27 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**If round 2 still surfaces real issues: stop. Bring `WP-L-2.md` to a human conversation. Remember:
+## Stage 6 — Final verification (Opus 4.8, fast mode) — only if Stage 5 ran
+
+--
+Fresh final verification of WP3.4-3.5. Read `granville/docs/reviews/WP3.4-3.5-2.md` and its Stage 5
+`Fix commits:` range. Fact-check every disposition and changed claim, inspect package contents, and
+confirm no command can publish without explicit human action. Do not fix or publish anything.
+Record the result in WP3.4-3.5-2.md; any failure stops the automated loop.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**If final verification fails: stop. Bring `WP3.4-3.5-2.md` to a human conversation. Remember:
 do not run `publish.ps1` against the real API key until you have explicitly reviewed and approved
 it — no automated stage in this package is authorized to actually push to nuget.org.**
 
 ---
 ---
 
-# WP-M · Phase 4 Shooter stabilization
+# WP4.1 · Shooter stabilization
+<!-- workflow: priority=90; depends=WP3.3,WP1.9; closure=pending -->
 
 ## Stage 1 — Implement (Opus 4.8, 1M context, extended thinking; delegate zone-specific debugging to the `shooter-zone-debugger` agent as needed)
 
@@ -1870,20 +1984,20 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-ROADMAP Phase 4. Framework Phase 1 has landed; now stabilize the Shooter. (1) Re-test
+WP4.1. Framework Phase 1 has landed; now stabilize the Shooter. (1) Re-test
 each issue in `granville/samples/Rpc/issues/` and `KNOWN-ISSUES.md` against current bits
-— close what WP-C/WP-D fixed, with evidence. (2) Decompose
+— close what WP1.4/WP1.3 fixed, with evidence. (2) Decompose
 `Shooter.Client.Common/GranvilleRpcGameClientService.cs` (4,285 LOC): delete hand-rolled
-reconnect/health logic superseded by the framework (see the WP-D proposal's deletability
+reconnect/health logic superseded by the framework (see the WP1.3 proposal's deletability
 notes), extract zone-transition UX logic into focused classes, remove `[CHAT_DEBUG]`-era
 logging and reflection probes. (3) Chase remaining criticals (client hang 42–45s,
 zone-transition deadlock) using `granville/samples/Rpc/docs/` debugging guides; use the
 `sh:*` skills to run and analyze. Goal: `run-tests.sh --simple` green + a 15-minute
 3-bot soak with zero deadlocks/hangs in logs.
 
-Precondition (added 2026-07-12 per WP-R validation-2 G4): WP-K must already have bumped
+Precondition (added 2026-07-12 per WP2.1b validation-2 G4): WP3.3 must already have bumped
 the Shooter to net10.0 and repointed it at stock Orleans + freshly built `Granville.Rpc.*`
-packages. If it hasn't, stop and run WP-K first — the sample tree still pins stale
+packages. If it hasn't, stop and run WP3.3 first — the sample tree still pins stale
 pre-fork-exit `9.1.2.204` net8.0 artifacts, and regenerating the feed breaks its restore
 (`granville/scripts/check-sample-tfm.ps1` guards this; see exit-orleans-fork
 validation-2 G1).
@@ -1895,7 +2009,7 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 
 ## Stage 2 — Validate, round 1 (Sonnet 5)
 
-Report path: `granville/docs/reviews/WP-M-1.md`
+Report path: `granville/docs/reviews/WP4.1-1.md`
 
 --
 Read `granville/samples/Rpc/issues/` and `KNOWN-ISSUES.md` as they now stand after
@@ -1908,7 +2022,7 @@ confirm the evidence is real and reproducible, not just asserted. Confirm `run-t
 decomposition didn't silently drop functionality (compare behavior, not just line
 count). Report findings ranked by severity, including any issue that was marked closed
 but isn't; do not fix anything unless I ask. Save your full findings verbatim to
-`granville/docs/reviews/WP-M-1.md`.
+`granville/docs/reviews/WP4.1-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1925,12 +2039,12 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-M (Shooter stabilization). Read
-`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-M entry and the fix loop) and the
-validator report at `granville/docs/reviews/WP-M-1.md`. For each finding, in order of
+Fix pass for WP4.1 (Shooter stabilization). Read
+`granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP4.1 entry and the fix loop) and the
+validator report at `granville/docs/reviews/WP4.1-1.md`. For each finding, in order of
 severity: independently verify it (re-run the soak, re-check the issue) before changing
 anything; fix confirmed findings; mark disputed with reasoning otherwise, and be honest
-if an issue you thought was closed isn't. Update `granville/docs/reviews/WP-M-1.md` in
+if an issue you thought was closed isn't. Update `granville/docs/reviews/WP4.1-1.md` in
 place with the disposition of every finding. Commit in logical chunks. Then prepend a
 `Fix commits: <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the
 commits you just made) to the top of the review file you just edited, so the next stage
@@ -1943,17 +2057,17 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-M-2.md`
+Report path: `granville/docs/reviews/WP4.1-2.md`
 
 --
-Fresh review. Read `granville/docs/reviews/WP-M-1.md` (now annotated with dispositions)
+Fresh review. Read `granville/docs/reviews/WP4.1-1.md` (now annotated with dispositions)
 and the fix commits (identify them yourself via `git log --oneline` — look for a `Fix
 commits: <first-short-sha>..<last-short-sha>` line the fix session should have prepended
 to the top of the review file; if that note is missing, they're the most recent commits
 made since the prior review). Re-run the 15-minute 3-bot soak once more and
 `run-tests.sh --simple`. Verify each original finding's disposition holds. Report
 anything that doesn't hold up; if everything verifies clean, say so plainly. Save your
-full findings verbatim to `granville/docs/reviews/WP-M-2.md`.
+full findings verbatim to `granville/docs/reviews/WP4.1-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
@@ -1970,9 +2084,9 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-M, round 2 — last automated round. Read
-`granville/docs/reviews/WP-M-2.md` and the disposition history in `WP-M-1.md`. Fix
-confirmed remaining findings; update `granville/docs/reviews/WP-M-2.md` in place with
+Fix pass for WP4.1, round 2 — last automated round. Read
+`granville/docs/reviews/WP4.1-2.md` and the disposition history in `WP4.1-1.md`. Fix
+confirmed remaining findings; update `granville/docs/reviews/WP4.1-2.md` in place with
 dispositions. Commit in logical chunks. Then prepend a `Fix commits:
 <first-short-sha>..<last-short-sha>` line (the actual short SHAs of the commits you just
 made) to the top of the review file you just edited, so the next stage can find them
@@ -1981,13 +2095,26 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**If round 2 still surfaces real, undisputed findings (especially a still-open critical): stop.
-Bring `WP-M-2.md` to a human conversation rather than running a third round.**
+## Stage 6 — Final verification (Sonnet 5) — only if Stage 5 ran
+
+--
+Fresh final verification of WP4.1. Read `granville/docs/reviews/WP4.1-2.md` and its Stage 5
+`Fix commits:` range. Verify every disposition, rerun the simple test and soak gates, inspect logs
+for the recorded signatures, and review the final-fix diff. Do not fix anything. Record the result
+in WP4.1-2.md; any failure stops the automated loop.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**If final verification fails (especially a still-open critical): stop.
+Bring `WP4.1-2.md` to a human conversation rather than running a third round.**
 
 ---
 ---
 
-# WP-N · Phase 5 PSK security fix
+# WP5.1 · PSK security fix
+<!-- workflow: priority=90; depends=WP2.2-2.3; closure=pending -->
 
 `change-id: enforce-psk-encryption` · D9
 
@@ -2001,7 +2128,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP Phase 5 security item / D9. In `src/Rpc/Orleans.Rpc.Security/`
+Implement WP5.1 / D9. In `src/Rpc/Orleans.Rpc.Security/`
 (`PskEncryptedTransport`): when PSK is configured, reject unauthenticated/non-handshake
 traffic outright — the current pass-through-unencrypted fallback is a downgrade
 vulnerability; pass-through becomes an explicit `AllowUnencrypted` opt-in flagged as
@@ -2051,8 +2178,8 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-N (`enforce-psk-encryption`). Security findings get zero benefit of the
-doubt: read `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP-N entry and the fix loop),
+Fix pass for WP5.1 (`enforce-psk-encryption`). Security findings get zero benefit of the
+doubt: read `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (WP5.1 entry and the fix loop),
 the OpenSpec change `openspec/changes/enforce-psk-encryption/`, and the validator report
 at `openspec/changes/enforce-psk-encryption/reviews/validation-1.md`. For each finding,
 in order of severity: independently verify it (reproduce the attack) before changing
@@ -2104,7 +2231,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-N, round 2 — this is the last automated round before this goes to a
+Fix pass for WP5.1, round 2 — this is the last automated round before this goes to a
 human conversation. Given this is security-critical, treat any surviving disputed
 finding as fixed unless you can prove otherwise with a test. Read
 `openspec/changes/enforce-psk-encryption/reviews/validation-2.md` and the disposition
@@ -2117,14 +2244,28 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**If round 2 still surfaces real, undisputed findings: stop — do not consider this package's
+## Stage 6 — Final verification (Fable 5, high effort) — only if Stage 5 ran
+
+--
+Fresh adversarial final verification of WP5.1. Read
+`openspec/changes/enforce-psk-encryption/reviews/validation-2.md` and the Stage 5 `Fix commits:`
+range. Re-run every attack regression and verify every disposition, then inspect the final-fix diff
+for new downgrade, replay, nonce, timing, or connection-confusion risks. Do not fix anything.
+Record the result in validation-2.md; any failure stops the automated loop and blocks WP5.2.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+
+--
+
+**If final verification fails: stop — do not consider this package's
 security posture acceptable until a human has reviewed `validation-2.md` directly. Do not proceed
-to WP-O (the upstream pitch) while this is open.**
+to WP5.2 (the upstream pitch) while this is open.**
 
 ---
 ---
 
-# WP-O · Phase 5 upstream pitch
+# WP5.2 · upstream pitch
+<!-- workflow: priority=100; depends=WP3.4-3.5,WP4.1,WP5.1; closure=pending -->
 
 `you co-edit before posting — nothing here authorizes actually posting`
 
@@ -2134,7 +2275,7 @@ to WP-O (the upstream pitch) while this is open.**
 Read `granville/ROADMAP.md`, `granville/docs/CRITICAL-REVIEW-2026-07.md`, and
 `CLAUDE.md` first.
 
-Draft the dotnet/orleans pitch (ROADMAP Phase 5, critical-review D10 path 2). Read
+Draft the dotnet/orleans pitch (WP5.2, critical-review D10 path 2). Read
 `granville/docs/FORK-EXIT-SPIKE.md` and the fork-machinery internal-API inventory
 (assessment §3 / critical review D10). Produce
 `granville/docs/upstream-pitch/DRAFT-ISSUE.md`: a GitHub discussion/issue proposing a
@@ -2221,6 +2362,19 @@ leaving them, updating `red-team-2.md` in place. Do not post anything.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** V2-2’s stale-ack reconnect flaw is fixed and V2-3 has a discriminating weak-target regression; V2-1 is documented for the required human lifecycle-contract decision.
+
+## Stage 6 — Final verification (Opus 4.8, extended thinking) — only if Stage 5 ran
+
+--
+Fresh final skeptical-maintainer verification of WP5.2. Read
+`granville/docs/upstream-pitch/red-team-2.md`, its Stage 5 dispositions, and the final revised
+`DRAFT-ISSUE.md`. Verify each disposition and review the final revision as a first-time Orleans
+maintainer. Do not revise or post anything. Record the result in red-team-2.md; any unresolved
+material objection returns the draft to the human rather than triggering a third revision pass.
+
+When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
+--
 
 **After this: the draft is yours. Read it yourself regardless of how clean the red-team rounds
 came back — you are the one whose name and credibility go on the actual GitHub post, and only you
@@ -2229,9 +2383,10 @@ can decide it's ready.**
 ---
 ---
 
-# WP-P · 1.8 `IAsyncEnumerable` streaming — rework and wire up
+# WP1.8 · `IAsyncEnumerable` streaming — rework and wire up
+<!-- workflow: priority=10; depends=WP1.1,WP1.3,WP1.5; closure=closed -->
 
-`change-id: rework-async-enumerable-streaming` · `after WP-A, WP-D, WP-E` · added 2026-07-10
+`change-id: rework-async-enumerable-streaming` · `after WP1.1, WP1.3, WP1.5` · added 2026-07-10
 
 ## Stage 1 — Implement (Fable 5, high effort)
 
@@ -2243,20 +2398,20 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.8: make `IAsyncEnumerable<T>` grain methods actually work end to end
+Implement WP1.8: make `IAsyncEnumerable<T>` grain methods actually work end to end
 over Granville RPC. Today the path is dead code: the client entry point
 (`RpcGrainReference.InvokeAsyncEnumerableMethodAsync`) has no callers, and the server
 half (`RpcConnection.HandleAsyncEnumerableRequestAsync` in
 `src/Rpc/Orleans.Rpc.Server/`) still resolves the target method by the legacy
-alphabetical method ordinal that WP-A eliminated for regular calls. OpenSpec proposal
+alphabetical method ordinal that WP1.1 eliminated for regular calls. OpenSpec proposal
 first (`change-id: rework-async-enumerable-streaming`) covering: method identity carried
-by the serialized invokable (or equivalent post-WP-A mechanism), never an ordinal;
+by the serialized invokable (or equivalent post-WP1.1 mechanism), never an ordinal;
 wiring the client call path so an `IAsyncEnumerable<T>`-returning interface method
 transparently streams (identify where `RpcGrainReferenceRuntime`/generated proxies must
 branch); deletion of the legacy `0x00` framing and any now-dead scaffolding; end-to-end
 cancellation semantics (consumer dispose / `WithCancellation` propagates a stop to the
 server and tears down server-side enumeration — no leaked enumerators); backpressure or
-an explicitly documented lack of it; interaction with WP-E activation semantics (does an
+an explicitly documented lack of it; interaction with WP1.5 activation semantics (does an
 active stream count as activity for idle eviction? do stream items respect serial
 turns?); and the reconnect story — streams fault with `RpcConnectionLostException` per
 the published `rpc-client-resilience` spec (MODIFY that spec's async-enumerable
@@ -2271,10 +2426,10 @@ Fork-exit constraint (added 2026-07-11 — see `granville/docs/FORK-EXIT-SPIKE.m
 prefer public Orleans APIs throughout and do NOT add any new Orleans-internal-API
 dependencies. The internal `Orleans.Runtime.Utilities.AsyncEnumerable<T>` and
 `InterfaceToImplementationMappingCache` usages this rework touches are slated for
-elimination in WP-R — replace them with public or own types (e.g.
+elimination in WP2.1b — replace them with public or own types (e.g.
 `System.Threading.Channels`), not new internal access.
 
-Cancellation constraint (added 2026-07-12 per WP-R validation-2 G4 — see
+Cancellation constraint (added 2026-07-12 per WP2.1b validation-2 G4 — see
 `openspec/changes/exit-orleans-fork/design.md` D-13 and ROADMAP P.1):
 `GrainCancellationToken` is explicitly unsupported over RPC since the fork exit — both
 hosts register a `NotSupportedException` codec, and bridging the internal runtime could
@@ -2285,7 +2440,7 @@ message correlated to the in-flight request id.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** 2026-07-12 — streams now ride Orleans' own pull-based enumeration over the existing unary invokable dispatch (generated `AsyncEnumerableRequest<T>` = the serialized method identity; new public-API `RpcAsyncEnumerableGrainExtension` server-side, batching/heartbeats/orphan-expiry/deactivation-teardown, stream starts authorized against the streamed method); the entire push protocol was deleted (wire bytes 6–8 reserved, `0x00` framing, `RpcAsyncEnumerableManager`, `RpcInterfaceMethodMap`, and the `VoidTaskResultCodec` `IFieldCodec<object>` net that silently nulled every polymorphic `object` field) — note for Stage 2: `RpcAsyncEnumerableCancel` is gone by design (pull model tears down via unary `DisposeAsync`; P.1 designs its cancel message fresh — design.md D-3); gates: `StreamingTests` 11/11 both flavors, stock suite 143/2-known-flaky/1-skip of 146, Security 12/12, fork flavor compiles, `openspec validate --strict` passes.
+**Status: done.** Commits `c8a0555ee`..`1c8dbbb65`. 2026-07-12 — streams now ride Orleans' own pull-based enumeration over the existing unary invokable dispatch (generated `AsyncEnumerableRequest<T>` = the serialized method identity; new public-API `RpcAsyncEnumerableGrainExtension` server-side, batching/heartbeats/orphan-expiry/deactivation-teardown, stream starts authorized against the streamed method); the entire push protocol was deleted (wire bytes 6–8 reserved, `0x00` framing, `RpcAsyncEnumerableManager`, `RpcInterfaceMethodMap`, and the `VoidTaskResultCodec` `IFieldCodec<object>` net that silently nulled every polymorphic `object` field) — note for Stage 2: `RpcAsyncEnumerableCancel` is gone by design (pull model tears down via unary `DisposeAsync`; P.1 designs its cancel message fresh — design.md D-3); gates: `StreamingTests` 11/11 both flavors, stock suite 143/2-known-flaky/1-skip of 146, Security 12/12, fork flavor compiles, `openspec validate --strict` passes.
 
 ---
 
@@ -2294,10 +2449,10 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 Report path: `openspec/changes/rework-async-enumerable-streaming/reviews/validation-1.md`
 
 --
-Read ROADMAP item 1.8 in `granville/ROADMAP.md` and the OpenSpec change
+Read WP1.8 in `granville/ROADMAP.md` and the OpenSpec change
 `openspec/changes/rework-async-enumerable-streaming/`. Adversarially review commits
-(identify them yourself via `git log --oneline` — they're the most recent commits on
-this branch touching the relevant paths for this stage) against that spec. Your job is
+`c8a0555ee..1c8dbbb65` against that spec. Do not widen or infer the range from recent
+history; other work packages overlap these paths. Your job is
 to find what's wrong, not to summarize what's right: hunt for correctness bugs, race
 conditions, leaked server-side enumerators, behavior the spec promises but the code
 doesn't deliver, and missing test coverage. Stress the lifecycle edges specifically:
@@ -2311,6 +2466,7 @@ severity; do not fix anything unless I ask. Save your full findings verbatim to
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Validation-1 (`reviews/validation-1.md`) found 1 confirmed Medium/High defect — F1: `MoveNext`/`DisposeAsync` polls are re-authorized against `IAsyncEnumerableGrainExtension` (not implicitly authorized by the start as D-8 claims), so a default-deny/whitelist filter faults authorized streams mid-enumeration and leaks server-side enumerators via denied teardown — plus F2 (parked-long-poll deactivation latency + spurious warning, confirmed), F3/F4 (misconfig sweep + MoveNext-mismatch leak, plausible), and 2 test gaps now closed (overload resolution, slow-consumer buffering; suite 145/2/1 with the 2 known reconnection flakes). Nothing fixed per instructions.
 
 ---
 
@@ -2324,7 +2480,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-P (`rework-async-enumerable-streaming`). Read
+Fix pass for WP1.8 (`rework-async-enumerable-streaming`). Read
 `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (fix loop), the OpenSpec change
 `openspec/changes/rework-async-enumerable-streaming/`, and the validator report at
 `openspec/changes/rework-async-enumerable-streaming/reviews/validation-1.md`. For each
@@ -2380,7 +2536,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-P, round 2 — this is the last automated round before this goes to a
+Fix pass for WP1.8, round 2 — this is the last automated round before this goes to a
 human spec conversation, so be thorough. Read
 `openspec/changes/rework-async-enumerable-streaming/reviews/validation-2.md` and the
 disposition history in `validation-1.md`. For each round-2 finding: independently verify
@@ -2416,9 +2572,10 @@ conversation rather than running a third round.**
 ---
 ---
 
-# WP-Q · 1.9 Observer support (`IGrainObserver`) over RPC
+# WP1.9 · Observer support (`IGrainObserver`) over RPC
+<!-- workflow: priority=30; depends=WP1.8,WP1.3; closure=closed -->
 
-`change-id: add-observer-support` · `after WP-P and WP-D close` · added 2026-07-10
+`change-id: add-observer-support` · `after WP1.8 and WP1.3 close` · added 2026-07-10
 
 ## Stage 1 — Implement (Fable 5, high effort)
 
@@ -2430,18 +2587,18 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Implement ROADMAP 1.9: `IGrainObserver` support over Granville RPC. Today
+Implement WP1.9: `IGrainObserver` support over Granville RPC. Today
 `RpcClusterClient.CreateObjectReference<T>` throws `NotSupportedException` and
 `OutsideRpcClient.OnDataReceived` has no path for server-initiated requests — the
 transport is already duplex UDP, so no new connection is needed. OpenSpec proposal first
 (`change-id: add-observer-support`) covering: a client-side object directory backing
 `CreateObjectReference`/`DeleteObjectReference` (follow Orleans' semantics and
 addressing shape as the reference, per CLAUDE.md); the server→client invocation path —
-serialized invokable dispatched over the existing connection, reusing WP-A's dispatch
+serialized invokable dispatched over the existing connection, reusing WP1.1's dispatch
 machinery, with a per-connection observer registry on the server that is torn down when
 the connection dies; delivery semantics for observer callbacks (fire-and-forget vs
 awaited, ordering, and what happens when the client is slow or gone); interaction with
-WP-E activation semantics on the server side (does invoking an observer from inside a
+WP1.5 activation semantics on the server side (does invoking an observer from inside a
 grain turn block the turn?); authorization/validation of server-initiated calls on the
 client (only registered object ids are invokable — reject anything else loudly); and the
 reconnection interplay: because the framework now tracks observer registrations, MODIFY
@@ -2461,12 +2618,13 @@ re-registration or documented hook) has a test proving it. Verify with the suite
 
 Fork-exit constraint (added 2026-07-11 — see `granville/docs/FORK-EXIT-SPIKE.md`):
 prefer public Orleans APIs throughout and do NOT add any new Orleans-internal-API
-dependencies — WP-R will move `src/Rpc/` onto stock `Microsoft.Orleans.*` packages,
+dependencies — WP2.1b will move `src/Rpc/` onto stock `Microsoft.Orleans.*` packages,
 where internals are unreachable except via the small `OrleansInternals` shim.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** Protocol-v3 observer references, bounded validated callback dispatch, disconnect/reconnect routing, and keyed stock-Orleans coexistence are implemented; full gates: RPC 173 passed / 1 skipped and Security 12 passed.
+
+**Status: done.** Commits `e4bb29936..7610223bd`. Protocol-v3 observer references, bounded validated callback dispatch, disconnect/reconnect routing, and keyed stock-Orleans coexistence are implemented; full gates: RPC 173 passed / 1 skipped and Security 12 passed.
 
 ---
 
@@ -2475,7 +2633,7 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 Report path: `openspec/changes/add-observer-support/reviews/validation-1.md`
 
 --
-Read ROADMAP item 1.9 in `granville/ROADMAP.md`, the OpenSpec change
+Read WP1.9 in `granville/ROADMAP.md`, the OpenSpec change
 `openspec/changes/add-observer-support/`, and the published
 `openspec/specs/rpc-client-resilience/spec.md` (this change amends its re-registration
 requirement). Adversarially review commits (identify them yourself via `git log
@@ -2488,7 +2646,7 @@ missing test coverage. Stress the edges: observer callback racing
 unsubscribe/disconnect, reconnect racing a callback in flight, a client that
 re-registers twice, server-side registry leaks under connection churn, callbacks to a
 client whose receive path is saturated, and observer invocation from inside a grain turn
-(deadlock hunt against WP-E's serial-turn queue). Build the solution, run the test suite
+(deadlock hunt against WP1.5's serial-turn queue). Build the solution, run the test suite
 under `test/Rpc/`, and write at least two new tests that attempt to break the change.
 Report findings ranked by severity; do not fix anything unless I ask. Save your full
 findings verbatim to
@@ -2511,7 +2669,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-Q (`add-observer-support`). Read
+Fix pass for WP1.9 (`add-observer-support`). Read
 `granville/docs/AI-PROMPTING-PLAN-2026-07.md` (fix loop), the OpenSpec change
 `openspec/changes/add-observer-support/`, and the validator report at
 `openspec/changes/add-observer-support/reviews/validation-1.md`. For each finding, in
@@ -2566,7 +2724,7 @@ Granville RPC uses keyed DI ("rpc") to coexist with Orleans; prefer PowerShell s
 (`#!/usr/bin/env pwsh`); commit in logical chunks with conventional messages. Definition
 of done: code + tests passing + a short summary of what changed and what you verified.
 
-Fix pass for WP-Q, round 2 — this is the last automated round before this goes to a
+Fix pass for WP1.9, round 2 — this is the last automated round before this goes to a
 human spec conversation, so be thorough, especially on any remaining
 concurrency/security finding in the server→client path. Read
 `openspec/changes/add-observer-support/reviews/validation-2.md` and the disposition
@@ -2601,7 +2759,7 @@ conversation rather than running a third round.**
 ---
 ---
 
-*Generated 2026-07-08 from `granville/docs/AI-PROMPTING-PLAN-2026-07.md`; WP-P and WP-Q added
-2026-07-10 from ROADMAP 1.8/1.9. If the plan changes (new work packages, different model
+*Generated 2026-07-08 from `granville/docs/AI-PROMPTING-PLAN-2026-07.md`; WP1.8 and WP1.9 added
+2026-07-10 from WP1.8/1.9. If the plan changes (new work packages, different model
 assignments), regenerate the affected package's stages here rather than hand-editing out of
 sync.*

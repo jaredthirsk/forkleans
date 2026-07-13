@@ -1,3 +1,5 @@
+Fix commits: 62fbe1a21..6c5114080
+
 # WP3.1-3.2 validation — newcomer bootstrap and HelloRpc review, round 2
 
 Date: 2026-07-13
@@ -95,16 +97,23 @@ worktree. Thus the one-command acceptance path is healthy, but the documented tw
 fallback is not immediately usable after that path. This is a new, reproducible onboarding issue;
 the README's cache workaround does not address the missing local package source.
 
-## Ranked remaining findings
+## Stage 5 dispositions
 
-### Medium — manual fallback needs a persistent or documented feed handoff
+### Medium — manual fallback needs a persistent or documented feed handoff — fixed
 
-The bootstrap path is smooth and the round-1 cache guidance is present, but a newcomer who wants
-to run the sample manually after bootstrap hits NU1301 because the temporary feed is not wired into
-the later commands. The README needs either a persistent local-feed setup, a documented feed
-environment/configuration handoff, or manual commands that invoke the same temporary feed.
+Bootstrap no longer redirects `GRANVILLE_LOCAL_FEED` to a temporary directory or asks the build
+pipeline to copy packages there. It leaves the packages produced by the package build in the
+repository's `Artifacts/Release` directory, which is the source already selected by the checked-in
+HelloRpc `nuget.config`. The README now identifies that directory as the retained feed. This keeps
+the temporary isolation for package, HTTP, and plugin caches while making the documented manual
+server/client commands usable after bootstrap exits.
 
-### Low — first-run package-build output remains noisy
+Verification: after the fix, `pwsh granville/scripts/bootstrap.ps1` exited 0 and printed the
+reliable greeting, observer callback, and completion marker. From `granville/samples/HelloRpc`, the
+documented two-terminal server/client commands also passed with fresh writable NuGet caches and
+the retained `Artifacts/Release` feed.
+
+### Low — first-run package-build output remains noisy — deferred to WP3.3
 
 The substantial nullable-reference and package-readme warning output remains. It is not a HelloRpc
 failure and did not prevent the clean bootstrap from completing, but it still obscures the useful
@@ -113,7 +122,6 @@ acceptance signal for a newcomer. The round-1 disposition's WP3.3 deferral remai
 ## Overall assessment
 
 The primary newcomer journey — a clean checkout followed by `pwsh granville/scripts/bootstrap.ps1`
-— is smooth end-to-end, and none of the round-1 bootstrap friction recurred. The only surviving
-round-1 concern is the intentionally deferred build warning noise. A new medium-severity issue
-remains in the post-bootstrap manual fallback because the temporary feed used by bootstrap is not
-available to the README's later two-terminal commands.
+— is smooth end-to-end, and none of the round-1 bootstrap friction recurred. The new medium
+post-bootstrap manual-feed issue is fixed. The only remaining concern is the intentionally deferred
+build warning noise tracked under WP3.3.
