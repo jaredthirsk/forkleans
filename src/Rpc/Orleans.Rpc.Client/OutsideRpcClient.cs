@@ -42,8 +42,12 @@ namespace Granville.Rpc
             = new ConcurrentDictionary<Guid, PendingRequest>();
         private readonly ConcurrentDictionary<string, IRpcTransport> _transports
             = new ConcurrentDictionary<string, IRpcTransport>();
-        private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _handshakeCompletions
-            = new ConcurrentDictionary<string, TaskCompletionSource<bool>>();
+        // A logical server id survives reconnect, while a transport/RpcConnection does not. Bind
+        // the completion to the physical connection so a delayed packet from a superseded
+        // transport cannot complete or authorize the replacement attempt (WP1.9 validation-2
+        // V2-2).
+        private readonly ConcurrentDictionary<string, HandshakeAttempt> _handshakeCompletions
+            = new ConcurrentDictionary<string, HandshakeAttempt>();
         private readonly ConcurrentDictionary<RpcConnection, GrainId[]> _handshakeObserverSnapshots
             = new ConcurrentDictionary<RpcConnection, GrainId[]>();
         private readonly ConcurrentDictionary<string, RpcConnection> _validatedHandshakes
@@ -91,6 +95,22 @@ namespace Granville.Rpc
 
             public TaskCompletionSource<Protocol.RpcResponse> Tcs { get; }
             public string ServerId { get; }
+        }
+
+        /// <summary>
+        /// The handshake completion for one physical connection attempt. A server id alone is
+        /// not a sufficient correlation key: it is intentionally stable across reconnections.
+        /// </summary>
+        private sealed class HandshakeAttempt
+        {
+            public HandshakeAttempt(RpcConnection connection)
+            {
+                Connection = connection;
+                Completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            public RpcConnection Connection { get; }
+            public TaskCompletionSource<bool> Completion { get; }
         }
 
         /// <summary>
@@ -577,8 +597,8 @@ namespace Granville.Rpc
             
             // Register a handshake completion source before connecting so the ack handler can
             // report success or contract-validation failure back to this call.
-            var handshakeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _handshakeCompletions[serverId] = handshakeTcs;
+            var handshakeAttempt = new HandshakeAttempt(connection);
+            _handshakeCompletions[serverId] = handshakeAttempt;
 
             try
             {
@@ -614,7 +634,7 @@ namespace Granville.Rpc
                     handshakeCts.CancelAfter(_clientOptions.ConnectionTimeoutMs);
                     try
                     {
-                        await handshakeTcs.Task.WaitAsync(handshakeCts.Token);
+                        await handshakeAttempt.Completion.Task.WaitAsync(handshakeCts.Token);
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
@@ -690,7 +710,8 @@ namespace Granville.Rpc
             }
             finally
             {
-                _handshakeCompletions.TryRemove(serverId, out _);
+                _handshakeCompletions.TryRemove(
+                    new KeyValuePair<string, HandshakeAttempt>(serverId, handshakeAttempt));
             }
         }
 
@@ -793,6 +814,27 @@ namespace Granville.Rpc
             _logger.LogInformation("Received handshake acknowledgment from server {ServerId}, manifest included: {HasManifest}, zone: {ZoneId}",
                 handshakeAck.ServerId, handshakeAck.GrainManifest != null, handshakeAck.ZoneId);
 
+            if (sourceConnection is null)
+            {
+                _logger.LogError(
+                    "Ignoring handshake acknowledgment for server {ServerId}: it did not identify its physical RPC connection",
+                    serverId);
+                return;
+            }
+
+            // A logical server id is reused for reconnects. Check the active physical attempt
+            // before validating or mutating any state: an old ack can otherwise both complete
+            // the replacement TCS and make the old connection callback-authorized.
+            if (!_handshakeCompletions.TryGetValue(serverId, out var handshakeAttempt)
+                || !ReferenceEquals(handshakeAttempt.Connection, sourceConnection)
+                || !ReferenceEquals(_connectionManager.GetConnection(serverId), sourceConnection))
+            {
+                _logger.LogWarning(
+                    "Ignoring handshake acknowledgment for server {ServerId} from a superseded or inactive physical connection",
+                    serverId);
+                return;
+            }
+
             // Fail loudly on protocol or contract mismatch before any request can flow.
             try
             {
@@ -807,51 +849,13 @@ namespace Granville.Rpc
             }
             catch (Exception validationError)
             {
-                _validatedHandshakes.TryRemove(serverId, out _);
+                _validatedHandshakes.TryRemove(
+                    new KeyValuePair<string, RpcConnection>(serverId, sourceConnection));
                 _logger.LogCritical(validationError,
                     "Handshake validation failed for server {ServerId}; closing connection. No requests will be sent.", serverId);
-
-                if (_handshakeCompletions.TryGetValue(serverId, out var failedTcs))
-                {
-                    failedTcs.TrySetException(validationError);
-                }
-
-                // During a reconnect attempt the connection entry (and its zone mappings) stays
-                // as a routing placeholder; the reconnect loop decides whether to retry or give
-                // up. On an initial connect, remove it entirely.
-                if (GetConnectionState(serverId) != RpcConnectionState.Reconnecting)
-                {
-                    await _connectionManager.RemoveConnectionAsync(serverId);
-                }
-
-                if (_transports.TryRemove(serverId, out var failedTransport))
-                {
-                    try
-                    {
-                        await failedTransport.StopAsync(CancellationToken.None);
-                        failedTransport.Dispose();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error disposing transport for server {ServerId} after failed handshake validation", serverId);
-                    }
-                }
-
-                return;
-            }
-
-            if (!_handshakeCompletions.TryGetValue(serverId, out var completedTcs))
-            {
-                _logger.LogError(
-                    "Ignoring handshake acknowledgment for server {ServerId}: no connection attempt is awaiting it",
-                    serverId);
-                return;
-            }
-
-            if (sourceConnection is null)
-            {
-                completedTcs.TrySetException(new InvalidOperationException(
-                    $"Handshake acknowledgment for server '{serverId}' did not identify its physical RPC connection."));
+                // The connect attempt owns cleanup of its exact connection and transport. Do
+                // not remove server-id keyed state here: a newer attempt could have replaced it.
+                handshakeAttempt.Completion.TrySetException(validationError);
                 return;
             }
 
@@ -902,14 +906,14 @@ namespace Granville.Rpc
                 }
 
                 ReconcileHandshakeObserverSnapshot(sourceConnection);
-                completedTcs.TrySetResult(true);
+                handshakeAttempt.Completion.TrySetResult(true);
             }
             catch (Exception completionError)
             {
                 _validatedHandshakes.TryRemove(
                     new KeyValuePair<string, RpcConnection>(serverId, sourceConnection));
                 _handshakeObserverSnapshots.TryRemove(sourceConnection, out _);
-                completedTcs.TrySetException(completionError);
+                handshakeAttempt.Completion.TrySetException(completionError);
                 throw;
             }
         }
@@ -1009,14 +1013,24 @@ namespace Granville.Rpc
                 return;
             }
 
+            if (sender is not RpcConnection sourceConnection
+                || !ReferenceEquals(_connectionManager.GetConnection(e.ConnectionId), sourceConnection))
+            {
+                _logger.LogDebug(
+                    "Ignoring close from superseded physical connection for RPC server {ServerId}",
+                    e.ConnectionId);
+                return;
+            }
+
             // Move off the transport callback thread before touching locks or doing IO. The
             // task is retained so StopAsync/Dispose can await it (one loss handler runs per
             // server at a time: HandleConnectionLossAsync no-ops unless it wins the state
             // transition under the entry lock).
             var serverId = e.ConnectionId;
             var endpoint = e.RemoteEndPoint;
-            _validatedHandshakes.TryRemove(serverId, out _);
-            var lossTask = Task.Run(() => HandleConnectionLossAsync(serverId, endpoint));
+            _validatedHandshakes.TryRemove(
+                new KeyValuePair<string, RpcConnection>(serverId, sourceConnection));
+            var lossTask = Task.Run(() => HandleConnectionLossAsync(serverId, endpoint, sourceConnection));
             // Compose rather than overwrite: a loss reported while a reconnect loop is already
             // running for this server spawns a short no-op handler, which must not displace
             // the long-running loop from shutdown tracking.
@@ -1035,10 +1049,21 @@ namespace Granville.Rpc
         /// (the initial-connect caller or the reconnect loop) decides what happens next
         /// (validation-1 H1). Deliberate shutdown is handled by <see cref="StopAsync"/>.
         /// </summary>
-        private async Task HandleConnectionLossAsync(string serverId, IPEndPoint endpoint)
+        private async Task HandleConnectionLossAsync(
+            string serverId,
+            IPEndPoint endpoint,
+            RpcConnection sourceConnection)
         {
             if (_stopping)
             {
+                return;
+            }
+
+            if (!ReferenceEquals(_connectionManager.GetConnection(serverId), sourceConnection))
+            {
+                _logger.LogDebug(
+                    "Ignoring loss from superseded physical connection for RPC server {ServerId}",
+                    serverId);
                 return;
             }
 
@@ -1054,9 +1079,10 @@ namespace Granville.Rpc
                     // handshake wait (a no-op if the ack already completed it) and set the
                     // flag the attempt checks before transitioning to Connected.
                     entry.LossDuringConnect = true;
-                    if (_handshakeCompletions.TryGetValue(serverId, out var pendingHandshake))
+                    if (_handshakeCompletions.TryGetValue(serverId, out var pendingHandshake)
+                        && ReferenceEquals(pendingHandshake.Connection, sourceConnection))
                     {
-                        pendingHandshake.TrySetException(new RpcConnectionLostException(
+                        pendingHandshake.Completion.TrySetException(new RpcConnectionLostException(
                             serverId, endpoint ?? entry.Endpoint,
                             $"Connection to RPC server {serverId} was lost during the connection attempt."));
                     }

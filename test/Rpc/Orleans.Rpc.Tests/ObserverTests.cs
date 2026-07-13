@@ -387,6 +387,59 @@ public sealed class ObserverTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Superseded_Physical_Connection_Cannot_Complete_A_Replacement_Handshake()
+    {
+        var transportFactory = new DelayedHandshakeAckTransportFactory();
+        var (host, client) = await StartClientAsync(
+            "observer-stale-handshake-ack",
+            options =>
+            {
+                options.Reconnection.InitialDelayMs = 25;
+                options.Reconnection.MaxDelayMs = 100;
+                options.Reconnection.MaxAttempts = 30;
+            },
+            transportFactory: transportFactory);
+        var observer = new RecordingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("stale-handshake-ack");
+        await grain.Subscribe(reference);
+
+        var oldTransport = Assert.Single(transportFactory.Created);
+        Assert.True(oldTransport.HasCapturedHandshakeAck);
+        var reconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rpcClient = host.Services.GetRequiredService<IRpcClient>();
+        rpcClient.ConnectionStateChanged += (_, args) =>
+        {
+            if (args.NewState == RpcConnectionState.Connected && args.IsReconnection)
+            {
+                reconnected.TrySetResult();
+            }
+        };
+
+        await oldTransport.StopAsync(CancellationToken.None);
+        await WaitUntilAsync(() => transportFactory.Created.Length == 2
+            && transportFactory.Created[1].HasHeldHandshakeAck);
+        var replacementTransport = transportFactory.Created[1];
+
+        // The retained old delegate models a delayed/replayed packet from a physical
+        // connection which has already been superseded. It must not complete the replacement
+        // attempt or admit callbacks on the old connection.
+        oldTransport.ReplayCapturedHandshakeAck();
+        await Task.Delay(200);
+        Assert.False(reconnected.Task.IsCompleted);
+        Assert.Equal(
+            RpcConnectionState.Reconnecting,
+            Assert.Single(rpcClient.GetConnectionStates().Values));
+
+        replacementTransport.ReleaseHeldHandshakeAck();
+        await reconnected.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        await grain.Notify(1);
+        await observer.WaitForCountAsync(1);
+        Assert.Equal(new[] { 1 }, observer.Values);
+    }
+
+    [Fact]
     public async Task Reconnect_Callback_Is_Admitted_While_Manifest_Update_Is_Still_Completing()
     {
         var (host, client) = await StartClientAsync("observer-ack-gate", options =>
@@ -1145,6 +1198,145 @@ public sealed class ObserverTests : IAsyncLifetime
             _inner.DataReceived -= OnDataReceived;
             _inner.Dispose();
         }
+    }
+
+    private sealed class DelayedHandshakeAckTransportFactory : IRpcTransportFactory
+    {
+        private readonly ConcurrentQueue<DelayedHandshakeAckTransport> _created = new();
+        private int _creationCount;
+        public DelayedHandshakeAckTransport[] Created => _created.ToArray();
+
+        public IRpcTransport CreateTransport(IServiceProvider serviceProvider)
+        {
+            // The initial connection must establish normally. Every replacement ack is held so
+            // the test can replay an old ack while that replacement attempt is pending.
+            var holdHandshakeAck = Interlocked.Increment(ref _creationCount) > 1;
+            var result = new DelayedHandshakeAckTransport(
+                new LiteNetLibTransportFactory(isServer: false).CreateTransport(serviceProvider),
+                holdHandshakeAck);
+            _created.Enqueue(result);
+            return result;
+        }
+    }
+
+    private sealed class DelayedHandshakeAckTransport : IRpcTransport
+    {
+        private readonly IRpcTransport _inner;
+        private readonly bool _holdHandshakeAck;
+        private readonly object _captureLock = new();
+        private EventHandler<RpcDataReceivedEventArgs>? _dataReceived;
+        private CapturedData? _capturedHandshakeAck;
+        private int _heldAckReleased;
+
+        public DelayedHandshakeAckTransport(IRpcTransport inner, bool holdHandshakeAck)
+        {
+            _inner = inner;
+            _holdHandshakeAck = holdHandshakeAck;
+            _inner.DataReceived += OnDataReceived;
+        }
+
+        public bool HasCapturedHandshakeAck
+        {
+            get
+            {
+                lock (_captureLock)
+                {
+                    return _capturedHandshakeAck is not null;
+                }
+            }
+        }
+
+        public bool HasHeldHandshakeAck => _holdHandshakeAck && HasCapturedHandshakeAck;
+
+        public event EventHandler<RpcDataReceivedEventArgs>? DataReceived
+        {
+            add => _dataReceived += value;
+            remove => _dataReceived -= value;
+        }
+        public event EventHandler<RpcConnectionEventArgs>? ConnectionEstablished
+        {
+            add => _inner.ConnectionEstablished += value;
+            remove => _inner.ConnectionEstablished -= value;
+        }
+        public event EventHandler<RpcConnectionEventArgs>? ConnectionClosed
+        {
+            add => _inner.ConnectionClosed += value;
+            remove => _inner.ConnectionClosed -= value;
+        }
+
+        private void OnDataReceived(object? sender, RpcDataReceivedEventArgs args)
+        {
+            var handler = _dataReceived;
+            if (handler is not null
+                && args.Data.Length > 0
+                && args.Data.Span[0] == (byte)RpcMessageType.HandshakeAck)
+            {
+                var captured = new CapturedData(
+                    handler,
+                    new RpcDataReceivedEventArgs(args.RemoteEndPoint, args.Data.ToArray()));
+                lock (_captureLock)
+                {
+                    _capturedHandshakeAck = captured;
+                }
+
+                if (_holdHandshakeAck)
+                {
+                    return;
+                }
+            }
+
+            handler?.Invoke(this, args);
+        }
+
+        public void ReplayCapturedHandshakeAck()
+        {
+            var captured = GetCapturedHandshakeAck();
+            captured.Handler(this, captured.Args);
+        }
+
+        public void ReleaseHeldHandshakeAck()
+        {
+            if (!_holdHandshakeAck)
+            {
+                throw new InvalidOperationException("This transport does not hold handshake acknowledgments.");
+            }
+
+            if (Interlocked.Exchange(ref _heldAckReleased, 1) != 0)
+            {
+                throw new InvalidOperationException("The held handshake acknowledgment was already released.");
+            }
+
+            var captured = GetCapturedHandshakeAck();
+            captured.Handler(this, captured.Args);
+        }
+
+        private CapturedData GetCapturedHandshakeAck()
+        {
+            lock (_captureLock)
+            {
+                return _capturedHandshakeAck
+                    ?? throw new InvalidOperationException("No handshake acknowledgment was captured.");
+            }
+        }
+
+        public Task StartAsync(IPEndPoint endpoint, CancellationToken cancellationToken)
+            => _inner.StartAsync(endpoint, cancellationToken);
+        public Task ConnectAsync(IPEndPoint remoteEndpoint, CancellationToken cancellationToken)
+            => _inner.ConnectAsync(remoteEndpoint, cancellationToken);
+        public Task StopAsync(CancellationToken cancellationToken) => _inner.StopAsync(cancellationToken);
+        public Task SendAsync(IPEndPoint endpoint, ReadOnlyMemory<byte> data, RpcDeliveryMode mode, CancellationToken token)
+            => _inner.SendAsync(endpoint, data, mode, token);
+        public Task SendToConnectionAsync(string connectionId, ReadOnlyMemory<byte> data, RpcDeliveryMode mode, CancellationToken token)
+            => _inner.SendToConnectionAsync(connectionId, data, mode, token);
+        public void Dispose()
+        {
+            _inner.DataReceived -= OnDataReceived;
+            _inner.Dispose();
+        }
+
+        private sealed record CapturedData(
+            EventHandler<RpcDataReceivedEventArgs> Handler,
+            RpcDataReceivedEventArgs Args);
     }
 
     private sealed class ServerObserverRegistryProbe
