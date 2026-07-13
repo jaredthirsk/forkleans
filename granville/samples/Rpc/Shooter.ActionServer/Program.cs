@@ -395,18 +395,19 @@ builder.Host.UseOrleansRpc(rpcBuilder =>
             break;
     }
 
-    // Configure security based on options
-    // The server always needs to handle both encrypted and token-only connections
-    // since different ActionServers may connect with different security modes
+    // Configure security based on options. This sample temporarily serves both PSK-encrypted
+    // ActionServers and plaintext game clients on one endpoint during its migration.
     if (securityOptions.EnableActionServerEncryption)
     {
         Console.WriteLine("[Security] Configuring PSK encryption for RPC server");
 
-        // Use PSK encryption - this handles both encrypted connections and passes through
-        // non-PSK messages (like from game clients using UseNoSecurity)
+        // DANGER: INSECURE migration-only opt-in. This admits unauthenticated plaintext which can
+        // be observed or modified. Production deployments should separate legacy clients onto a
+        // restricted endpoint, leave AllowUnencrypted false, and remove this opt-in promptly.
         rpcBuilder.UsePskEncryption(options =>
         {
             options.IsServer = true;
+            options.AllowUnencrypted = true;
             options.EnableHandshakeLogging = securityOptions.EnableSecurityLogging;
 
             // The PSK lookup callback uses the holder to access ClusterSecurityService

@@ -8,16 +8,15 @@ This guide explains how to use the Pre-Shared Key (PSK) security features in Gra
 ## Overview
 
 Granville RPC Security provides transport-layer encryption using AES-256-GCM with Pre-Shared Keys.
-It protects traffic on connections which complete the PSK handshake. The current transport also
-passes through non-PSK traffic when a connection does not begin a valid handshake, so configuring
-`UsePskEncryption()` alone does not guarantee that every UDP packet is encrypted.
+`UsePskEncryption()` is encrypted-only and fail-closed by default: a physical connection is not
+exposed to RPC code, and application data is neither sent nor delivered, until both peers complete
+the PSK v2 handshake.
 
 **Security Flow**:
 1. Client authenticates via HTTP (gets session key from Orleans grain)
 2. Client connects to ActionServer via UDP
-3. Challenge-response handshake establishes encrypted channel
-4. Traffic on that established PSK session is AES-256-GCM encrypted; non-PSK connections are
-   currently passed through by the transport decorator
+3. A four-flight handshake mutually authenticates the client and server
+4. Traffic on the established session is encrypted with directional AES-256-GCM keys
 
 ## Installation
 
@@ -61,14 +60,11 @@ This will log:
 [SECURITY] Transport security is DISABLED. Traffic will be unencrypted. Do NOT use in production or over untrusted networks.
 ```
 
-### Option 2: PSK Mode (Use an Admission Policy for Production)
+### Option 2: PSK Mode (Encrypted-Only Default)
 
-Use PSK encryption for connections which require transport confidentiality:
-
-> **Important:** `UsePskEncryption()` does not reject non-PSK clients. The current decorator marks a
-> connection which does not perform a valid handshake as pass-through and delivers its traffic
-> unencrypted. If an endpoint must be encrypted-only, add a separate application-level admission
-> control; this package does not currently provide that enforcement switch.
+Use PSK encryption for transport confidentiality and mutual possession-of-key authentication.
+Plaintext, malformed frames, unsupported protocol versions, premature encrypted records, and
+application sends before authentication are rejected by default.
 
 **Server-side** (ActionServer):
 
@@ -80,6 +76,7 @@ builder.Host.UseOrleansRpc(rpcBuilder =>
     rpcBuilder.UsePskEncryption(options =>
     {
         options.IsServer = true;
+        options.ReplayWindowSize = 256; // Default; tune for expected UDP jitter/reordering.
         options.PskLookup = async (playerId, cancellationToken) =>
         {
             // Resolve the key through an already-initialized, host-owned session store.
@@ -106,9 +103,33 @@ hostBuilder.UseOrleansRpcClient(rpcBuilder =>
         options.IsServer = false;
         options.PskIdentity = playerId;
         options.PskKey = sessionKeyBytes;
+        // AllowUnencrypted remains false.
     });
 });
 ```
+
+### Insecure Mixed-Mode Migration
+
+> **DANGER — INSECURE:** `AllowUnencrypted = true` admits unauthenticated plaintext. Anyone on the
+> path can observe and modify that traffic, and the plaintext peer has not proved any identity. Use
+> it only for a short migration on a separately restricted endpoint, never as a secure-protocol
+> compatibility switch, and remove it as soon as every peer supports PSK v2.
+
+```csharp
+rpcBuilder.UsePskEncryption(options =>
+{
+    options.IsServer = true;
+    options.AllowUnencrypted = true; // INSECURE migration only; default is false.
+    options.PskLookup = sessionStore.GetSessionKeyBytesAsync;
+});
+```
+
+This policy is configured locally; a peer cannot negotiate it on. Selection is sticky for the
+connection: only a first frame which is not recognizable PSK protocol traffic can select plaintext
+pass-through. Once a connection sends any PSK frame—including the retired v1 frame types—a
+malformed frame or failed proof is terminal and can never fall back to plaintext. Runtime startup
+and connection-selection warnings include `INSECURE` when this option is enabled. Mixed mode makes
+no active-downgrade-resistance claim for a would-be plaintext connection.
 
 ## Illustrative Integration Pattern: Shooter-style Session and PSK
 
@@ -273,6 +294,8 @@ builder.Host.UseOrleansRpc(rpcBuilder =>
     rpcBuilder.UsePskEncryption(options =>
     {
         options.IsServer = true;
+        // Secure default: plaintext clients are not admitted.
+        options.AllowUnencrypted = false;
         options.PskLookup = async (playerId, ct) =>
         {
             // Use the application's already-built session/security service here.
@@ -320,8 +343,8 @@ public async Task<bool> ConnectAsync(string playerName)
             }
             else
             {
-                // Fallback for development
-                rpcBuilder.UseNoSecurity();
+                // Never silently downgrade a production connection.
+                throw new InvalidOperationException("A PSK session is required.");
             }
         })
         .Build();
@@ -338,10 +361,13 @@ public async Task<bool> ConnectAsync(string playerName)
 | Property | Type | Description |
 |----------|------|-------------|
 | `IsServer` | `bool` | Whether this is server-side (true) or client-side (false) |
-| `PskIdentity` | `string?` | Client only: Player ID sent during handshake |
-| `PskKey` | `byte[]?` | Client only: Pre-shared key bytes (32 bytes recommended) |
+| `AllowUnencrypted` | `bool` | **INSECURE migration-only:** admit unauthenticated plaintext; default `false` |
+| `PskIdentity` | `string?` | Client only: non-empty claimed identity, at most 256 UTF-8 bytes; visible on the wire |
+| `PskKey` | `byte[]?` | Client only: cryptographically random PSK; at least 16 bytes, 32 bytes recommended |
 | `PskLookup` | `Func<string, CancellationToken, Task<byte[]?>>?` | Server only: Callback to look up PSK by player ID |
+| `PskLookupWithIdentity` | `Func<string, CancellationToken, Task<PskLookupResult?>>?` | Server only: Callback returning a PSK and RPC authorization identity |
 | `HandshakeTimeoutMs` | `int` | Maximum time for handshake in milliseconds (default: 5000) |
+| `ReplayWindowSize` | `int` | Receive replay window in packets (default: 256; valid range: 1-4096) |
 
 ## Security Architecture
 
@@ -350,47 +376,112 @@ public async Task<bool> ConnectAsync(string playerName)
 ```
 Client                              Server
   |                                   |
-  |--- HELLO (identity) ------------>|
+  |--- ClientHello ----------------->|  identity + fresh clientNonce
   |                                   | Look up PSK via Orleans grain
-  |<-- CHALLENGE (16 random bytes) ---|
+  |<-- ServerChallenge --------------|  fresh serverNonce + serverProof
+  |    Verify serverProof             |
+  |--- ClientResponse -------------->|  clientProof
+  |                                   | Verify clientProof
+  |<-- ServerFinished ---------------|  serverConfirmation
+  |    Verify serverConfirmation      |
   |                                   |
-  | Compute HMAC-SHA256(challenge, PSK)
-  |--- RESPONSE (HMAC) ------------->|
-  |                                   | Verify HMAC
-  |                                   | Derive session keys via HKDF
-  |<-- ENCRYPTED (ack) --------------|
-  |                                   |
-  | Session established; traffic on this PSK session is encrypted
+  | Mutually authenticated session established on both endpoints
   |<=== ENCRYPTED DATA ==============|
 ```
 
+Every handshake frame has a canonical header:
+
+```
+[magic "GRPS": 4][version: 1][message type: 1][payload length, big-endian: 2][payload]
+```
+
+The exact frames—including the identity, version, both fresh 32-byte random nonces, and preceding
+proofs—form the transcript. The server proof, client proof, and final server confirmation use
+distinct protocol- and role-specific labels. Each is HMAC-SHA256 over its applicable transcript
+hash using HKDF-SHA256-derived proof material and is compared in fixed time. The client verifies the
+server before sending its proof, and does not complete `ConnectAsync` or raise
+`ConnectionEstablished` until it verifies `ServerFinished`.
+
+Handshake state is connection-scoped. Each physical connection has its own phase, transcript,
+completion source, deadline/cancellation source, key lookup, and eventual session. Late lookup
+results and stale close events are generation-checked, so one concurrent or replaced connection
+cannot authenticate, fail, or remove another.
+
 ### Cryptographic Details
 
-- **Key Exchange**: Challenge-response with HMAC-SHA256
-- **Key Derivation**: HKDF-SHA256 with challenge as salt
+- **Mutual authentication**: Transcript-bound HMAC-SHA256 proofs with role-separated HKDF labels
+- **Freshness**: Independent 32-byte client and server nonces from the system CSPRNG
+- **Key Derivation**: HKDF-SHA256 over the PSK, both nonces, and completed transcript
 - **Encryption**: AES-256-GCM with 16-byte authentication tag
-- **Nonces**: 12-byte nonces (8-byte sequence + 4-byte random)
-- **Replay Protection**: Sequence number tracking with sliding window
+- **Traffic separation**: Independent client-to-server and server-to-client keys and nonce bases
+- **Record nonces**: 12-byte per-direction nonce base XOR the padded authenticated 64-bit sequence
+- **Replay protection**: Bitmap-backed sliding receive window, configurable from 1 to 4096 packets
 
-### Key Derivation
+The implementation deliberately uses a small custom protocol; it is not DTLS/TLS wire-compatible
+and provides no forward secrecy. Possession of a shared PSK authenticates membership in that PSK
+relationship, not a globally unique server identity. The claimed identity is sent in cleartext.
 
-From the PSK and challenge, two session keys are derived:
+PSK v2 is intentionally wire-incompatible with the retired handshake. Upgrade both secure
+endpoints together. `AllowUnencrypted` is not a compatibility mechanism for old secure peers.
 
-```csharp
-var serverToClientKey = HKDF.DeriveKey(
-    HashAlgorithmName.SHA256,
-    psk,
-    32,  // 256 bits
-    challenge,
-    Encoding.UTF8.GetBytes("server_to_client"));
+### Encrypted Record Format
 
-var clientToServerKey = HKDF.DeriveKey(
-    HashAlgorithmName.SHA256,
-    psk,
-    32,
-    challenge,
-    Encoding.UTF8.GetBytes("client_to_server"));
+After authentication, every application packet has this exact layout:
+
 ```
+[type/version: 1][sequence, big-endian: 8][ciphertext: N][AES-GCM tag: 16]
+```
+
+The first 9 bytes are AES-GCM associated data (AAD), so changing the type/version or sequence
+invalidates the tag. The sequence starts at 1 and is also used to derive the deterministic
+directional nonce. The 12-byte nonce is therefore **not transmitted**, making total record overhead
+`1 + 8 + 16 = 25` bytes instead of the legacy 37 bytes. Sequence exhaustion fails the send and
+requires a new session rather than risking nonce reuse.
+
+`ReplayWindowSize` defaults to 256 packets. A previously unseen authenticated record may arrive out
+of order while it remains within that window, which tolerates normal UDP jitter and reordering.
+Exact duplicates and records older than the window are dropped. Authentication happens before the
+window advances, so a forged high sequence cannot push legitimate packets out of the window.
+
+Choose the smallest window which safely covers measured reordering on your network. A larger value
+uses slightly more session memory; a value which is too small presents as loss or lag when authentic
+packets arrive late.
+
+### Hot-Path Performance
+
+Run the reproducible BenchmarkDotNet comparison from the repository root:
+
+```powershell
+pwsh granville/benchmarks/scripts/run-psk-record-benchmark.ps1
+```
+
+The benchmark encrypts and decrypts a 256-byte payload. ShortRun results measured on .NET 10.0.9
+with an AMD Ryzen AI MAX+ 395 compare a faithful legacy 37-byte implementation, which constructs
+AES-GCM instances and arrays for each packet, with the current cached, span-based session path:
+
+| Path | Mean encrypt + decrypt | Standard deviation | Managed allocation per operation |
+|------|------------------------|--------------------|----------------------------------|
+| Legacy | 2.453 us | 0.075 us | 704 B |
+| Current | 0.983 us | 0.010 us | 0 B |
+
+That measurement is approximately 2.50 times faster (59.9% lower mean time) and removes 704 bytes
+of allocation per encrypt/decrypt operation. Results vary by CPU and runtime; use the command above
+to measure the deployment target.
+
+### PSK Provisioning and Lifetime
+
+- Generate PSKs with a cryptographically secure random source. At least 128 bits are required;
+  `RandomNumberGenerator.GetBytes(32)` is recommended. A captured proof transcript permits offline
+  guessing when the PSK is derived from a password or otherwise has low entropy.
+- Treat the cleartext identity as a lookup hint, not a secret. Do not place credentials or personal
+  data in it.
+- Deliver PSKs over an authenticated, confidential channel, never log them, and store them in a
+  protected session store.
+- Give sessions finite lifetimes and revoke/rotate keys on logout, compromise, or authorization
+  change. Reconnect to establish new traffic keys after rotation.
+- A PSK is copied into transport-owned buffers. Those copies and derived secrets are erased on
+  failure, close, replacement, stop, and disposal; application code remains responsible for its own
+  key buffer and storage lifetime.
 
 ## Troubleshooting
 
@@ -418,7 +509,12 @@ Check that:
 - Client is sending the correct PlayerId
 - Session grain has a valid, non-expired session
 - PSK bytes match on both sides (no encoding issues)
+- Both endpoints run the PSK v2 implementation; the retired wire format is incompatible
 - Clocks are reasonably synchronized (for session expiry)
+
+Authentication failures intentionally expose only a generic error to the peer. A wrong PSK or
+invalid server proof fails the client's `ConnectAsync` with `AuthenticationException`; it does not
+downgrade the connection or wait for the general timeout.
 
 Enable debug logging:
 ```csharp
@@ -436,14 +532,18 @@ Sessions expire after 4 hours by default. The client should:
 
 ### Security Best Practices
 
-1. **Use PSK encryption for production connections that require transport confidentiality** -
-   `UseNoSecurity` is only for local development, and PSK configuration alone does not reject
-   non-PSK clients
-2. **Generate cryptographically random keys** - Use `RandomNumberGenerator.GetBytes(32)`
-3. **Use secure key storage** - Don't log session keys, store securely in Orleans grains
-4. **Implement session expiry** - Default 4 hours, configurable per your needs
-5. **Monitor failed handshakes** - Could indicate attack attempts
-6. **Use constant-time comparison** - Use `CryptographicOperations.FixedTimeEquals` for key validation
+1. **Keep production endpoints encrypted-only** - Leave `AllowUnencrypted` at its secure `false`
+   default; `UseNoSecurity` is for isolated local development only
+2. **Generate high-entropy keys** - Use at least 16 random bytes; 32 bytes from
+   `RandomNumberGenerator.GetBytes(32)` is recommended
+3. **Use secure key storage and delivery** - Never log PSKs; provision them over an authenticated,
+   confidential channel
+4. **Implement expiry, revocation, and rotation** - Reconnect after changing a PSK so new traffic
+   material is established
+5. **Tune and monitor the replay window** - Keep the default 256 unless measured UDP reordering
+   requires a different value; investigate replay and authentication-failure logs
+6. **Separate migration traffic** - If plaintext support is unavoidable, use a separately restricted
+   endpoint and remove `AllowUnencrypted = true` promptly
 
 ## API Reference
 
@@ -471,10 +571,12 @@ public static IRpcClientBuilder UseNoSecurity(
 
 | Type | Value | Description |
 |------|-------|-------------|
-| MSG_HELLO | 0x01 | Client sends identity |
-| MSG_CHALLENGE | 0x02 | Server sends random challenge |
-| MSG_RESPONSE | 0x03 | Client sends HMAC response |
-| MSG_ENCRYPTED | 0x10 | Encrypted application data |
+| `ClientHello` | 0x01 | Client sends identity and fresh client nonce |
+| `ServerChallenge` | 0x02 | Server sends fresh nonce and transcript-bound server proof |
+| `ClientResponse` | 0x03 | Client sends its role-separated transcript proof |
+| `ServerFinished` | 0x04 | Server confirms it accepted the client proof |
+| `EncryptedRecord` | 0x21 | PSK v2 encrypted application record |
+| `Error` | 0xFF | Small generic handshake error |
 
 ## RPC Authorization
 

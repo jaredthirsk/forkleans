@@ -4,18 +4,17 @@ Welcome to the security documentation for Granville RPC. This index helps you fi
 
 ## Status
 
-**Current Security Level**: PSK transport encryption and optional RPC authorization are implemented;
-rate limiting, input validation, encrypted-only admission, and broader production hardening are not
-provided by the package. PSK encrypts connections which complete the handshake, but the current
-transport also passes through non-PSK traffic on connections which do not start a valid handshake.
+**Current Security Level**: Encrypted-only PSK transport admission and optional RPC authorization
+are implemented. Rate limiting, input validation, and broader production hardening remain the host
+application's responsibility.
 
 | Component | Status | Notes |
 |-----------|--------|-------|
-| Transport Encryption (PSK) | **Implemented** | AES-256-GCM for sessions which complete the PSK handshake; non-PSK pass-through is still supported |
+| Transport Encryption (PSK) | **Implemented** | Mutually authenticated PSK v2 handshake and AES-256-GCM; plaintext is rejected by default |
 | Session key lookup | **Application integration** | The host supplies the PSK lookup callback; session storage is outside this package |
 | HTTP authentication | **Application integration** | The sample can issue identities/session keys; this package does not provide an HTTP endpoint |
 | `UseNoSecurity()` | **Implemented** | For development only |
-| `UsePskEncryption()` | **Implemented** | Encrypts successful PSK sessions; does not by itself reject plaintext/non-PSK traffic |
+| `UsePskEncryption()` | **Implemented** | Fails closed until the mutually authenticated handshake completes |
 | Authorization | **Implemented** | Attribute-based policies and custom filters; see the authorization guide and tests |
 | Rate Limiting | Not provided | Use an application or transport-level control |
 | Input Validation | Not provided | Validate application payloads in grain code or filters |
@@ -53,6 +52,7 @@ rpcBuilder.UseLiteNetLib();
 rpcBuilder.UsePskEncryption(options =>
 {
     options.IsServer = true;
+    options.ReplayWindowSize = 256; // Default; tune for expected UDP reordering.
     options.PskLookup = async (playerId, ct) =>
     {
         var grain = grainFactory.GetGrain<IPlayerSessionGrain>(playerId);
@@ -62,10 +62,15 @@ rpcBuilder.UsePskEncryption(options =>
 });
 ```
 
-`UsePskEncryption()` is not an encrypted-only admission policy: the transport currently passes
-through clients which do not perform a valid PSK handshake. If plaintext or non-PSK clients must be
-rejected, add an application-level admission control around the endpoint; configuring this decorator
-alone does not provide that guarantee.
+`UsePskEncryption()` is encrypted-only and fail-closed by default. It does not raise a logical
+connection or deliver application data until the PSK handshake succeeds. Application sends before
+authentication also fail instead of emitting plaintext.
+
+> **DANGER — INSECURE MIGRATION OPTION:** Setting `options.AllowUnencrypted = true` admits
+> unauthenticated plaintext whose contents can be observed and modified. The choice is local and
+> sticky per connection: only a connection whose first application frame is not PSK protocol data
+> may enter plaintext mode, and a connection which starts a PSK handshake can never downgrade after
+> a failure. Use this only on a separately restricted migration endpoint and remove it promptly.
 
 See [PSK-SECURITY-GUIDE.md](PSK-SECURITY-GUIDE.md) for complete examples.
 
@@ -84,13 +89,18 @@ In-depth technical documentation and design documents.
 
 ### Key Security Concepts
 
-- **PSK (Pre-Shared Key)**: A host-supplied session key, used to encrypt UDP traffic after a
-  connection completes the PSK handshake
+- **PSK (Pre-Shared Key)**: A host-supplied, cryptographically random key of at least 128 bits, used
+  to authenticate both peers and derive directional traffic keys
 - **Session Grain**: An application-level Orleans grain that can store a player's session and PSK
 - **Transport Decorator**: PSK security wraps the configured LiteNetLib transport; Ruffles is
   currently unsupported and `UseRuffles()` fails fast.
-- **Challenge-Response**: Handshake protocol to establish an encrypted channel; it does not prevent
-  the current transport from passing through non-PSK traffic
+- **Mutual handshake**: PSK v2 binds fresh client and server nonces, the claimed identity, version,
+  and role-separated proofs to one canonical four-flight transcript
+- **Connection-scoped state**: Each physical connection owns its handshake completion, deadline,
+  cancellation, transcript, and session, so concurrent handshakes cannot authenticate one another
+- **Replay-safe records**: Each direction derives its own traffic key and nonce base. A sequence
+  number determines the nonce and is authenticated as record metadata; a sliding window accepts
+  bounded UDP reordering while rejecting duplicates and old replays.
 
 ---
 
@@ -139,7 +149,9 @@ src/Rpc/Orleans.Rpc.Security/
 ├── Transport/
 │   ├── PskEncryptedTransport.cs   # Transport decorator
 │   ├── PskEncryptedTransportFactory.cs
-│   └── PskSession.cs              # AES-GCM encryption
+│   ├── PskConnectionState.cs      # Per-connection handshake/session state
+│   ├── PskProtocol.cs             # Canonical PSK v2 handshake codec
+│   └── PskSession.cs              # Directional AES-GCM records and replay window
 └── Extensions/
     └── SecurityExtensions.cs      # UsePskEncryption, UseNoSecurity
 ```
@@ -178,6 +190,7 @@ granville/samples/Rpc/
 
 | Date | Change |
 |------|--------|
+| 2026-07-13 | PSK v2 encrypted-only admission, mutual authentication, replay window, and 25-byte records |
 | 2024-11-30 | Phases 1-3 complete (PSK transport security) |
 | 2024-11-30 | Created PSK-SECURITY-GUIDE.md |
 | 2024-11-30 | Created this README index |
