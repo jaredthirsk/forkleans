@@ -17,6 +17,7 @@ using Orleans.Serialization.Configuration;
 using Orleans.Serialization;
 using Orleans.Metadata;
 using Orleans.Runtime;
+using Granville.Rpc.Configuration;
 
 namespace Granville.Rpc.Tests
 {
@@ -112,6 +113,7 @@ namespace Granville.Rpc.Tests
                 {
                     rpcClient.ConnectTo("127.0.0.1", serverPort);
                     rpcClient.UseLiteNetLib();
+                    rpcClient.Services.Configure<RpcClientOptions>(options => options.RequestTimeoutMs = 500);
                     
                     // Add grain interface assembly for client
                     rpcClient.Services.AddSerializer(serializer =>
@@ -227,6 +229,22 @@ namespace Granville.Rpc.Tests
             _output.WriteLine($"Received greeting: {response.Greeting}");
             _output.WriteLine($"Server time: {response.ServerTime}");
             _output.WriteLine($"Process ID: {response.ProcessId}");
+        }
+
+        [Fact]
+        public async Task One_Way_Call_Completes_Without_Response_Waiter()
+        {
+            var grain = _client.GetGrain<IHelloGrain>("one-way");
+
+            await grain.Notify(42).WaitAsync(TimeSpan.FromMilliseconds(250));
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            while (await grain.GetNotificationValue() != 42 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+
+            Assert.Equal(42, await grain.GetNotificationValue());
         }
 
         [Fact]

@@ -1542,7 +1542,12 @@ namespace Granville.Rpc
         /// it to the appropriate server. Returns the deserialized Orleans <see cref="Response"/>,
         /// which carries either the typed result or the grain's exception.
         /// </summary>
-        internal async Task<Response> InvokeAsync(GrainId grainId, GrainInterfaceType interfaceType, IInvokable invokable, int? targetZoneId)
+        internal async Task<Response> InvokeAsync(
+            GrainId grainId,
+            GrainInterfaceType interfaceType,
+            IInvokable invokable,
+            int? targetZoneId,
+            bool isOneWay = false)
         {
             var methodName = invokable.GetMethodName();
             var deliveryMode = RpcDeliveryModeResolver.Resolve(invokable.GetMethod());
@@ -1559,11 +1564,18 @@ namespace Granville.Rpc
                 InterfaceType = interfaceType,
                 InvokablePayload = payload,
                 TimeoutMs = (int)timeout.TotalMilliseconds,
-                TargetZoneId = targetZoneId
+                TargetZoneId = targetZoneId,
+                IsOneWay = isOneWay
             };
 
             _logger.LogTrace("Sending RPC request {MessageId} for grain {GrainId} method {MethodName}, payload {PayloadSize} bytes, delivery mode {DeliveryMode}",
                 request.MessageId, grainId, methodName, payload.Length, deliveryMode);
+
+            if (isOneWay)
+            {
+                await SendOneWayRequestAsync(request, deliveryMode, methodName);
+                return Response.Completed;
+            }
 
             var response = await SendRequestAsync(request, deliveryMode, methodName);
 
@@ -1581,6 +1593,26 @@ namespace Granville.Rpc
             }
 
             return _sessionFactory.DeserializeWithIsolatedSession<Response>(_serializer, response.Payload);
+        }
+
+        private async Task SendOneWayRequestAsync(
+            Protocol.RpcRequest request,
+            RpcDeliveryMode deliveryMode,
+            string methodName)
+        {
+            EnsureConnected();
+            var connection = _connectionManager.GetConnectionForRequest(request)
+                ?? throw new InvalidOperationException("No suitable connection found for one-way request");
+            ThrowIfConnectionNotUsable(connection);
+
+            var messageSerializer = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>();
+            var data = messageSerializer.SerializeMessage(request);
+            _logger.LogTrace(
+                "Sending one-way RPC request {MessageId} ({MethodName}) to {ServerId}",
+                request.MessageId,
+                methodName,
+                connection.ServerId);
+            await connection.SendAsync(data, deliveryMode, CancellationToken.None);
         }
 
         public void Dispose()

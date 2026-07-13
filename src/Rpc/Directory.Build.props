@@ -5,7 +5,7 @@
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
     <AssemblyVersion>10.0.0.0</AssemblyVersion>
     <VersionPrefix>10.2.1</VersionPrefix>
-    <GranvilleRevision>2</GranvilleRevision>
+    <GranvilleRevision>3</GranvilleRevision>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$(VersionPrefix).$(GranvilleRevision)</PackageVersion>
     <Authors>Granville RPC Contributors</Authors>
     <PackageProjectUrl>https://github.com/jaredthirsk/forkleans</PackageProjectUrl>

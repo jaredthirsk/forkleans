@@ -12,10 +12,9 @@ namespace Granville.Rpc.Protocol
     public static class RpcProtocolVersion
     {
         /// <summary>
-        /// The current protocol version. Version 4 adds correlated client responses for
-        /// two-way observer callbacks to version 3's one-way observer dispatch.
+        /// The current protocol version. Version 5 adds response-free one-way grain requests.
         /// </summary>
-        public const int Current = 4;
+        public const int Current = 5;
     }
 
     /// <summary>
@@ -74,6 +73,13 @@ namespace Granville.Rpc.Protocol
         /// </summary>
         [Id(6)]
         public int? TargetZoneId { get; set; }
+
+        /// <summary>
+        /// Whether the caller has declared this request one-way. The server executes the
+        /// invocation but does not allocate, serialize, or send a response.
+        /// </summary>
+        [Id(7)]
+        public bool IsOneWay { get; set; }
     }
 
     /// <summary>

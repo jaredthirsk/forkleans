@@ -5,13 +5,13 @@
 
   <ItemGroup>
     <!-- Granville RPC packages are produced into the repository-local feed. -->
-    <PackageVersion Include="Granville.Rpc.Abstractions" Version="10.2.1.2" />
-    <PackageVersion Include="Granville.Rpc.Client" Version="10.2.1.2" />
-    <PackageVersion Include="Granville.Rpc.Sdk" Version="10.2.1.2" />
-    <PackageVersion Include="Granville.Rpc.Security" Version="10.2.1.2" />
-    <PackageVersion Include="Granville.Rpc.Server" Version="10.2.1.2" />
-    <PackageVersion Include="Granville.Rpc.Transport.LiteNetLib" Version="10.2.1.2" />
-    <PackageVersion Include="Granville.Rpc.Transport.Ruffles" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Abstractions" Version="10.2.1.3" />
+    <PackageVersion Include="Granville.Rpc.Client" Version="10.2.1.3" />
+    <PackageVersion Include="Granville.Rpc.Sdk" Version="10.2.1.3" />
+    <PackageVersion Include="Granville.Rpc.Security" Version="10.2.1.3" />
+    <PackageVersion Include="Granville.Rpc.Server" Version="10.2.1.3" />
+    <PackageVersion Include="Granville.Rpc.Transport.LiteNetLib" Version="10.2.1.3" />
+    <PackageVersion Include="Granville.Rpc.Transport.Ruffles" Version="10.2.1.3" />
 
     <!-- The fork exit made stock Orleans the only supported dependency graph. -->
     <PackageVersion Include="Microsoft.Orleans.Analyzers" Version="10.2.1" />

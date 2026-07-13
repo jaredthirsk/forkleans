@@ -44,7 +44,7 @@ namespace Granville.Rpc.Runtime
 
         public async ValueTask<T> InvokeMethodAsync<T>(GrainReference reference, IInvokable request, InvokeMethodOptions options)
         {
-            var response = await InvokeRpcAsync(reference, request);
+            var response = await InvokeRpcAsync(reference, request, options);
             try
             {
                 return response.GetResult<T>();
@@ -57,7 +57,7 @@ namespace Granville.Rpc.Runtime
 
         public async ValueTask InvokeMethodAsync(GrainReference reference, IInvokable request, InvokeMethodOptions options)
         {
-            var response = await InvokeRpcAsync(reference, request);
+            var response = await InvokeRpcAsync(reference, request, options);
             try
             {
                 response.ThrowIfExceptionResponse();
@@ -74,7 +74,7 @@ namespace Granville.Rpc.Runtime
             // so it is safe to return without awaiting the response.
             var methodName = request.GetMethodName();
             var grainId = reference.GrainId;
-            var invocation = InvokeRpcAsync(reference, request);
+            var invocation = InvokeRpcAsync(reference, request, options | InvokeMethodOptions.OneWay);
             _ = ObserveOneWayAsync(invocation, methodName, grainId);
         }
 
@@ -90,10 +90,14 @@ namespace Granville.Rpc.Runtime
             }
         }
 
-        private Task<Response> InvokeRpcAsync(GrainReference reference, IInvokable request)
+        private Task<Response> InvokeRpcAsync(
+            GrainReference reference,
+            IInvokable request,
+            InvokeMethodOptions options)
         {
             var zoneId = (reference as RpcGrainReference)?.ZoneId;
-            return _rpcClient.InvokeAsync(reference.GrainId, reference.InterfaceType, request, zoneId);
+            var isOneWay = (options & InvokeMethodOptions.OneWay) != 0;
+            return _rpcClient.InvokeAsync(reference.GrainId, reference.InterfaceType, request, zoneId, isOneWay);
         }
 
         public object Cast(IAddressable grain, Type interfaceType)

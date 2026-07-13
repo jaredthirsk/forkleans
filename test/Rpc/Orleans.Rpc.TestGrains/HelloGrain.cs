@@ -13,6 +13,7 @@ namespace Granville.Rpc.TestGrains
     public class HelloGrain : Grain, IHelloGrain
     {
         private readonly ILogger<HelloGrain> _logger;
+        private int _notificationValue;
 
         public HelloGrain(ILogger<HelloGrain> logger)
         {
@@ -58,6 +59,14 @@ namespace Granville.Rpc.TestGrains
 
             return new ValueTask<HelloResponse>(response);
         }
+
+        public Task Notify(int value)
+        {
+            _notificationValue = value;
+            return Task.CompletedTask;
+        }
+
+        public Task<int> GetNotificationValue() => Task.FromResult(_notificationValue);
 
         public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
         {

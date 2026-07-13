@@ -156,7 +156,10 @@ namespace Granville.Rpc
                         // would leave the client unaware of the denial - it would just time out
                         // and (per the retry path) may retry into the same denial repeatedly
                         // rather than failing fast with the actual reason.
-                        await SendResponseAsync(errorResponse, RpcDeliveryMode.ReliableOrdered);
+                        if (!request.IsOneWay)
+                        {
+                            await SendResponseAsync(errorResponse, RpcDeliveryMode.ReliableOrdered);
+                        }
                         return;
                     }
                 }
@@ -170,6 +173,12 @@ namespace Granville.Rpc
                 // per-activation turn gate; grain exceptions come back as an ExceptionResponse,
                 // so grain failures propagate to the client as typed exceptions.
                 var invokeResponse = await _catalog.InvokeAsync(request.GrainId, invokable);
+
+                if (request.IsOneWay)
+                {
+                    invokeResponse.Dispose();
+                    return;
+                }
 
                 byte[] payload;
                 try
@@ -205,7 +214,10 @@ namespace Granville.Rpc
                     ErrorMessage = ex.Message
                 };
 
-                await SendResponseAsync(errorResponse, RpcDeliveryMode.ReliableOrdered);
+                if (!request.IsOneWay)
+                {
+                    await SendResponseAsync(errorResponse, RpcDeliveryMode.ReliableOrdered);
+                }
             }
             finally
             {

@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Orleans;
 using Granville.Rpc;
+using Orleans.Concurrency;
 
 namespace Granville.Rpc.TestGrainInterfaces
 {
@@ -26,6 +27,13 @@ namespace Granville.Rpc.TestGrainInterfaces
         /// </summary>
         [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
         ValueTask<HelloResponse> GetDetailedGreeting(HelloRequest request);
+
+        [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
+        [OneWay]
+        Task Notify(int value);
+
+        [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
+        Task<int> GetNotificationValue();
     }
 
     /// <summary>
