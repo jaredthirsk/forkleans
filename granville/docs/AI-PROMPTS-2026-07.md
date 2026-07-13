@@ -1543,6 +1543,8 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Fixes cover root/sample onboarding, clean-clone feed/cache initialization, the normal stock proxy-provider log, and bootstrap shutdown latency; clean bootstrap and RPC/security gates pass.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5, fresh session, newcomer simulation) — only if Stage 3 ran

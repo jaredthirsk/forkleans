@@ -1,3 +1,5 @@
+Fix commits: 61ab98391..3541451d1
+
 # WP3.1-3.2 validation — newcomer bootstrap and HelloRpc review
 
 Date: 2026-07-13
@@ -73,3 +75,73 @@ Counting all non-generated files under `granville/samples/HelloRpc/` gives 244 l
 The sample is genuinely instructive: the contracts show a reliable method and an explicitly unreliable method, the server shows registration and a grain implementation, and the client shows keyed RPC DI, an object-reference observer, callback synchronization, and deterministic cleanup. Comments explain the non-obvious choices without overwhelming the code.
 
 The checked-in sample contains no obvious debugging cruft: no TODO/FIXME markers, commented-out experiments, debug-only logging, or temporary dumps. The console greeting, callback output, and `--exit-after-ms` switch are part of the demonstration/acceptance flow. The runtime proxy warning is the only debugging-like artifact visible during normal execution.
+
+## Stage 3 dispositions
+
+The findings were independently checked from a detached clean worktree at the validator's
+implementation commit (`f760171ea`). The clean-worktree bootstrap completed successfully with
+PowerShell 7.6.3 and .NET SDK 10.0.301. Findings which depended on the validator's already-dirty
+checkout are marked disputed; the remaining confirmed findings were fixed or explicitly deferred
+below.
+
+1. **Dirty worktree — disputed.** A clean detached worktree was clean before running bootstrap, so
+   this is not a newcomer product friction point. The validator correctly avoided destructive cleanup
+   of its own pre-existing changes, but the acceptance procedure asks for a pristine worktree and does
+   not require a user to clean an arbitrary checkout. No repository change is warranted.
+
+2. **Root prerequisites — fixed.** The root quick start now states the PowerShell 7 and .NET 10
+   prerequisites before the first command and explains that HelloRpc does not require Aspire.
+
+3. **Root sample identification — fixed.** The root quick start now names HelloRpc, links to its
+   README, and labels Shooter as the advanced sample.
+
+4. **First-run warning wall — deferred to WP3.3.** The clean bootstrap reproduced the report:
+   package packing emitted missing-readme warnings and the existing RPC package builds emitted a
+   large nullable-warning wall, while HelloRpc itself built with zero warnings. This is broader
+   package/build-machinery hygiene rather than a HelloRpc defect; it is tracked under WP3.3's build
+   machinery consolidation scope and remains intentionally untouched in this fix pass.
+
+5. **HelloRpc build failure recovery — rejected / not reproduced.** The clean bootstrap built
+   Contracts, Server, and Client successfully with 0 warnings and 0 errors. There was no failure to
+   recover from.
+
+6. **Post-success shutdown delay — fixed.** The clean bootstrap reproduced the deterministic wait
+   caused by `--exit-after-ms 15000`. Bootstrap now uses a 5-second self-shutdown window and waits
+   at most 10 seconds for the clean exit, with an explanatory comment in the script. This preserves
+   deterministic cleanup while returning promptly after the client result.
+
+7. **Contradictory proxy-generation warning — fixed.** The clean bootstrap reproduced the warning:
+   stock Orleans code generation populated the public `TypeManifestOptions.InterfaceProxies` path,
+   while the legacy Granville-specific scan found zero types and logged a warning. The scan's empty
+   result is normal in the stock package flavor, so it is now debug-level and explains the manifest
+   fallback. The successful call and observer callback remain the regression gate.
+
+8. **Manual command working directory — fixed.** Running the documented project name from the
+   repository root reproduced `The provided file path does not exist: HelloRpc.Server.` The sample
+   README now uses two explicit terminals, `cd granville/samples/HelloRpc`, and project-file paths.
+
+9. **Read-only NuGet caches — fixed as documentation guidance.** From the sample directory, the
+   exact manual command reproduced a restore failure when `/home/jared/.nuget/packages` was read-only.
+   Bootstrap already isolates all three NuGet cache locations in temporary directories; the sample
+   README now explains that behavior and provides PowerShell overrides for manual runs in similarly
+   restricted environments. This is environment-specific and is not treated as a package/runtime
+   defect.
+
+10. **Sample size and code quality — confirmed, no change needed.** The validator's 244-line total
+    (127 C# lines) and its no-debugging-cruft assessment remain consistent with inspection.
+
+## Additional pristine-clone checks
+
+The first truly empty detached worktree exposed two bootstrap defects which were not present in the
+validator's environment because its ignored build/feed state was already populated:
+
+- **Missing local feed directory — fixed.** With no `Artifacts/Release` directory, restore failed
+  before the first package build because the repository NuGet configuration references that source.
+  Bootstrap now creates the directory before invoking the package build (`5aa6b57e5`).
+- **PID-only temporary cache names — fixed.** A repeated run reused a prior `$PID` directory and
+  restored an old RPC package, making the fixed proxy log message appear to regress. Bootstrap now
+  uses a GUID in both temporary cache and log paths (`3541451d1`).
+
+After both fixes, a fresh detached worktree with fresh per-run caches completed bootstrap with exit
+status 0, printed the reliable greeting and observer callback, and emitted no proxy-generation
+warning. The expected broader nullable/readme build warnings remain the deferred WP3.3 item above.
