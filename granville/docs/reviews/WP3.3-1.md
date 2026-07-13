@@ -1,3 +1,5 @@
+Fix commits: a01847808..1807a00bd
+
 # WP3.3 Stage 2 — Validation round 1
 
 Date: 2026-07-13
@@ -51,6 +53,13 @@ entry point, contrary to the Stage 2 requirement. Creating the feed manually by 
 `pack.ps1` allowed the remaining gates to execute, but that is an additional undocumented
 precondition for sync.
 
+**Disposition: fixed (`a01847808`).** The exact command was independently reproduced in a fresh
+named-branch worktree and failed with `NU1301` before Gate 1. `sync-upstream.ps1` now creates the
+ignored local package-source directory before any restore; it does not pack or require local
+Granville packages. From a second fresh named-branch worktree at `1807a00bd`, with no pre-existing
+`Artifacts` directory, the exact command passed all four gates: canary, all builds, 119 exact
+Orleans assets, Security 12/12, RPC 194 passed / 1 skipped, and the executable integration harness.
+
 ### High — the sync Gate 4 RPC suite has an observed observer failure
 
 After the local feed was created, the same `sync-upstream.ps1 -VerifyOnly` run passed the
@@ -71,6 +80,15 @@ canonical dependency-sync verification is not green on the reviewed commit and e
 real awaited-observer behavior failure. A single run does not establish whether this is
 deterministic or timing-sensitive, but it must be independently reproduced before WP3.3
 can be considered fully verified. No fix was attempted.
+
+**Disposition: fixed as a test-lifetime defect (`478bc4fdb`).** The finding is real but does not
+require changing observer ownership. The implementation is intentionally weakly held, and
+`src/Rpc/docs/OBSERVERS.md` requires the application to keep it alive. One independent full-suite
+run and 20 focused fresh-process runs passed, confirming the failure is timing-sensitive. A
+deterministic pre-fix diagnostic which created the observer outside the test's strong-root scope and
+forced collection reproduced the exact `no longer has a live local target` rejection and server
+stack. The test now uses `GC.KeepAlive(observer)` through the awaited assertion. The fresh
+post-fix sync run passed the full RPC suite (194/1) with this test green.
 
 ### Medium — package metadata regressed during the packaging consolidation
 
@@ -96,12 +114,24 @@ repository/project URL was lost and authors now default to the package ID rather
 organization or contributor value. This affects all seven current packages and should be
 made intentional before publishing.
 
+**Disposition: fixed (`1807a00bd`).** The regression was independently confirmed in all seven
+current nuspecs. `src/Rpc/Directory.Build.props` now explicitly supplies `Granville RPC
+Contributors`, the actual `https://github.com/jaredthirsk/forkleans` project/repository URL, MIT
+license metadata, and the package README. `pack.ps1` validates the authors and project URL in every
+produced package so nearest-`Directory.Build.props` inheritance cannot silently regress them again.
+Component-specific descriptions remain unchanged.
+
 ### Low — every package emits a missing-readme warning
 
 `pack.ps1` successfully produced and validated all seven packages, but NuGet emitted its
 missing-readme warning for every package. The current package archives contain no README
 entry. The same warning and absence were present in the pre-consolidation packages, so this
 is not a consolidation regression; it remains a production packaging-quality gap.
+
+**Disposition: fixed (`1807a00bd`).** The absence was independently confirmed in all seven current
+archives. A concise shared `PACKAGE-README.md` is now embedded as `README.md`, declared with
+`PackageReadmeFile`, and enforced by `pack.ps1`. A fresh seven-package run emitted no missing-readme
+warnings and validated the README entry in every archive.
 
 ### Informational — direct `build.ps1 -Samples` is cache-sensitive in the managed environment
 
@@ -117,6 +147,13 @@ The command passed from the same clean source state after setting fresh writable
 is an environment portability qualification rather than a source/build failure, and
 `bootstrap.ps1` already isolates its caches. The standalone canonical build command does
 not document or establish that isolation.
+
+**Disposition: fixed (`a01847808`).** The exact cache failure was independently reproduced with the
+default read-only `/home/jared/.nuget/packages`. When the caller has not selected
+`NUGET_PACKAGES`, `build.ps1` now probes the default cache and falls back only when it is unwritable
+to ignored `Artifacts/NuGetCache` package, HTTP, and plugin caches. The previously failing direct
+`build.ps1 -Samples` command then passed every RPC/test project plus HelloRpc and the Shooter. The
+script also creates the ignored local package-source directory for truly fresh checkouts.
 
 ## Canonical script and bootstrap results
 
@@ -188,9 +225,9 @@ historical machinery.
 
 ## Overall disposition
 
-The consolidation preserves package payloads, assembly type inventories, and dependency
-coverage, and the clean bootstrap proof is green. It does not satisfy the requested “every
-canonical script succeeds from scratch” bar: sync requires a pre-created local feed and,
-once that precondition is supplied, the reviewed RPC suite has one failed observer test.
-The two High findings should be resolved or explicitly dispositioned before WP3.3 is treated
-as fully production-ready. No implementation fixes were made in this review.
+The original validation established that consolidation preserved package payloads, assembly type
+inventories, and dependency coverage while bootstrap stayed green. The fix pass independently
+confirmed and closed all five findings: fresh sync no longer requires a pre-created feed, the
+weak-observer lifetime test is explicitly rooted, package identity metadata and README are
+enforced, and direct sample builds tolerate a read-only default NuGet cache. The primary fresh-sync
+gate is now green (Security 12/12, RPC 194/1, integration harness passed).

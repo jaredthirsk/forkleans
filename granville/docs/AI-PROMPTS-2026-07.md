@@ -1773,6 +1773,7 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** All five findings were independently verified and closed in `a01847808..1807a00bd`; fresh sync is green (Security 12/12, RPC 194/1, integration harness), direct sample builds tolerate read-only caches, and all seven packages enforce restored metadata plus an embedded README.
 
 ---
 
