@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Granville.Rpc.Hosting;
 using Granville.Rpc.Transport.LiteNetLib;
@@ -9,6 +10,8 @@ using Microsoft.Extensions.Hosting;
 using Orleans;
 using Orleans.Metadata;
 using Orleans.Runtime;
+using Orleans.Serialization;
+using Granville.Rpc.TestGrainInterfaces;
 using Xunit;
 
 namespace Granville.Rpc.Tests
@@ -118,6 +121,38 @@ namespace Granville.Rpc.Tests
             Assert.Contains("GetRequiredRpcService", exception.Message, StringComparison.Ordinal);
         }
 
+        [Fact]
+        public void StockOrleansAndRpc_ObserverCodec_UsesContextualFactoryWithoutReplacingUnkeyedBinding()
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddOrleansClient(client => client.UseLocalhostClustering());
+            services.AddOrleansRpcClient(rpc =>
+            {
+                rpc.UseLiteNetLib();
+                rpc.Services.AddSerializer(serializer => serializer.AddAssembly(typeof(IObserverTestObserver).Assembly));
+            });
+            using var provider = services.BuildServiceProvider();
+
+            var unkeyedFactory = provider.GetRequiredService<IGrainFactory>();
+            var rpcFactory = provider.GetRequiredRpcGrainFactory();
+            Assert.NotSame(unkeyedFactory, rpcFactory);
+            Assert.Equal("Orleans.Core", unkeyedFactory.GetType().Assembly.GetName().Name);
+
+            var local = new CoexistenceObserver();
+            var rpcReference = rpcFactory.CreateObjectReference<IObserverTestObserver>(local);
+            var serializer = provider.GetRequiredService<Serializer>();
+            var sessions = provider.GetRequiredService<RpcSerializationSessionFactory>();
+            var payload = sessions.SerializeWithIsolatedSession(serializer, rpcReference);
+
+            var rpcDecoded = sessions.DeserializeWithIsolatedSession<IObserverTestObserver>(serializer, payload);
+            var orleansDecoded = serializer.Deserialize<IObserverTestObserver>(payload);
+
+            Assert.Contains("RpcGrainReferenceRuntime", GetReferenceRuntime(rpcDecoded).GetType().FullName);
+            Assert.DoesNotContain("RpcGrainReferenceRuntime", GetReferenceRuntime(orleansDecoded).GetType().FullName);
+            Assert.Equal("Orleans.Core", GetReferenceRuntime(orleansDecoded).GetType().Assembly.GetName().Name);
+        }
+
         private static ServiceProvider BuildStandaloneClient(bool addStandaloneFirst)
         {
             var services = new ServiceCollection();
@@ -146,6 +181,21 @@ namespace Granville.Rpc.Tests
             public ClusterManifest Current => throw new NotSupportedException();
             public IAsyncEnumerable<ClusterManifest> Updates => throw new NotSupportedException();
             public GrainManifest LocalGrainManifest => throw new NotSupportedException();
+        }
+
+        private static IGrainReferenceRuntime GetReferenceRuntime(IGrainObserver observer)
+        {
+            var reference = Assert.IsAssignableFrom<GrainReference>(observer);
+            var sharedField = typeof(GrainReference).GetField("_shared", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var shared = Assert.IsType<GrainReferenceShared>(sharedField.GetValue(reference));
+            return shared.Runtime;
+        }
+
+        private sealed class CoexistenceObserver : IObserverTestObserver
+        {
+            public void OnNext(int value) { }
+            public void OnUnreliable(int value) { }
+            public void OnReliable(int value) { }
         }
     }
 }

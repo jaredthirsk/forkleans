@@ -167,19 +167,15 @@ namespace Granville.Rpc.Tests
         }
 
         [Fact]
-        public void Observer_Apis_Throw_NotSupported_On_Both_Halves()
+        public void ServerSide_Observer_Apis_Remain_Clearly_Unsupported()
         {
-            // F7: DeleteObjectReference must throw like CreateObjectReference does, not
-            // silently no-op.
-            var clientFactory = _clientHost.Services.GetRequiredRpcGrainFactory();
             var serverFactory = _serverHost.Services.GetRequiredRpcGrainFactory();
             var observer = new NullObserver();
 
-            Assert.Throws<NotSupportedException>(() => clientFactory.CreateObjectReference<INullObserver>(observer));
-            Assert.Throws<NotSupportedException>(() => clientFactory.DeleteObjectReference<INullObserver>(observer));
-            Assert.Throws<NotSupportedException>(() => serverFactory.CreateObjectReference<INullObserver>(observer));
-            Assert.Throws<NotSupportedException>(() => serverFactory.DeleteObjectReference<INullObserver>(observer));
-            Assert.Throws<NotSupportedException>(() => _client.DeleteObjectReference<INullObserver>(observer));
+            var create = Assert.Throws<NotSupportedException>(() => serverFactory.CreateObjectReference<INullObserver>(observer));
+            var delete = Assert.Throws<NotSupportedException>(() => serverFactory.DeleteObjectReference<INullObserver>(observer));
+            Assert.Contains("observer", create.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("observer", delete.Message, StringComparison.OrdinalIgnoreCase);
         }
 
         public interface INullObserver : IGrainObserver
