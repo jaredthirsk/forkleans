@@ -2163,6 +2163,8 @@ fails cleanly; replayed handshake fails.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Commits `16232b85a..da2bac489`. Encrypted-only PSK v2 now mutually authenticates each connection, uses allocation-free 25-byte-overhead records with replay-safe UDP reordering, and passes the security/RPC gates.
+
 ---
 
 ## Stage 2 — Validate, round 1 (Fable 5, high effort — adversarial security review)

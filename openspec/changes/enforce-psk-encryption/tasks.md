@@ -52,5 +52,5 @@
   requirements, and the `AllowUnencrypted` warning/migration path.
 - [x] 6.2 Build the security project and run its complete test suite plus the relevant RPC integration
   tests.
-- [ ] 6.3 Run `openspec validate enforce-psk-encryption --strict`, mark every completed task, and append
+- [x] 6.3 Run `openspec validate enforce-psk-encryption --strict`, mark every completed task, and append
   the requested WP5.1 status line to `granville/docs/AI-PROMPTS-2026-07.md`.
