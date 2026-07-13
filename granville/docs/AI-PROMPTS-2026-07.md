@@ -1492,6 +1492,7 @@ Aspire workload) in the README it prints.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** HelloRpc, tolerant package bootstrap, and clean-clone smoke verification complete.
 
 ---
 
