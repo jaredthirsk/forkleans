@@ -69,11 +69,20 @@ upstream `9.1.2` → Granville `9.1.2.N`. The intent is to release in lockstep w
 
 ## Quick start
 
+Prerequisites: PowerShell 7 (`pwsh`) and the .NET 10 SDK. The front-door sample is
+`HelloRpc`; it does not require the .NET Aspire workload.
+
 ```bash
-# Build packages, configure the local feed, build, and run the front-door sample
+# From the repository root: build packages, configure the local feed, build, and run HelloRpc
 pwsh granville/scripts/bootstrap.ps1
 
-# Run the Shooter sample (Aspire AppHost starts silo, action servers, client, bots)
+```
+
+See [the HelloRpc README](samples/HelloRpc/README.md) for the small reliable/unreliable RPC and
+observer example. To run the advanced Shooter sample instead (Aspire AppHost starts silo, action
+servers, client, and bots):
+
+```bash
 cd granville/samples/Rpc/Shooter.AppHost
 dotnet run
 ```

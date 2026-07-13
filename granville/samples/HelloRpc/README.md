@@ -7,11 +7,29 @@ both sides; there is no handwritten wire protocol.
 
 Prerequisites: the .NET 10 SDK and PowerShell 7 (`pwsh`). No .NET Aspire workload is required.
 Run `pwsh granville/scripts/bootstrap.ps1` from the repository root to build the local packages,
-configure the local feed, build this solution, and run the client against the server.
+configure the local feed, build this solution, and run the client against the server. The bootstrap
+uses temporary NuGet package, HTTP-cache, and plugin-cache directories so it also works when a
+managed environment makes the usual home-directory cache read-only.
 
-To run manually after packages are available:
+To run manually after packages are available, use two terminals and start in this directory:
 
 ```text
-dotnet run --project HelloRpc.Server -- --exit-after-ms 60000
-dotnet run --project HelloRpc.Client
+cd granville/samples/HelloRpc
+dotnet run --project HelloRpc.Server/HelloRpc.Server.csproj -- --exit-after-ms 60000
+```
+
+In the second terminal:
+
+```text
+cd granville/samples/HelloRpc
+dotnet run --project HelloRpc.Client/HelloRpc.Client.csproj
+```
+
+If your environment cannot write the default NuGet locations, set these variables in each
+terminal before running the commands (PowerShell example):
+
+```powershell
+$env:NUGET_PACKAGES = Join-Path $env:TEMP "granville-nuget-packages"
+$env:NUGET_HTTP_CACHE_PATH = Join-Path $env:TEMP "granville-nuget-http-cache"
+$env:NUGET_PLUGINS_CACHE_PATH = Join-Path $env:TEMP "granville-nuget-plugins"
 ```
