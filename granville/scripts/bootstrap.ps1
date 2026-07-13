@@ -58,13 +58,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "dotnet build HelloRpc failed with exit code $LASTEXITCODE." }
 
     Write-Host "[3/4] Running the server and client..." -ForegroundColor Cyan
+    # The sample is intentionally self-terminating so this command never leaves a server behind.
+    # Keep the window short: once the client has printed its result, the bootstrap should return
+    # promptly while still allowing a slow first-run client to connect.
     $server = Start-Process -FilePath "dotnet" -WorkingDirectory $repoRoot -PassThru `
         -RedirectStandardOutput (Join-Path $logDirectory "server.out.log") `
         -RedirectStandardError (Join-Path $logDirectory "server.err.log") `
         -ArgumentList @(
             "run", "--no-build", "--configuration", $Configuration,
             "--project", (Join-Path $sampleRoot "HelloRpc.Server/HelloRpc.Server.csproj"),
-            "--", "--exit-after-ms", "15000"
+            "--", "--exit-after-ms", "5000"
         )
     Start-Sleep -Seconds 2
     if ($server.HasExited) {
@@ -77,7 +80,7 @@ try {
         throw "HelloRpc client failed:`n$($clientOutput -join [Environment]::NewLine)"
     }
     $clientOutput | Write-Host
-    $server.WaitForExit(20000) | Out-Null
+    $server.WaitForExit(10000) | Out-Null
     if (-not $server.HasExited) {
         throw "HelloRpc server did not complete its clean shutdown window."
     }
