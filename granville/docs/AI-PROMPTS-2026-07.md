@@ -2373,6 +2373,8 @@ first-time reader would have. Save your full findings verbatim to
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** The revised pitch genuinely removes the broad SPI/proxy asks, but its public activator wrapper still grants an arbitrary ambient-context callback and lacks the required real-consumer/public evidence.
+
 ---
 
 ## Stage 5 — Final revise (Fable 5, high effort) — only if Stage 4 found real objections
