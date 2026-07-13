@@ -10,8 +10,11 @@
 
     Unless -VerifyOnly is supplied, the command updates the shared RPC dependency pin and the
     Granville version line. It then runs the fork-exit runtime canary, builds every project under
-    src/Rpc plus every test project under test/Rpc, verifies the resolved Orleans package versions,
-    and runs the RPC test suite.
+    src/Rpc plus every supported test project under test/Rpc, verifies the resolved Orleans package
+    versions, and runs both xUnit projects plus the executable client/server integration harness.
+
+    The three pre-Granville Forkleans diagnostic executables are excluded until WP3.3 removes or
+    modernizes them. They are not automated tests and do not compile on the current RPC namespace.
 
 .PARAMETER OrleansVersion
     Exact stable three-part Microsoft.Orleans.* package version to pin.
@@ -67,6 +70,7 @@ $rootBuildProps = Join-Path $repoRoot 'Directory.Build.props'
 $rpcBuildProps = Join-Path $repoRoot 'src/Rpc/Directory.Build.props'
 $revisionFile = Join-Path $repoRoot 'granville/current-revision.txt'
 $canaryProject = Join-Path $repoRoot 'granville/test/fork-exit-spike/ForkExitSpike.csproj'
+$integrationHarness = Join-Path $repoRoot 'test/Rpc/test-rpc.ps1'
 
 function Invoke-NativeChecked {
     param(
@@ -236,12 +240,27 @@ Invoke-NativeChecked -Command 'dotnet' -Arguments $canaryArguments
 
 Write-Host "`nGate 2/4: build RPC source and test projects" -ForegroundColor Cyan
 $sourceProjects = @(Get-ChildItem -Path (Join-Path $repoRoot 'src/Rpc') -Filter *.csproj -File -Recurse)
-$testProjects = @(
-    Get-ChildItem -Path (Join-Path $repoRoot 'test/Rpc') -Filter *.Tests.csproj -File -Recurse |
+$legacyDiagnosticProjects = @(
+    'Orleans.Rpc.DebugTest',
+    'Orleans.Rpc.DiagnosticTest',
+    'Orleans.Rpc.SimpleTest'
+)
+$allTestProjects = @(
+    Get-ChildItem -Path (Join-Path $repoRoot 'test/Rpc') -Filter *.csproj -File -Recurse |
         Sort-Object FullName
 )
-if ($testProjects.Count -eq 0) {
-    throw 'No RPC test projects were found.'
+$testProjects = @(
+    $allTestProjects |
+        Where-Object { $_.Directory.Name -notin $legacyDiagnosticProjects }
+)
+$xunitTestProjects = @($testProjects | Where-Object { $_.Name -like '*.Tests.csproj' })
+if ($testProjects.Count -eq 0 -or $xunitTestProjects.Count -eq 0) {
+    throw 'No supported RPC test projects were found.'
+}
+foreach ($legacyProject in $legacyDiagnosticProjects) {
+    if ($allTestProjects.Directory.Name -notcontains $legacyProject) {
+        throw "Expected legacy diagnostic project '$legacyProject' was not found; update the supported-project selection."
+    }
 }
 $projects = @(($sourceProjects + $testProjects) | Sort-Object FullName -Unique)
 foreach ($project in $projects) {
@@ -252,14 +271,16 @@ foreach ($project in $projects) {
 Write-Host "`nGate 3/4: exact Orleans package resolution" -ForegroundColor Cyan
 Assert-ResolvedOrleansVersions -Projects $projects
 
-Write-Host "`nGate 4/4: RPC test projects" -ForegroundColor Cyan
-foreach ($testProject in $testProjects) {
+Write-Host "`nGate 4/4: RPC automated tests" -ForegroundColor Cyan
+foreach ($testProject in $xunitTestProjects) {
     Invoke-NativeChecked -Command 'dotnet' -Arguments @(
         'test', $testProject.FullName, '-c', $Configuration,
         '--no-build', '--no-restore', '--nologo',
         '--logger', 'console;verbosity=minimal'
     )
 }
+Invoke-NativeChecked -Command 'pwsh' -Arguments @(
+    $integrationHarness, '-Configuration', $Configuration, '-NoBuild')
 
 $granvilleVersion = "$OrleansVersion.$GranvilleRevision"
 Write-Host "`nAll Orleans dependency-sync gates passed for Granville $granvilleVersion." -ForegroundColor Green

@@ -26,9 +26,14 @@ The command updates the single RPC pin in `granville/Granville.Rpc.Dependencies.
 root and RPC version properties, and then runs these fail-fast gates:
 
 1. fork-exit runtime canary against the exact pin;
-2. every project under `src/Rpc/` and every `*.Tests.csproj` under `test/Rpc/` builds;
+2. every project under `src/Rpc/` and every supported project under `test/Rpc/` builds;
 3. every resolved scoped `Microsoft.Orleans.*` asset is exactly the requested version;
-4. every `*.Tests.csproj` under `test/Rpc/` passes.
+4. both `*.Tests.csproj` projects and the executable client/server integration harness pass.
+
+The supported `test/Rpc/` graph excludes `Orleans.Rpc.DebugTest`,
+`Orleans.Rpc.DiagnosticTest`, and `Orleans.Rpc.SimpleTest`. Those are pre-Granville manual
+`Forkleans.*` diagnostics, not automated tests; they are already non-compiling because of stale
+namespaces or a missing entry point and are tracked for removal or modernization in WP3.3.
 
 If restore reports a higher Microsoft.Extensions lower bound, rerun with the matching stable line:
 
