@@ -27,7 +27,7 @@ if ([string]::IsNullOrWhiteSpace($PackagePath)) {
     $PackagePath = Join-Path $repoRoot $PackagePath
 }
 
-if ([string]::IsNullOrWhiteSpace($ApiKey)) {
+if ([string]::IsNullOrWhiteSpace($ApiKey) -and -not $WhatIfPreference) {
     throw 'An API key is required. Pass -ApiKey or set NUGET_API_KEY; no package was pushed.'
 }
 
