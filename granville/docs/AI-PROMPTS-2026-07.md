@@ -1939,6 +1939,7 @@ verbatim to `granville/docs/reviews/WP3.4-3.5-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Round 2 verified all three prior dispositions but found a PSK plaintext-enforcement overstatement and stale PSK-guide API/example claims; Stage 5 is required.
 
 ---
 
