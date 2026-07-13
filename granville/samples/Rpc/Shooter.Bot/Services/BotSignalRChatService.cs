@@ -30,25 +30,11 @@ public class BotSignalRChatService : IDisposable
     {
         try
         {
-            // Get the Client URL from configuration (not Silo URL for SignalR)
-            // SignalR hub is hosted by the Client, not the Silo
-            var clientUrl = _configuration.GetValue<string>("ClientUrl", "");
-
-            // If ClientUrl is not specified, try to derive from environment or use default
-            if (string.IsNullOrEmpty(clientUrl))
-            {
-                // In Aspire environment, the client runs on port 7080 (HTTPS)
-                clientUrl = "https://localhost:7080";
-                _logger.LogInformation("ClientUrl not configured, using default: {ClientUrl}", clientUrl);
-            }
-
-            // Ensure HTTPS for SignalR
-            if (!clientUrl.StartsWith("https://"))
-            {
-                clientUrl = clientUrl.Replace("http://", "https://");
-            }
-
-            var hubUrl = $"{clientUrl}/gamehub";
+            // GameHub is hosted by Shooter.Silo. Use the same Aspire-provided endpoint as the
+            // registration API instead of connecting to Shooter.Client, which has no /gamehub
+            // endpoint and caused an automatic-reconnect/404 loop.
+            var siloUrl = _configuration.GetValue<string>("SiloUrl") ?? "http://localhost:7071";
+            var hubUrl = $"{siloUrl.TrimEnd('/')}/gamehub";
             _logger.LogInformation("Bot {BotName} connecting to SignalR hub at {HubUrl}", _botName, hubUrl);
             
             // Build the hub connection
