@@ -2520,6 +2520,8 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** All eight findings confirmed and fixed with regression tests; RPC 185 passed / 1 skipped, Security 12 passed, and strict observer spec validation passed.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Opus 4.8, extended thinking) — only if Stage 3 ran
