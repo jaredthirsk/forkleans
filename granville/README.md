@@ -70,8 +70,8 @@ upstream `9.1.2` → Granville `9.1.2.N`. The intent is to release in lockstep w
 ## Quick start
 
 ```bash
-# Build everything (Orleans assemblies, shims, RPC packages, Shooter sample)
-pwsh granville/scripts/build-all-granville.ps1 -BumpRevision
+# Build packages, configure the local feed, build, and run the front-door sample
+pwsh granville/scripts/bootstrap.ps1
 
 # Run the Shooter sample (Aspire AppHost starts silo, action servers, client, bots)
 cd granville/samples/Rpc/Shooter.AppHost

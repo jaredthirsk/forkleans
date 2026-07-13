@@ -19,6 +19,12 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shooter.Bot", "Shooter.Bot\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shooter.Client.Common", "Shooter.Client.Common\Shooter.Client.Common.csproj", "{97211092-DAA8-4231-BC42-906B3229B309}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HelloRpc.Contracts", "..\HelloRpc\HelloRpc.Contracts\HelloRpc.Contracts.csproj", "{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HelloRpc.Server", "..\HelloRpc\HelloRpc.Server\HelloRpc.Server.csproj", "{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HelloRpc.Client", "..\HelloRpc\HelloRpc.Client\HelloRpc.Client.csproj", "{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shooter.Tests", "test\Shooter.Tests\Shooter.Tests.csproj", "{65A55BDD-3765-4D36-B9AB-41D24100F2F9}"
 EndProject
 Global
@@ -59,6 +65,18 @@ Global
 		{97211092-DAA8-4231-BC42-906B3229B309}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{97211092-DAA8-4231-BC42-906B3229B309}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{97211092-DAA8-4231-BC42-906B3229B309}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Release|Any CPU.Build.0 = Release|Any CPU
 		{65A55BDD-3765-4D36-B9AB-41D24100F2F9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{65A55BDD-3765-4D36-B9AB-41D24100F2F9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{65A55BDD-3765-4D36-B9AB-41D24100F2F9}.Release|Any CPU.ActiveCfg = Release|Any CPU

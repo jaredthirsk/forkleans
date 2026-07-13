@@ -1,0 +1,30 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.36203.30
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HelloRpc.Contracts", "HelloRpc.Contracts\HelloRpc.Contracts.csproj", "{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HelloRpc.Server", "HelloRpc.Server\HelloRpc.Server.csproj", "{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HelloRpc.Client", "HelloRpc.Client\HelloRpc.Client.csproj", "{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C101}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C102}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E2E3F6AA-6CB3-4E55-8B18-7D3DABF4C103}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
