@@ -11,9 +11,11 @@ state uses reliable fragmented delivery and sequential polling; input uses true 
 World snapshots now carry their authoritative game phase as well, so moving to a zone which
 already published its restart event cannot leave the client latched in victory pause.
 
-Evidence: the WP4.1 three-bot soak completed 46 transitions in both directions during
-`2026-07-13 08:18:54`–`08:33:54`, with no 30-second RPC timeout, player eviction, prolonged
-mismatch, transition failure, hang, or deadlock.
+Evidence: the initial WP4.1 soak observed 46 transitions; independent validation observed 30; and
+the fix-pass soak observed 44 during `2026-07-13 09:11:35`–`09:26:35`. Counts vary with randomized
+movement, but every run completed transitions in both directions with no 30-second RPC timeout,
+player eviction, prolonged mismatch, transition failure, hang, or deadlock. The shared invariant is
+enforced by `scripts/verify-soak.ps1`, not by an exact transition count.
 
 ## Summary
 Zone transitions are failing due to 30-second RPC request timeouts, causing players to be stuck in mismatched zones for extended periods (31+ seconds observed).

@@ -14,6 +14,8 @@ Granville.Rpc 10.2.1.3 sample on 2026-07-13. There are no active issues in this 
 | [SignalR connection closures](./signalr-connection-closures/README.md) | Resolved | Duplicate historical symptom of 002; clean soak |
 | [Zone transition deadlock](./zone-transition-deadlock/README.md) | Resolved | Framework routing plus serialized application handoff; clean soak |
 
-The validation window was `2026-07-13 08:18:54`–`08:33:54` (America/Edmonton), beginning only
-after all three bots entered their game loops. The generated logs under `logs/` are not committed.
-See [KNOWN-ISSUES.md](../KNOWN-ISSUES.md) for the commands and acceptance criteria.
+The implementation, validation, and fix-pass soaks each measured a fresh 15-minute window after all
+three bots entered their game loops. Their randomized transition and edge-sample totals differ, but
+all satisfy the same health, status-gap, transition, and failure-signature invariants. Generated logs
+under `logs/` are not committed. See [KNOWN-ISSUES.md](../KNOWN-ISSUES.md) for the repeatable verifier
+and acceptance criteria.

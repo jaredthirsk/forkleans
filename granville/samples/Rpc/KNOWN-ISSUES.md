@@ -9,14 +9,18 @@ their current-bit closure evidence are retained in [`issues/`](./issues/README.m
 - Every Shooter project targets `net10.0`; restore resolves stock Orleans 10.2.1 and freshly
   packed `Granville.Rpc.*` 10.2.1.3 (the temporary WP2.1b TFM guard was retired by WP3.3).
 - `dotnet build GranvilleSamples.sln --no-restore` passes with no warnings or errors.
-- `test/run-tests.sh --simple` passes all eight tests.
-- A three-bot/four-ActionServer soak ran for 15 measured minutes after every bot entered its game
-  loop. Every bot retained `Connected: True` and `WorldState: True`; transitions and game restarts
-  continued through 46 zone transitions; each bot produced 180/180 healthy status samples with a
-  maximum six-second gap. The measured log slice contained zero hangs, deadlocks, RPC request
-  timeouts, transition failures, player evictions, SignalR losses, or missing-method errors.
-- Two simultaneous headless Firefox profiles loaded `/game` to exercise independent scoped Blazor
-  circuits and the development-certificate path.
+- `test/run-tests.sh --simple` passes all nine tests, including the guard against application-owned
+  recovery watchdogs.
+- Independent three-bot/four-ActionServer soaks ran for 15 measured minutes after every bot entered
+  its game loop. The implementation run observed 46 transitions and 180 healthy samples per bot;
+  the validation run observed 30 transitions and 179/180/179 samples; the fix-pass run observed 44
+  transitions and 179/180/180 samples. Transition and edge-sample totals vary with randomized bot
+  movement and window alignment; they are observations, not acceptance thresholds. Every status
+  sample in all three runs retained `Connected: True` and `WorldState: True`, with no failure
+  signatures or status gap above six seconds.
+- Two simultaneous persistent Chromium profiles joined `/game`, received distinct player ids and
+  scoped RPC service instances, and both connected to the SignalR hub over the untrusted development
+  HTTPS endpoint without browser-console or client SSL errors.
 
 ## Reproducing the gates
 
@@ -28,10 +32,16 @@ bash run-tests.sh --simple
 
 For the soak, start `Shooter.AppHost` with `BotCount=3` and `InitialActionServerCount=4`, wait until
 all three bot logs contain `entering game loop`, then measure the next 15 minutes. Search only that
-window so expected readiness retries before the gate do not produce false positives.
+window so expected readiness retries before the gate do not produce false positives. Verify the
+invariants and report that run's observed counts with:
 
-The WP4.1 acceptance window was `2026-07-13 08:18:54`–`08:33:54`
-(America/Edmonton). Generated logs under `logs/` are not committed.
+```powershell
+pwsh ./scripts/verify-soak.ps1 -StartTime '<yyyy-MM-dd HH:mm:ss>' -EndTime '<yyyy-MM-dd HH:mm:ss>'
+```
+
+The fix-pass window was `2026-07-13 09:11:35`–`09:26:35` (America/Edmonton). Generated logs under
+`logs/` are not committed; the verifier makes the acceptance calculation repeatable without making
+random movement counts deterministic.
 
 ## Historical fork issue
 

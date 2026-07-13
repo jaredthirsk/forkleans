@@ -15,8 +15,11 @@ HTTP client which accepts the ASP.NET Core development certificate only in Devel
 production keeps normal certificate validation. AppHost also propagates its environment to the
 client.
 
-Evidence: two independent Firefox profiles can load `/game` concurrently after a clean AppHost
-start, with two isolated Blazor circuits and no `UntrustedRoot`/SSL failure in the client log.
+Evidence: the fix pass launched two independent persistent Chromium profiles, joined both to
+`/game`, and observed distinct player ids and scoped RPC service instances. Both server-side
+circuits then connected to `https://localhost:7080/gamehub` with no browser-console, `UntrustedRoot`,
+or SSL failure. Strict `curl` still rejects the self-signed certificate, confirming that this is the
+intended Development-only application bypass rather than accidental machine-wide trust.
 
 ## Symptoms (Historical)
 - Bots failed to connect to Silo

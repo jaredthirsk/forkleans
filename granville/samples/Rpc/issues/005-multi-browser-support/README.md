@@ -4,10 +4,11 @@
 **Resolved (re-tested 2026-07-13).**
 
 `GranvilleRpcGameClientService` and `SignalRChatService` are both scoped in
-`Shooter.Client/Program.cs`; no player/session state is static. The current-bit re-test launched
-two simultaneous headless Firefox profiles against `/game`, producing independent Blazor circuits
-without player-id or camera-state cross-contamination. This also re-tested the development
-certificate path recorded in Issue 003.
+`Shooter.Client/Program.cs`; no player/session state is static. The fix-pass re-test joined two
+simultaneous persistent Chromium profiles to `/game`. They received distinct player ids
+(`50d2342a-...` and `1389dffd-...`), distinct RPC service instances, healthy game layouts, and no
+browser-console errors or camera-state cross-contamination. Both circuits also connected through
+the development HTTPS SignalR endpoint, re-testing the path recorded in Issue 003.
 
 ## Priority
 Medium-High (affects testing and real-world usage)
