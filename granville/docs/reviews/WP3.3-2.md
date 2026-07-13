@@ -192,28 +192,27 @@ local feed for sample builds`). Its final-fix diff was inspected and is clean; i
 only `granville/docs/BUILDING.md`, `granville/scripts/build.ps1`, and
 `granville/scripts/pack.ps1`, with no upstream Orleans file changes.
 
-Verification ran in the clean detached worktree `/tmp/forkleans-wp33-final-20260713`.
-The canonical clean command passed, and `build.ps1` passed the full RPC source and
-supported-test build from the empty-output state, including the read-only default NuGet
-cache fallback. The required empty-feed `build.ps1 -Samples` run then failed before
-packaging or sample restore while building `Orleans.Rpc.Server`:
+Fresh verification ran in the clean detached worktree
+`/tmp/forkleans-wp33-final-20260713-rerun` at `eef5d0c3c`. The canonical clean command
+passed. `build.ps1` then started from empty RPC/test/sample/artifact output and exercised
+the read-only default NuGet cache fallback, but exited 1 while building
+`Orleans.Rpc.IntegrationTest.Combined`:
 
 ```
-MSB3101: Could not write state file .../obj\Release/net10.0/Orleans.Rpc.Server.csproj.AssemblyReference.cache
-error: Could not find a part of the path .../obj/Release/net10.0/Orleans.Rpc.Server.GeneratedMSBuildEditorConfig.editorconfig
+CSC : error CS0006: Metadata file '.../test/Rpc/Orleans.Rpc.TestGrainInterfaces/obj/Release/net10.0/ref/Granville.Rpc.TestGrainInterfaces.dll' could not be found
 ```
 
-The command exited nonzero, so the automated loop was stopped as required. `pack.ps1`,
-`build.ps1 -UpstreamOrleans -SkipTests`, the standalone `bump-version.ps1`,
-`sync-upstream.ps1 -VerifyOnly`, and `bootstrap.ps1` were not run in this final
-verification. Consequently, the Stage 5 dispositions are not closed by this round and
-WP3.3 requires human follow-up; no fix was attempted.
+The command exited nonzero, so the automated loop was stopped as required.
+`build.ps1 -Samples`, `pack.ps1`, `build.ps1 -UpstreamOrleans -SkipTests`, the standalone
+`bump-version.ps1`, `sync-upstream.ps1 -VerifyOnly`, and `bootstrap.ps1` were not run in
+this final verification. Consequently, the Stage 5 dispositions are not closed by this
+round and WP3.3 requires human follow-up; no fix was attempted.
 
 ## Overall disposition
 
-All five original WP3.3-1 dispositions hold, and the one new Medium finding from this
-round is fixed by `31e7bbe3f`. The exact adversarial empty-feed sequence is now green as
-one `build.ps1 -Samples` invocation, with no lost package validation and no redundant
-package compilation. RPC 194/1, Security 12/12, the executable integration harness, and
-the clean bootstrap live exchange all pass after the fix. No upstream Orleans file was
-changed. WP3.3 is ready for its final verification stage.
+The Stage 5 fix diff remains limited to the documented build/pack behavior and contains
+no upstream Orleans changes, but this fresh final verification failed at `build.ps1`.
+The previously recorded Stage 5 dispositions remain historical evidence only and are not
+closed by this round. No source fix was attempted.
+
+**Status: done.** Final verification stopped at `build.ps1` on `CS0006`; remaining canonical scripts were not run and human follow-up is required.
