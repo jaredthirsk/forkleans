@@ -2070,6 +2070,8 @@ can find them without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Fix commits `cf663d35b..aa034b7db`; competing recovery watchdogs removed, stabilization gates made reproducible, 9 simple tests and the 44-transition fix-pass soak passed, and browser/TLS isolation was independently reproduced.
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5) — only if Stage 3 ran
