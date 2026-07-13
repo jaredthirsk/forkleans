@@ -274,7 +274,8 @@ await granvilleClient.Bypass.SendUnreliableAsync(positionBytes);
 await rpcClient.InvokeAsync<IGameService>(s => s.UpdatePosition(pos));
 ```
 
-**Documentation**: See `/src/Rpc/docs/performance/HOT-PATH-OPTIMIZATION.md`
+**Historical documentation**: See `/src/Rpc/docs/historical/performance/HOT-PATH-OPTIMIZATION.md`.
+These notes are not current performance evidence for the .NET 10 / Orleans 10.2.1 alpha.
 
 ## Roadmap Phase 3: Network Condition Testing (✅ COMPLETE)
 

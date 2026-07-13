@@ -1,10 +1,9 @@
 # Granville Space Shooter Demo
 
-This demo showcases a distributed multiplayer space shooter game using:
-- **Granville RPC** for UDP-based real-time communication
-- **Microsoft Orleans** for distributed game world management
-- **Blazor Server** for the game client
-- **.NET Aspire** for orchestrating the distributed system
+This is the advanced demonstration for Granville RPC. It combines Granville RPC over UDP for
+real-time action-server traffic, stock Microsoft Orleans for clustered world coordination, Blazor
+Server for the browser UI, and .NET Aspire for orchestration. Start with
+[HelloRpc](../HelloRpc/README.md) if you want the smallest working example.
 
 ## Architecture
 
@@ -29,22 +28,28 @@ This demo showcases a distributed multiplayer space shooter game using:
 
 ## Prerequisites
 
-- .NET 9.0 SDK
-- Granville NuGet packages (configured in local feed)
+- .NET 10 SDK
+- A locally built Granville package feed, or the published `Granville.Rpc.*` packages when
+  publication is complete
 - .NET Aspire workload: `dotnet workload install aspire`
 
 ## Running the Demo
 
 ### Option 1: Using .NET Aspire (Recommended)
 
-1. Run the Aspire AppHost:
+1. From the repository root, prepare the package feed and build the samples:
+   ```powershell
+   pwsh granville/scripts/build.ps1 -Samples
+   ```
+
+2. Run the Aspire AppHost:
    ```bash
    dotnet run --project Shooter.AppHost
    ```
 
-2. Open the Aspire dashboard (URL shown in console)
+3. Open the Aspire dashboard (URL shown in console)
 
-3. The AppHost will start:
+4. The AppHost will start:
    - 1 Orleans Silo
    - 2 ActionServer instances
    - Shooter.Client (Blazor Server web app, http://localhost:5200)
@@ -82,7 +87,7 @@ The ActionServers need to know where the Orleans Silo is running. This is config
 - appsettings.json: `Orleans:SiloUrl` (default: https://localhost:7071)
 
 ### Local NuGet Feed
-Ensure your NuGet.config includes the local Granville feed:
+For a repository checkout, `NuGet.config` includes the local Granville feed:
 ```xml
 <packageSources>
   <add key="LocalGranville" value="../../../Artifacts/Release" />
@@ -97,9 +102,10 @@ Ensure your NuGet.config includes the local Granville feed:
 - Players are automatically assigned to the correct ActionServer based on position
 
 ### Networking
-- Orleans Silo uses HTTP/gRPC for cluster communication
-- ActionServers use Granville RPC over UDP for real-time game data
-- Client discovers ActionServers through the Silo's REST API
+- The Orleans silo uses its own Orleans networking and HTTP endpoints for cluster/world coordination.
+- ActionServers use Granville RPC over UDP for real-time game data.
+- The browser-facing client and silo discovery may use HTTP/HTTPS; that is application plumbing,
+  not the Granville RPC transport.
 
 ### Reusable Components
 The Blazor components (GameCanvas, GameControls) are designed to be reusable for:
@@ -113,3 +119,13 @@ The Blazor components (GameCanvas, GameControls) are designed to be reusable for
 2. **Connection issues**: Check firewall settings for UDP traffic
 3. **Aspire issues**: Ensure the Aspire workload is installed
 4. **Package not found**: Verify local NuGet feed configuration
+
+## Alpha limitations
+
+This sample is a stress/demo application, not a production deployment recipe. Granville RPC is not
+an Orleans cluster and does not supply Orleans membership, placement, persistence, reminders,
+transactions, or Orleans streams. Normal RPC services are keyed as `"rpc"` when co-hosted with
+Orleans. Use LiteNetLib: the referenced Ruffles package currently fails fast at `UseRuffles()`.
+Shooter still has gameplay-level issues tracked under [`issues/`](issues/), and its hand-written
+game/HTTP orchestration should not be mistaken for core RPC guarantees. See
+[Differences from Orleans](../../../src/Rpc/docs/Differences-from-Orleans.md).

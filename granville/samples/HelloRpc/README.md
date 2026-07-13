@@ -34,3 +34,13 @@ $env:NUGET_PACKAGES = Join-Path $env:TEMP "granville-nuget-packages"
 $env:NUGET_HTTP_CACHE_PATH = Join-Path $env:TEMP "granville-nuget-http-cache"
 $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $env:TEMP "granville-nuget-plugins"
 ```
+
+## Alpha scope
+
+HelloRpc demonstrates Granville RPC semantics, not a full Orleans cluster. Calls use UDP, normal
+RPC registration is keyed as `"rpc"`, and the sample uses LiteNetLib because `UseRuffles()` is
+currently unsupported. Generated contracts, serialization, observers, and the reliable/unreliable
+delivery choices are Orleans-shaped; membership, placement, persistence, reminders, transactions,
+and Orleans streams are not provided by this runtime. See
+[Differences from Orleans](../../../src/Rpc/docs/Differences-from-Orleans.md) for the complete
+compatibility contract.

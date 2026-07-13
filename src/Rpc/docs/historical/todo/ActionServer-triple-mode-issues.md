@@ -100,7 +100,7 @@ services.TryAddSingleton<RpcGrainReferenceActivatorProvider>(sp =>
     ));
 ```
 
-See `/src/Rpc/docs/COEXISTENCE-DETAILS.md` for full dependency analysis.
+See `/src/Rpc/docs/historical/coexistence/COEXISTENCE-DETAILS.md` for the historical dependency analysis.
 
 ### 4. Service Registration Order Fragility
 
