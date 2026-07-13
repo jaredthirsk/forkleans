@@ -157,7 +157,7 @@ for (int i = 0; i < initialActionServerCount; i++)
 // Add the Blazor client - it depends on the primary silo being ready
 // Client can connect to any silo through the gateway
 // Bind to 0.0.0.0 to make it accessible from both Windows and WSL
-builder.AddProject<Projects.Shooter_Client>("shooter-client")
+var client = builder.AddProject<Projects.Shooter_Client>("shooter-client")
     .WithHttpEndpoint(5200, 5200, name: "http", isProxied: false)
     .WithEnvironment("ASPNETCORE_URLS", "http://0.0.0.0:5200")
     .WithEnvironment("SiloUrl", primarySilo!.GetEndpoint("http"))
@@ -165,6 +165,11 @@ builder.AddProject<Projects.Shooter_Client>("shooter-client")
     .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", builder.Configuration["DOTNET_DASHBOARD_OTLP_ENDPOINT_URL"] ?? "http://localhost:19265")
     .WithReference(primarySilo!)
     .WaitFor(primarySilo!);
+
+if (!string.IsNullOrEmpty(aspnetcoreEnv))
+{
+    client.WithEnvironment("ASPNETCORE_ENVIRONMENT", aspnetcoreEnv);
+}
 
 // Add bot instances for testing - wait for at least one action server to be ready
 for (int i = 0; i < botCount; i++)

@@ -85,8 +85,21 @@ var siloUrl = builder.Configuration["SiloUrl"] ?? "https://localhost:61311/";
 if (!siloUrl.EndsWith("/"))
     siloUrl += "/";
 
-// Register HttpClient factory
-builder.Services.AddHttpClient();
+// The development silo redirects its HTTP endpoint to the ASP.NET Core development HTTPS
+// endpoint. Trust that certificate only in Development so a fresh Linux/WSL checkout works
+// without installing machine-wide certificates; production retains normal validation.
+builder.Services.AddHttpClient("SiloClient")
+    .ConfigurePrimaryHttpMessageHandler(() =>
+    {
+        var handler = new HttpClientHandler();
+        if (builder.Environment.IsDevelopment())
+        {
+            handler.ServerCertificateCustomValidationCallback =
+                HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+        }
+
+        return handler;
+    });
 
 // Register the RPC game client service as SCOPED to prevent shared state between browser instances
 // Each SignalR connection (browser tab/window) will get its own instance
@@ -95,7 +108,7 @@ builder.Services.AddScoped<GranvilleRpcGameClientService>(serviceProvider =>
     var logger = serviceProvider.GetRequiredService<ILogger<GranvilleRpcGameClientService>>();
     var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
     var httpClientFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
-    var httpClient = httpClientFactory.CreateClient();
+    var httpClient = httpClientFactory.CreateClient("SiloClient");
     httpClient.BaseAddress = new Uri(siloUrl);
     var configuration = serviceProvider.GetRequiredService<IConfiguration>();
     return new GranvilleRpcGameClientService(logger, httpClient, configuration, loggerFactory);
@@ -106,10 +119,14 @@ builder.Services.AddScoped<SignalRChatService>(serviceProvider =>
 {
     var logger = serviceProvider.GetRequiredService<ILogger<SignalRChatService>>();
     var httpClientFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
-    var httpClient = httpClientFactory.CreateClient();
+    var httpClient = httpClientFactory.CreateClient("SiloClient");
     httpClient.BaseAddress = new Uri(siloUrl);
     var configuration = serviceProvider.GetRequiredService<IConfiguration>();
-    return new SignalRChatService(logger, httpClient, configuration);
+    return new SignalRChatService(
+        logger,
+        httpClient,
+        configuration,
+        builder.Environment.IsDevelopment());
 });
 
 var app = builder.Build();

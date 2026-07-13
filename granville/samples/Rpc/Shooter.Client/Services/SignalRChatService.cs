@@ -13,11 +13,13 @@ public class SignalRChatService : IDisposable
     private readonly ILogger<SignalRChatService> _logger;
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
+    private readonly bool _allowDevelopmentCertificate;
     private HubConnection? _hubConnection;
     private List<SiloInfo> _availableSilos = new();
     private SiloInfo? _currentSilo;
     private string? _playerName;
     private string? _playerId;
+    private bool _disconnectRequested;
     
     // Events
     public event Action<ChatMessage>? ChatMessageReceived;
@@ -33,11 +35,13 @@ public class SignalRChatService : IDisposable
     public SignalRChatService(
         ILogger<SignalRChatService> logger,
         HttpClient httpClient,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool allowDevelopmentCertificate)
     {
         _logger = logger;
         _httpClient = httpClient;
         _configuration = configuration;
+        _allowDevelopmentCertificate = allowDevelopmentCertificate;
     }
 
     /// <summary>
@@ -131,6 +135,8 @@ public class SignalRChatService : IDisposable
             {
                 await DisconnectAsync();
             }
+
+            _disconnectRequested = false;
             
             _currentSilo = silo;
             
@@ -143,7 +149,7 @@ public class SignalRChatService : IDisposable
                     // Configure options if needed (e.g., authentication)
                     options.HttpMessageHandlerFactory = (handler) =>
                     {
-                        if (handler is HttpClientHandler clientHandler)
+                        if (_allowDevelopmentCertificate && handler is HttpClientHandler clientHandler)
                         {
                             // Accept self-signed certificates in development
                             clientHandler.ServerCertificateCustomValidationCallback = 
@@ -196,7 +202,14 @@ public class SignalRChatService : IDisposable
             
             _hubConnection.Closed += (error) =>
             {
-                _logger.LogError(error, "SignalR connection closed");
+                if (_disconnectRequested)
+                {
+                    _logger.LogInformation("SignalR connection closed during requested disposal");
+                }
+                else
+                {
+                    _logger.LogError(error, "SignalR connection closed unexpectedly");
+                }
                 ConnectionStatusChanged?.Invoke("Disconnected");
                 return Task.CompletedTask;
             };
@@ -308,6 +321,7 @@ public class SignalRChatService : IDisposable
     {
         if (_hubConnection != null)
         {
+            _disconnectRequested = true;
             try
             {
                 // Send a leave message
