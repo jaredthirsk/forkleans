@@ -1,5 +1,6 @@
 #!/usr/bin/env pwsh
-<#[.SYNOPSIS
+<#
+.SYNOPSIS
 Builds Granville packages, prepares the local feed, and runs HelloRpc.
 
 This is intentionally the only command a newcomer needs after cloning the repository.
@@ -26,8 +27,8 @@ New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 function Invoke-Checked {
     param([string]$FilePath, [hashtable]$Parameters)
     & $FilePath @Parameters
-    if ($LASTEXITCODE -ne 0) {
-        throw "$FilePath failed with exit code $LASTEXITCODE."
+    if (-not $?) {
+        throw "$FilePath failed."
     }
 }
 
@@ -44,19 +45,14 @@ $server = $null
 $logDirectory = Join-Path ([IO.Path]::GetTempPath()) "granville-hellorpc-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 try {
-    Write-Host "[1/4] Building Granville packages..." -ForegroundColor Cyan
-    Invoke-Checked -FilePath (Join-Path $PSScriptRoot "build-all-granville.ps1") -Parameters @{
+    Write-Host "[1/4] Cleaning and packing Granville RPC..." -ForegroundColor Cyan
+    Invoke-Checked -FilePath (Join-Path $PSScriptRoot "clean.ps1") -Parameters @{
+        Scope = 'All'
+        Artifacts = $true
+        Force = $true
+    }
+    Invoke-Checked -FilePath (Join-Path $PSScriptRoot "pack.ps1") -Parameters @{
         Configuration = $Configuration
-        SkipSample = $true
-        SkipShims = $true
-        SkipSampleTfmCheck = $true
-        SkipOrleansSolutionBuild = $true
-        # A clean clone has no source outputs to remove; skipping the legacy recursive source
-        # scan avoids an expensive first-run walk while preserving the package build itself.
-        SkipClean = $true
-        # Packages remain in Artifacts/Release, the persistent feed referenced by HelloRpc's
-        # checked-in nuget.config. A temporary feed would disappear before manual fallback runs.
-        SetupLocalFeed = $false
     }
 
     Write-Host "[2/4] Building HelloRpc..." -ForegroundColor Cyan

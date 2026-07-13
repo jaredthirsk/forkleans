@@ -1,0 +1,4 @@
+<Project>
+  <!-- RPC tests exercise the package-shaped graph and intentionally do not inherit the
+       upstream Orleans source-tree build targets. -->
+</Project>

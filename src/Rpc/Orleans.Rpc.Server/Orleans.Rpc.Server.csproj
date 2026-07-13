@@ -13,25 +13,10 @@
     <IsOrleansFrameworkPart>false</IsOrleansFrameworkPart>
   </PropertyGroup>
 
-  <!-- Fork pipeline: the OrleansInternals accessor strings must name the renamed
-       Granville.Orleans assemblies. -->
-  <PropertyGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
-    <DefineConstants>$(DefineConstants);GRANVILLE_ORLEANS</DefineConstants>
-  </PropertyGroup>
-
-  <!-- Default: OFFICIAL Microsoft.Orleans packages from nuget.org (VersionOverride: the central
-       pins map these ids to the -granville-shim builds for other repo consumers). -->
-  <ItemGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+  <ItemGroup>
     <PackageReference Include="Microsoft.Orleans.Runtime" VersionOverride="$(GranvilleRpcOrleansVersion)" />
     <PackageReference Include="Microsoft.Orleans.Core" VersionOverride="$(GranvilleRpcOrleansVersion)" />
     <PackageReference Include="Microsoft.Orleans.Serialization" VersionOverride="$(GranvilleRpcOrleansVersion)" />
-  </ItemGroup>
-
-  <!-- Fork pipeline: renamed Granville.Orleans packages from the local feed. -->
-  <ItemGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
-    <PackageReference Include="Granville.Orleans.Runtime" />
-    <PackageReference Include="Granville.Orleans.Core" />
-    <PackageReference Include="Granville.Orleans.Serialization" />
   </ItemGroup>
 
   <ItemGroup>

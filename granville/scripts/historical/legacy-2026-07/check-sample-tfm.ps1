@@ -8,13 +8,13 @@
     net10.0-only in BOTH flavors (stock Microsoft.Orleans.* deps and UseGranvilleOrleans=true
     Granville.Orleans.* deps). Regenerating the local feed deletes the previous packages first,
     so any sample project still targeting net8.0/net9.0 is left unable to restore (NU1202) —
-    the exact failure WP-R validation-2 finding G1 proved for the Shooter.
+    the exact failure WP2.1b validation-2 finding G1 proved for the Shooter.
 
     This script makes that constraint executable instead of prose: run it before deleting or
     repacking Granville.Rpc.* packages. It scans every .csproj under granville/samples/ that
     references a Granville.Rpc.* package and fails if its TargetFramework(s) are below net10.0.
 
-    WP-K (ROADMAP 3.3) bumps the samples to net10.0 when it repoints them; retire this guard
+    WP3.3 bumps the samples to net10.0 when it repoints them; retire this guard
     (and its call sites in build-granville-rpc-packages.ps1 / build-all-granville.ps1) there.
 
 .EXAMPLE
@@ -62,7 +62,7 @@ if ($offenders.Count -gt 0) {
     Write-Host "Since the fork exit (exit-orleans-fork), Granville.Rpc.* packages are net10.0-only." -ForegroundColor Yellow
     Write-Host "Repacking would delete the feed packages these projects restore against and replace" -ForegroundColor Yellow
     Write-Host "them with packages they cannot restore (NU1202). Either bump these projects to" -ForegroundColor Yellow
-    Write-Host "net10.0 (WP-K / ROADMAP 3.3 scope) or, if you accept breaking the sample restore," -ForegroundColor Yellow
+    Write-Host "net10.0 (WP3.3 scope) or, if you accept breaking the sample restore," -ForegroundColor Yellow
     Write-Host "re-run with -SkipSampleTfmCheck." -ForegroundColor Yellow
     exit 1
 }

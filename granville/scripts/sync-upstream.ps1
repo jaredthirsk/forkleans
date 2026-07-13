@@ -13,8 +13,7 @@
     src/Rpc plus every supported test project under test/Rpc, verifies the resolved Orleans package
     versions, and runs both xUnit projects plus the executable client/server integration harness.
 
-    The three pre-Granville Forkleans diagnostic executables are excluded until WP3.3 removes or
-    modernizes them. They are not automated tests and do not compile on the current RPC namespace.
+    Historical diagnostic executables are outside the supported test tree.
 
 .PARAMETER OrleansVersion
     Exact stable three-part Microsoft.Orleans.* package version to pin.
@@ -69,6 +68,8 @@ $dependencyProps = Join-Path $repoRoot 'granville/Granville.Rpc.Dependencies.pro
 $rootBuildProps = Join-Path $repoRoot 'Directory.Build.props'
 $rpcBuildProps = Join-Path $repoRoot 'src/Rpc/Directory.Build.props'
 $revisionFile = Join-Path $repoRoot 'granville/current-revision.txt'
+$helloPackageProps = Join-Path $repoRoot 'granville/samples/HelloRpc/Directory.Packages.props'
+$shooterPackageProps = Join-Path $repoRoot 'granville/samples/Rpc/Directory.Packages.props'
 $canaryProject = Join-Path $repoRoot 'granville/test/fork-exit-spike/ForkExitSpike.csproj'
 $integrationHarness = Join-Path $repoRoot 'test/Rpc/test-rpc.ps1'
 
@@ -222,6 +223,16 @@ if (-not $VerifyOnly) {
         Set-XmlElementValue -Path $path -ElementName 'GranvilleRevision' -Value $GranvilleRevision.ToString()
     }
     Set-Content -LiteralPath $revisionFile -Value $GranvilleRevision -Encoding utf8
+
+    foreach ($sampleProps in @($helloPackageProps, $shooterPackageProps)) {
+        $granvilleVersion = "$OrleansVersion.$GranvilleRevision"
+        $content = Get-Content -LiteralPath $sampleProps -Raw
+        $content = [regex]::Replace(
+            $content,
+            '(Include="Granville\.Rpc\.[^"]+" Version=")[^"]+(" />)',
+            "`${1}$granvilleVersion`${2}")
+        Set-Content -LiteralPath $sampleProps -Value $content -NoNewline -Encoding utf8
+    }
 } else {
     Write-Host 'VerifyOnly: repository files will not be edited.' -ForegroundColor Yellow
 }
@@ -240,27 +251,15 @@ Invoke-NativeChecked -Command 'dotnet' -Arguments $canaryArguments
 
 Write-Host "`nGate 2/4: build RPC source and test projects" -ForegroundColor Cyan
 $sourceProjects = @(Get-ChildItem -Path (Join-Path $repoRoot 'src/Rpc') -Filter *.csproj -File -Recurse)
-$legacyDiagnosticProjects = @(
-    'Orleans.Rpc.DebugTest',
-    'Orleans.Rpc.DiagnosticTest',
-    'Orleans.Rpc.SimpleTest'
-)
 $allTestProjects = @(
     Get-ChildItem -Path (Join-Path $repoRoot 'test/Rpc') -Filter *.csproj -File -Recurse |
+        Where-Object { $_.FullName -notmatch '[/\\]historical[/\\]' } |
         Sort-Object FullName
 )
-$testProjects = @(
-    $allTestProjects |
-        Where-Object { $_.Directory.Name -notin $legacyDiagnosticProjects }
-)
+$testProjects = @($allTestProjects)
 $xunitTestProjects = @($testProjects | Where-Object { $_.Name -like '*.Tests.csproj' })
 if ($testProjects.Count -eq 0 -or $xunitTestProjects.Count -eq 0) {
     throw 'No supported RPC test projects were found.'
-}
-foreach ($legacyProject in $legacyDiagnosticProjects) {
-    if ($allTestProjects.Directory.Name -notcontains $legacyProject) {
-        throw "Expected legacy diagnostic project '$legacyProject' was not found; update the supported-project selection."
-    }
 }
 $projects = @(($sourceProjects + $testProjects) | Sort-Object FullName -Unique)
 foreach ($project in $projects) {

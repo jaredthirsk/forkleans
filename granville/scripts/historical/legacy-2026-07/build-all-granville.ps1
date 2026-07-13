@@ -93,9 +93,9 @@ Write-Host "Build Sample: $(-not $SkipSample)" -ForegroundColor Cyan
 
 $startTime = Get-Date
 
-# Preflight (WP-R validation-2 G1): fail before mutating anything. Granville.Rpc.* assets are
+# Preflight (WP2.1b validation-2 G1): fail before mutating anything. Granville.Rpc.* assets are
 # net10.0-only since the fork exit; step 3 deletes and repacks the local feed, which breaks
-# restore (NU1202) for any sample still targeting net8.0/net9.0. WP-K retires this guard when
+# restore (NU1202) for any sample still targeting net8.0/net9.0. WP3.3 retires this guard when
 # it bumps the samples to net10.0.
 if (-not $SkipSampleTfmCheck) {
     & "$PSScriptRoot/check-sample-tfm.ps1"

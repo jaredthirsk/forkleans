@@ -1,5 +1,9 @@
 # Coexistence Strategies for Granville RPC with Orleans
 
+> **Historical:** WP3.3 retired the Orleans fork, type-forwarding shims, and assembly redirects.
+> Granville RPC now consumes stock `Microsoft.Orleans.*` packages; see
+> `granville/docs/FORK-EXIT-SPIKE.md` and `granville/docs/BUILDING.md` for the supported design.
+
 ## The Challenge
 
 When integrating Granville RPC with Orleans, we face a fundamental challenge:

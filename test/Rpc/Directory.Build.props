@@ -1,12 +1,7 @@
 <Project>
-  <!-- Chain to the repository-root Directory.Build.props (a directory-level file shadows it). -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
-  <!-- Fork exit (exit-orleans-fork): the default build references stock Microsoft.Orleans.*
-       $(GranvilleRpcOrleansVersion) from nuget.org (directly and via the src/Rpc project references). Transitive
-       pinning would re-pin transitive Microsoft.Orleans.* dependencies to the -granville-shim
-       versions in Directory.Packages.props, so it is disabled here. The fork pipeline
-       (UseGranvilleOrleans=true) keeps the shim pinning. -->
-  <PropertyGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+  <!-- Keep stock Orleans transitive dependencies selected for the RPC test graph. -->
+  <PropertyGroup>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 </Project>

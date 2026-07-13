@@ -15,12 +15,7 @@ namespace Granville.Rpc.Runtime
     /// </summary>
     internal static class OrleansInternals
     {
-#if GRANVILLE_ORLEANS
-        // Fork pipeline (UseGranvilleOrleans=true): the same types live in renamed assemblies.
-        private const string RuntimeContextType = "Orleans.Runtime.RuntimeContext, Granville.Orleans.Core.Abstractions";
-#else
         private const string RuntimeContextType = "Orleans.Runtime.RuntimeContext, Orleans.Core.Abstractions";
-#endif
 
         /// <summary>
         /// Sets the ambient <c>RuntimeContext</c> to <paramref name="newContext"/>, returning the

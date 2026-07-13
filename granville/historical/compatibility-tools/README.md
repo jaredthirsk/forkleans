@@ -1,4 +1,11 @@
-# Granville Orleans Compatibility Tools
+# Historical Granville Orleans Compatibility Tools
+
+> **Retired by WP3.3 (2026-07-13).** Granville RPC now consumes stock
+> `Microsoft.Orleans.*` packages, so assembly redirects and type-forwarding shims are neither
+> built nor published. This directory is retained only to explain the pre-fork-exit approach.
+> The committed generator executable was deleted; the historical generation script uses
+> `dotnet run --project type-forwarding-generator/GenerateTypeForwardingAssemblies.csproj`, so
+> the tool is always built from source if the old pipeline is inspected.
 
 This directory contains tools for creating compatibility shims that allow third-party Orleans packages to work with Granville Orleans.
 
@@ -40,7 +47,7 @@ compatibility-tools/
 ├── type-forwarding-generator/              # Type-forwarding generator tool
 │   ├── GenerateTypeForwardingAssemblies.cs # Main generator source
 │   ├── GenerateTypeForwardingAssemblies.csproj
-│   └── GenerateTypeForwardingAssemblies.exe # Compiled generator
+│   └── (build output is generated from source and ignored)
 ├── generate-individual-shims.ps1          # Script to generate shim assemblies
 ├── package-shims-direct.ps1              # Script to package shims (outputs to Artifacts/Release)
 ├── shims-proper/                          # Generated shim assemblies
@@ -98,7 +105,7 @@ The system generates these shim packages:
 
 ## Type-Forwarding Generator
 
-The generator tool (`type-forwarding-generator/GenerateTypeForwardingAssemblies.exe`) automatically:
+The generator source (`type-forwarding-generator/GenerateTypeForwardingAssemblies.cs`) automatically:
 
 1. **Loads** the Granville.Orleans assembly using reflection
 2. **Extracts** all public types, interfaces, classes, structs, enums

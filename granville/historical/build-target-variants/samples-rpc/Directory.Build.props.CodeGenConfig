@@ -1,0 +1,21 @@
+<Project>
+  <!-- Historical pre-fork-exit experiment. Do not select this configuration. -->
+  <PropertyGroup>
+    <OrleansImplementation Condition="'$(OrleansImplementation)' == ''">Granville</OrleansImplementation>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OrleansImplementation)' == 'Microsoft'">
+    <GlobalPackageReference Include="Microsoft.Orleans.Core.Abstractions" />
+    <GlobalPackageReference Include="Microsoft.Orleans.Sdk" />
+    <GlobalPackageReference Include="Microsoft.Orleans.CodeGenerator" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OrleansImplementation)' == 'Granville'">
+    <GlobalPackageReference Include="Granville.Orleans.Core.Abstractions" />
+    <GlobalPackageReference Include="Granville.Orleans.Sdk" />
+    <GlobalPackageReference Include="Granville.Orleans.CodeGenerator" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OrleansImplementation)' == 'Hybrid'">
+    <GlobalPackageReference Include="Microsoft.Orleans.Core.Abstractions" />
+    <GlobalPackageReference Include="Microsoft.Orleans.Sdk" ExcludeAssets="analyzers" />
+    <GlobalPackageReference Include="Granville.Orleans.CodeGenerator" />
+  </ItemGroup>
+</Project>

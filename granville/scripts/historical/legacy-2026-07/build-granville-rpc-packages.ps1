@@ -28,7 +28,7 @@ Write-Host "Orleans flavor: $(if ($UseGranvilleOrleans) { 'Granville fork' } els
 # Guard (WP2.1b validation-2 G1): Granville.Rpc.* assets are net10.0-only since the fork exit,
 # and this script deletes the existing feed packages below — repacking while a sample still
 # targets net8.0/net9.0 leaves that sample unable to restore (NU1202). Fail before deleting.
-# WP-K retires this guard when it bumps the samples to net10.0.
+# WP3.3 retires this guard when it bumps the samples to net10.0.
 if (-not $SkipSampleTfmCheck) {
     & "$PSScriptRoot/check-sample-tfm.ps1"
     if ($LASTEXITCODE -ne 0) {

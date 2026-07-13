@@ -25,19 +25,9 @@ if (-not $isContainer -and (Test-Path "/proc/version")) {
 # In containers, always use native dotnet; in WSL2 (not container), use dotnet-win
 $dotnetCmd = if ($isContainer) { "dotnet" } elseif ($isWSL) { "dotnet-win" } else { "dotnet" }
 
-# Build the type-forwarding-generator tool if needed
-if (!(Test-Path "type-forwarding-generator/bin/Release/net8.0/GenerateTypeForwardingAssemblies.dll")) {
-    Write-Host "Building type-forwarding-generator tool..." -ForegroundColor Yellow
-    Push-Location type-forwarding-generator
-    & $dotnetCmd build -c Release
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Failed to build type-forwarding-generator"
-        Pop-Location
-        exit 1
-    }
-    Pop-Location
-    Write-Host "✓ Type-forwarding-generator built successfully" -ForegroundColor Green
-}
+# The committed executable was retired with the fork. If this historical pipeline is used for
+# archaeology, dotnet run builds the generator from source on every invocation.
+$generatorProject = Join-Path $scriptDir "type-forwarding-generator/GenerateTypeForwardingAssemblies.csproj"
 
 # Define the assemblies we need to create shims for
 $assemblies = @(
@@ -109,7 +99,7 @@ foreach ($asm in $assemblies) {
     $granvilleName = $asm.GranvilleName
     $framework = $asm.TargetFramework
     
-    $granvillePath = "../../src/$shimName/bin/Release/$framework/$granvilleName.dll"
+    $granvillePath = "../../../src/$shimName/bin/Release/$framework/$granvilleName.dll"
     $shimPath = "shims-proper/$shimName.dll"
     
     if (!(Test-Path $granvillePath)) {
@@ -122,7 +112,7 @@ foreach ($asm in $assemblies) {
     Write-Host "  Target: $shimPath"
     
     # Run the generator
-    & $dotnetCmd type-forwarding-generator/bin/Release/net8.0/GenerateTypeForwardingAssemblies.dll $granvillePath $shimPath
+    & $dotnetCmd run --project $generatorProject -c Release -- $granvillePath $shimPath
     
     if ($LASTEXITCODE -eq 0 -and (Test-Path $shimPath)) {
         $fileInfo = Get-Item $shimPath

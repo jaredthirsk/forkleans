@@ -1,0 +1,16 @@
+<Project>
+  <!-- Historical pre-fork-exit experiment. Do not import this target. -->
+  <PropertyGroup>
+    <DisableMicrosoftOrleansCodeGen Condition="'$(DisableMicrosoftOrleansCodeGen)' == ''">false</DisableMicrosoftOrleansCodeGen>
+    <DisableGranvilleCodeGen Condition="'$(DisableGranvilleCodeGen)' == ''">false</DisableGranvilleCodeGen>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DisableMicrosoftOrleansCodeGen)' == 'true'">
+    <PackageReference Update="Microsoft.Orleans.CodeGenerator" ExcludeAssets="analyzers" />
+    <PackageReference Update="Microsoft.Orleans.Sdk" ExcludeAssets="analyzers" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DisableGranvilleCodeGen)' == 'true'">
+    <PackageReference Update="Granville.Orleans.CodeGenerator" ExcludeAssets="analyzers" />
+    <PackageReference Update="Granville.Orleans.Sdk" ExcludeAssets="analyzers" />
+    <PackageReference Update="Granville.Rpc.Sdk" ExcludeAssets="analyzers" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,85 @@
+#!/usr/bin/env pwsh
+<#
+.SYNOPSIS
+Builds the stock-Orleans Granville.Rpc package graph and validates the produced packages.
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('Debug', 'Release')]
+    [string] $Configuration = 'Release',
+    [string] $OutputPath = '',
+    [switch] $NoRestore,
+    [switch] $KeepExisting
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+    $OutputPath = Join-Path $repoRoot 'Artifacts/Release'
+} elseif (-not [IO.Path]::IsPathRooted($OutputPath)) {
+    $OutputPath = Join-Path $repoRoot $OutputPath
+}
+New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
+
+if (-not $KeepExisting) {
+    Remove-Item (Join-Path $OutputPath 'Granville.Rpc.*.nupkg') -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $OutputPath 'Granville.Rpc.*.snupkg') -Force -ErrorAction SilentlyContinue
+}
+
+$projects = @(
+    'src/Rpc/Orleans.Rpc.Sdk/Orleans.Rpc.Sdk.csproj',
+    'src/Rpc/Orleans.Rpc.Abstractions/Orleans.Rpc.Abstractions.csproj',
+    'src/Rpc/Orleans.Rpc.Client/Orleans.Rpc.Client.csproj',
+    'src/Rpc/Orleans.Rpc.Server/Orleans.Rpc.Server.csproj',
+    'src/Rpc/Orleans.Rpc.Security/Orleans.Rpc.Security.csproj',
+    'src/Rpc/Orleans.Rpc.Transport.LiteNetLib/Orleans.Rpc.Transport.LiteNetLib.csproj',
+    'src/Rpc/Orleans.Rpc.Transport.Ruffles/Orleans.Rpc.Transport.Ruffles.csproj'
+)
+$restoreArgument = if ($NoRestore) { @('--no-restore') } else { @() }
+
+foreach ($relativeProject in $projects) {
+    $project = Join-Path $repoRoot $relativeProject
+    $arguments = @('pack', $project, '-c', $Configuration, '-o', $OutputPath, '--nologo') + $restoreArgument
+    Write-Host "> dotnet $($arguments -join ' ')" -ForegroundColor DarkGray
+    & dotnet @arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Packing failed for $relativeProject with exit code ${LASTEXITCODE}."
+    }
+}
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$packages = @(Get-ChildItem -LiteralPath $OutputPath -Filter 'Granville.Rpc.*.nupkg' -File)
+if ($packages.Count -ne $projects.Count) {
+    throw "Expected $($projects.Count) Granville.Rpc packages, found $($packages.Count) in $OutputPath."
+}
+
+foreach ($package in $packages) {
+    if ($package.Name -match '-stock|-granville-shim') {
+        throw "Retired package suffix found: $($package.Name)"
+    }
+
+    $archive = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+    try {
+        $entryNames = @($archive.Entries | ForEach-Object FullName)
+        $invalidLibAsset = $entryNames | Where-Object { $_ -like 'lib/*' -and $_ -notlike 'lib/net10.0/*' }
+        if ($invalidLibAsset) {
+            throw "$($package.Name) contains a non-net10.0 library asset: $($invalidLibAsset -join ', ')"
+        }
+
+        $nuspecEntry = $archive.Entries | Where-Object { $_.FullName -like '*.nuspec' } | Select-Object -First 1
+        if (-not $nuspecEntry) { throw "$($package.Name) has no nuspec." }
+        $reader = [IO.StreamReader]::new($nuspecEntry.Open())
+        try { $nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        if ($nuspec -match 'Granville\.Orleans|granville-shim|-stock') {
+            throw "$($package.Name) contains a retired fork dependency or suffix."
+        }
+    }
+    finally {
+        $archive.Dispose()
+    }
+}
+
+Write-Host "Validated $($packages.Count) packages in $OutputPath." -ForegroundColor Green

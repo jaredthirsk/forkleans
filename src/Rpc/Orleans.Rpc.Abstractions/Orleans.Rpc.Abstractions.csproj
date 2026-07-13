@@ -16,32 +16,15 @@
     <OrleansGenerateSerializerAttributes>true</OrleansGenerateSerializerAttributes>
   </PropertyGroup>
 
-  <!-- Default build: stock Microsoft.Orleans code generation. -->
-  <PropertyGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+  <!-- Granville RPC uses stock Microsoft.Orleans code generation. -->
+  <PropertyGroup>
     <Orleans_DesignTimeBuild>false</Orleans_DesignTimeBuild>
   </PropertyGroup>
 
-  <!-- Fork pipeline (UseGranvilleOrleans=true): Granville code generation, Orleans generator off. -->
-  <PropertyGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
-    <Orleans_EnableAutoCodeGen>true</Orleans_EnableAutoCodeGen>
-    <Granville_DesignTimeBuild>false</Granville_DesignTimeBuild>
-    <Orleans_DesignTimeBuild>true</Orleans_DesignTimeBuild>
-    <DefineConstants>$(DefineConstants);GRANVILLE_ORLEANS</DefineConstants>
-  </PropertyGroup>
-
-  <!-- Default: OFFICIAL Microsoft.Orleans packages from nuget.org (VersionOverride: the central
-       pins map these ids to the -granville-shim builds for other repo consumers). -->
-  <ItemGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
+  <ItemGroup>
     <PackageReference Include="Microsoft.Orleans.Core.Abstractions" VersionOverride="$(GranvilleRpcOrleansVersion)" />
     <PackageReference Include="Microsoft.Orleans.Sdk" VersionOverride="$(GranvilleRpcOrleansVersion)" />
     <PackageReference Include="Microsoft.Orleans.Serialization.Abstractions" VersionOverride="$(GranvilleRpcOrleansVersion)" />
-  </ItemGroup>
-
-  <!-- Fork pipeline: renamed Granville.Orleans packages from the local feed. -->
-  <ItemGroup Condition="'$(UseGranvilleOrleans)' == 'true'">
-    <PackageReference Include="Granville.Orleans.Core.Abstractions" />
-    <PackageReference Include="Granville.Orleans.Sdk" />
-    <PackageReference Include="Granville.Orleans.Serialization.Abstractions" />
   </ItemGroup>
 
   <ItemGroup>
