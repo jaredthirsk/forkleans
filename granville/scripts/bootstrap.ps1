@@ -47,7 +47,9 @@ try {
         SkipShims = $true
         SkipSampleTfmCheck = $true
         SkipOrleansSolutionBuild = $true
-        CleanArtifacts = $true
+        # A clean clone has no source outputs to remove; skipping the legacy recursive source
+        # scan avoids an expensive first-run walk while preserving the package build itself.
+        SkipClean = $true
         SetupLocalFeed = $true
     }
 
