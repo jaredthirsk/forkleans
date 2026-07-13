@@ -9,6 +9,7 @@ param(
     [string] $Configuration = 'Release',
     [string] $OutputPath = '',
     [switch] $NoRestore,
+    [switch] $NoBuild,
     [switch] $KeepExisting
 )
 
@@ -41,10 +42,12 @@ $projects = @(
     'src/Rpc/Orleans.Rpc.Transport.Ruffles/Orleans.Rpc.Transport.Ruffles.csproj'
 )
 $restoreArgument = if ($NoRestore) { @('--no-restore') } else { @() }
+$buildArgument = if ($NoBuild) { @('--no-build') } else { @() }
 
 foreach ($relativeProject in $projects) {
     $project = Join-Path $repoRoot $relativeProject
-    $arguments = @('pack', $project, '-c', $Configuration, '-o', $OutputPath, '--nologo') + $restoreArgument
+    $arguments = @('pack', $project, '-c', $Configuration, '-o', $OutputPath, '--nologo') +
+        $restoreArgument + $buildArgument
     Write-Host "> dotnet $($arguments -join ' ')" -ForegroundColor DarkGray
     & dotnet @arguments
     if ($LASTEXITCODE -ne 0) {

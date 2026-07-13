@@ -17,7 +17,7 @@ Run commands from the repository root.
 # Build RPC source and supported RPC tests
 ./granville/scripts/build.ps1
 
-# Also build HelloRpc and Shooter
+# Also pack the current RPC projects, then build HelloRpc and Shooter against that local feed
 ./granville/scripts/build.ps1 -Samples
 
 # Verify the upstream Orleans solution without Granville assembly renaming
@@ -52,7 +52,7 @@ Build selection is explicit through script parameters; build files are never swa
 |---|---|
 | RPC + tests | `build.ps1` |
 | RPC only | `build.ps1 -SkipTests` |
-| RPC + samples | `build.ps1 -Samples` |
+| RPC packages + samples | `build.ps1 -Samples` |
 | Upstream Orleans verification | `build.ps1 -UpstreamOrleans -SkipTests` |
 | Packages | `pack.ps1` |
 
@@ -72,7 +72,8 @@ fails if a package contains:
 - a library asset outside `lib/net10.0`.
 
 Samples use the exact generated `10.2.1.2` Granville RPC version and official Orleans 10.2.1 packages. The
-repository-local feed is `Artifacts/Release`.
+repository-local feed is `Artifacts/Release`; `build.ps1 -Samples` regenerates it from the RPC
+projects built by that invocation before restoring the samples.
 
 ## Historical tooling
 

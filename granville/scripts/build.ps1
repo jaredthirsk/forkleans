@@ -73,6 +73,14 @@ foreach ($project in $projects) {
 }
 
 if ($Samples) {
+    # Samples deliberately consume the packaged public surface. Regenerate the local feed from the
+    # projects built above so this advertised entry point also works in a fresh checkout.
+    Write-Host 'Packing Granville RPC for package-referenced samples...' -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot 'pack.ps1') `
+        -Configuration $Configuration `
+        -NoRestore `
+        -NoBuild
+
     Invoke-DotNet -Arguments (@('build', (Join-Path $repoRoot 'granville/samples/HelloRpc/HelloRpc.sln'), '-c', $Configuration, '--nologo') + $restoreArgument)
     Invoke-DotNet -Arguments (@('build', (Join-Path $repoRoot 'granville/samples/Rpc/GranvilleSamples.sln'), '-c', $Configuration, '--nologo') + $restoreArgument)
 }
