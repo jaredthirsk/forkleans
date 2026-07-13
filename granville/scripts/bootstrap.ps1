@@ -19,6 +19,10 @@ $env:NUGET_HTTP_CACHE_PATH = Join-Path $bootstrapTemp "http-cache"
 $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $bootstrapTemp "plugins-cache"
 $env:GRANVILLE_LOCAL_FEED = Join-Path $bootstrapTemp "local-feed"
 
+# The repository NuGet.config references Artifacts/Release during restore. A truly fresh clone
+# has no ignored Artifacts directory yet, so create the empty source before the first build.
+New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
+
 function Invoke-Checked {
     param([string]$FilePath, [hashtable]$Parameters)
     & $FilePath @Parameters
