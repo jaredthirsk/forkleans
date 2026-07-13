@@ -6,10 +6,11 @@ deterministic shutdown. The contracts are generated from the same Orleans-shaped
 both sides; there is no handwritten wire protocol.
 
 Prerequisites: the .NET 10 SDK and PowerShell 7 (`pwsh`). No .NET Aspire workload is required.
-Run `pwsh granville/scripts/bootstrap.ps1` from the repository root to build the local packages,
-configure the local feed, build this solution, and run the client against the server. The bootstrap
-uses temporary NuGet package, HTTP-cache, and plugin-cache directories so it also works when a
-managed environment makes the usual home-directory cache read-only.
+Run `pwsh granville/scripts/bootstrap.ps1` from the repository root to build the local packages
+into `Artifacts/Release`, build this solution, and run the client against the server. That
+repository-local feed is retained for the manual commands below. Bootstrap uses temporary NuGet
+package, HTTP-cache, and plugin-cache directories so it also works when a managed environment
+makes the usual home-directory cache read-only.
 
 To run manually after packages are available, use two terminals and start in this directory:
 
