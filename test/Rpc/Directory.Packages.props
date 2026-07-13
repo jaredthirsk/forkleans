@@ -1,0 +1,5 @@
+<Project>
+  <!-- Mirror src/Rpc's scoped dependency overlay for the RPC test graph. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../Directory.Packages.props" />
+  <Import Project="$(MSBuildThisFileDirectory)../../granville/Granville.Rpc.Dependencies.props" />
+</Project>

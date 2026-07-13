@@ -1,0 +1,6 @@
+<Project>
+  <!-- Keep the repository's central package catalog, then overlay only the dependency
+       versions required by the stock Orleans line used by Granville RPC. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../Directory.Packages.props" />
+  <Import Project="$(MSBuildThisFileDirectory)../../granville/Granville.Rpc.Dependencies.props" />
+</Project>

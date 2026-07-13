@@ -99,8 +99,14 @@ namespace Granville.Rpc
         public IAddressable GetGrain(GrainId grainId, GrainInterfaceType interfaceType)
             => _referenceActivator.CreateReference(grainId, interfaceType);
 
-        private IAddressable GetGrain(Type interfaceType, IdSpan grainKey, string grainClassNamePrefix)
+        /// <inheritdoc />
+        public IAddressable GetGrain(Type interfaceType, IdSpan grainKey)
+            => GetGrain(interfaceType, grainKey, grainClassNamePrefix: null);
+
+        /// <inheritdoc />
+        public IAddressable GetGrain(Type interfaceType, IdSpan grainKey, string? grainClassNamePrefix)
         {
+            ArgumentNullException.ThrowIfNull(interfaceType);
             var grainInterfaceType = _interfaceTypeResolver.GetGrainInterfaceType(interfaceType);
             var grainType = string.IsNullOrWhiteSpace(grainClassNamePrefix)
                 ? _interfaceTypeToGrainTypeResolver.GetGrainType(grainInterfaceType)

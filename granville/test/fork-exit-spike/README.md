@@ -18,12 +18,12 @@ SDK 10 (needed for `[UnsafeAccessorType]`), so run from this directory:
 
 ```bash
 cd granville/test/fork-exit-spike
-dotnet run -f net10.0            # full check set, Orleans 9.1.2 (fork base)
+dotnet run -f net10.0            # full check set, using the shared stock-package pin
 dotnet run -f net8.0             # net8-compatible subset (no UnsafeAccessorType)
-dotnet run -f net10.0 -p:OrleansVersion=10.2.1 -p:MediVersion=10.0.5   # current stock Orleans
+dotnet run -f net10.0 -p:OrleansVersion=10.2.1 -p:MediVersion=10.0.5   # explicit-version check
 ```
 
-All three runs pass as of 2026-07-11 (SDK 10.0.301, Orleans 9.1.2 and 10.2.1).
+The full net10.0 run passes against the shared Orleans 10.2.1 pin as of 2026-07-12.
 
 This probe is also intended as a per-release canary once the exit lands: accessor/reflection
 bindings break at *runtime*, not compile time, when Orleans internals drift, so run it against

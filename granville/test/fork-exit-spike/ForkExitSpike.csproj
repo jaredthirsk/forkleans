@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <Import Project="$(MSBuildThisFileDirectory)../../Granville.Rpc.Dependencies.props" />
+
   <!-- ROADMAP 2.1 / CRITICAL-REVIEW D10 research spike.
        Probes whether the Orleans-internal APIs that Granville RPC depends on are reachable
        against STOCK Microsoft.Orleans.* NuGet packages (no fork, no IVT) using
@@ -23,19 +25,19 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <!-- Default = the fork's base version; probe newer stock releases with
-         dotnet run -f net10.0 -p:OrleansVersion=10.2.1 -->
-    <OrleansVersion Condition="'$(OrleansVersion)' == ''">9.1.2</OrleansVersion>
+    <!-- Default = the exact stock-package pin used by src/Rpc and test/Rpc. The override
+         remains useful for evaluating the next stable release before changing the pin. -->
+    <OrleansVersion Condition="'$(OrleansVersion)' == ''">$(GranvilleRpcOrleansVersion)</OrleansVersion>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Deliberately the OFFICIAL Microsoft packages (exact fork-base version), NOT Granville.Orleans.*. -->
+    <!-- Deliberately the OFFICIAL Microsoft packages (exact RPC pin), NOT Granville.Orleans.*. -->
     <PackageReference Include="Microsoft.Orleans.Core" Version="$(OrleansVersion)" />
     <!-- WP-R step 1: pull in Orleans.Runtime so accessors pointed at that assembly are probed
          (accessor type names resolve through the requesting assembly's ALC/TPA). -->
     <PackageReference Include="Microsoft.Orleans.Runtime" Version="$(OrleansVersion)" />
     <PackageReference Include="Microsoft.Orleans.Serialization" Version="$(OrleansVersion)" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$([MSBuild]::ValueOrDefault('$(MediVersion)', '9.0.0'))" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$([MSBuild]::ValueOrDefault('$(MediVersion)', '$(GranvilleRpcMicrosoftExtensionsVersion)'))" />
   </ItemGroup>
 
 </Project>

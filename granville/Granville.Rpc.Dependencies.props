@@ -1,0 +1,21 @@
+<Project>
+  <!-- The stock Orleans dependency line used by Granville RPC, its tests, and the
+       fork-exit runtime canary. Per-release upgrades change this single pin. -->
+  <PropertyGroup>
+    <GranvilleRpcOrleansVersion Condition="'$(GranvilleRpcOrleansVersion)' == ''">10.2.1</GranvilleRpcOrleansVersion>
+    <!-- Orleans 10.2.1 has direct lower bounds on the 10.0.5 Microsoft.Extensions line. -->
+    <GranvilleRpcMicrosoftExtensionsVersion Condition="'$(GranvilleRpcMicrosoftExtensionsVersion)' == ''">10.0.5</GranvilleRpcMicrosoftExtensionsVersion>
+  </PropertyGroup>
+
+  <!-- Override the repository's Orleans 9-era central pins only within the RPC build graph. -->
+  <ItemGroup Condition="'$(ManagePackageVersionsCentrally)' == 'true'">
+    <PackageVersion Update="Microsoft.Extensions.Configuration.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Hosting" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Hosting.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Abstractions" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Console" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+    <PackageVersion Update="Microsoft.Extensions.Options" Version="$(GranvilleRpcMicrosoftExtensionsVersion)" />
+  </ItemGroup>
+</Project>

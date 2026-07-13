@@ -95,7 +95,14 @@ namespace Granville.Rpc.Tests
                     rpc.ConnectTo("127.0.0.1", ServerPort);
                     rpc.UseLiteNetLib();
                     rpc.Services.AddSerializer(s => s.AddAssembly(typeof(IReconnectProbeGrain).Assembly));
-                    rpc.Services.Configure<RpcClientOptions>(options => configureOptions(options));
+                    rpc.Services.Configure<RpcClientOptions>(options =>
+                    {
+                        // A failed UDP connect can consume the whole production default on
+                        // hosts which do not return ICMP port-unreachable. Keep test attempts
+                        // bounded; individual timeout-specific cases override this value.
+                        options.ConnectionTimeoutMs = 2_000;
+                        configureOptions(options);
+                    });
                 })
                 .Build();
             await _clientHost.StartAsync();

@@ -50,10 +50,10 @@
 
   <!-- Versioning properties -->
   <PropertyGroup>
-    <AssemblyVersion>9.0.0.0</AssemblyVersion>
-    <VersionPrefix Condition=" '$(VersionPrefix)'=='' ">9.1.2</VersionPrefix>
+    <AssemblyVersion>10.0.0.0</AssemblyVersion>
+    <VersionPrefix Condition=" '$(VersionPrefix)'=='' ">10.2.1</VersionPrefix>
     <!-- Granville revision number for 4-part versioning -->
-    <GranvilleRevision Condition=" '$(GranvilleRevision)'=='' ">204</GranvilleRevision>
+    <GranvilleRevision Condition=" '$(GranvilleRevision)'=='' ">1</GranvilleRevision>
     <PackageVersion Condition=" '$(PackageVersion)'=='' ">$(VersionPrefix).$(GranvilleRevision)</PackageVersion>
   </PropertyGroup>
 

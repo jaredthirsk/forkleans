@@ -5,7 +5,14 @@ This document tracks all modifications made to upstream Orleans files in the Gra
 **Note**: For repository organization guidelines and the location of Granville-specific files, see `/granville/REPO-ORGANIZATION.md`.
 
 **Last assessed**: 2025-07-16 (compared against upstream merge base: 6905fa9b309446682aabd7265ce98d8825e0390d)
-**Last updated**: 2025-07-16 (Post-cleanup assessment and documentation update)
+**Last updated**: 2026-07-12 (Granville version line updated for the stock Orleans 10.2.1 RPC dependency)
+
+### 2026-07-12 version-line update
+
+- `Directory.Build.props`: updated `AssemblyVersion` to `10.0.0.0`, `VersionPrefix` to `10.2.1`,
+  and reset `GranvilleRevision` to `1` for the Granville `10.2.1.1` line.
+- This is a Granville build/version configuration change only. Orleans 10.2.1 is consumed as stock
+  NuGet dependencies by `src/Rpc/` and `test/Rpc/`; no upstream source tag was merged.
 
 ## Assessment Summary
 

@@ -10,7 +10,7 @@
        sample) so the whole test closure uses a single set of assembly identities. The Sdk
        package brings the Granville code generator via its build assets. -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.Orleans.Sdk" Condition="'$(UseGranvilleOrleans)' != 'true'" />
+    <PackageReference Include="Microsoft.Orleans.Sdk" VersionOverride="$(GranvilleRpcOrleansVersion)" Condition="'$(UseGranvilleOrleans)' != 'true'" />
     <PackageReference Include="Granville.Orleans.Sdk" Condition="'$(UseGranvilleOrleans)' == 'true'" />
     <ProjectReference Include="..\..\..\src\Rpc\Orleans.Rpc.Sdk\Orleans.Rpc.Sdk.csproj" />
   </ItemGroup>

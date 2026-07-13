@@ -92,6 +92,7 @@ namespace Granville.Rpc.Tests
                     {
                         // Fast attempts so tests do not sit in backoff; individual tests
                         // override via configureOptions.
+                        options.ConnectionTimeoutMs = 2_000;
                         options.Reconnection.InitialDelayMs = 200;
                         options.Reconnection.BackoffMultiplier = 1.5;
                         options.Reconnection.MaxDelayMs = 1_000;

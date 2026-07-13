@@ -500,24 +500,29 @@ namespace Granville.Rpc
             }
         }
 
-        public TComponent GetComponent<TComponent>() where TComponent : class
+        public object? GetComponent(Type componentType)
         {
-            if (GrainInstance is TComponent grainResult)
+            ArgumentNullException.ThrowIfNull(componentType);
+
+            if (componentType.IsInstanceOfType(GrainInstance))
             {
-                return grainResult;
+                return GrainInstance;
             }
 
             // IAsyncEnumerable-returning grain methods: the generated extension invokables
             // (StartEnumeration/MoveNext/DisposeAsync) bind via
             // holder.GetComponent<IAsyncEnumerableGrainExtension>(). Surface a per-activation
             // extension; it is torn down during deactivation, after in-flight turns drain.
-            if (typeof(TComponent) == typeof(IAsyncEnumerableGrainExtension))
+            if (componentType == typeof(IAsyncEnumerableGrainExtension))
             {
-                return (TComponent)(object)GetOrCreateAsyncEnumerableExtension();
+                return GetOrCreateAsyncEnumerableExtension();
             }
 
-            return ActivationServices.GetService<TComponent>();
+            return ActivationServices.GetService(componentType);
         }
+
+        public TComponent? GetComponent<TComponent>() where TComponent : class
+            => (TComponent?)GetComponent(typeof(TComponent));
 
         private RpcAsyncEnumerableGrainExtension GetOrCreateAsyncEnumerableExtension()
         {
@@ -550,7 +555,9 @@ namespace Granville.Rpc
             throw new NotSupportedException("Migration not supported in RPC mode");
         }
 
-        public TTarget GetTarget<TTarget>() where TTarget : class => (TTarget)GrainInstance;
+        public object GetTarget() => GrainInstance;
+
+        public TTarget GetTarget<TTarget>() where TTarget : class => (TTarget)GetTarget();
 
         public bool Equals(IGrainContext other) => ReferenceEquals(this, other);
     }

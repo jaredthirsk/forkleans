@@ -5,7 +5,7 @@
   </PropertyGroup>
 
   <!-- Fork exit (exit-orleans-fork): the default build references stock Microsoft.Orleans.*
-       9.1.2 from nuget.org. Transitive pinning would re-pin transitive Microsoft.Orleans.*
+       $(GranvilleRpcOrleansVersion) from nuget.org. Transitive pinning would re-pin transitive Microsoft.Orleans.*
        dependencies to the -granville-shim versions in Directory.Packages.props, so it is
        disabled here. The fork pipeline (UseGranvilleOrleans=true) keeps the shim pinning. -->
   <PropertyGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
@@ -14,9 +14,9 @@
   
   <!-- Ensure RPC projects inherit versioning from parent -->
   <PropertyGroup>
-    <AssemblyVersion>9.0.0.0</AssemblyVersion>
-    <VersionPrefix Condition=" '$(VersionPrefix)'=='' ">9.1.2</VersionPrefix>
-    <GranvilleRevision Condition=" '$(GranvilleRevision)'=='' ">204</GranvilleRevision>
+    <AssemblyVersion>10.0.0.0</AssemblyVersion>
+    <VersionPrefix Condition=" '$(VersionPrefix)'=='' ">10.2.1</VersionPrefix>
+    <GranvilleRevision Condition=" '$(GranvilleRevision)'=='' ">1</GranvilleRevision>
     <PackageVersion Condition=" '$(PackageVersion)'=='' ">$(VersionPrefix).$(GranvilleRevision)</PackageVersion>
   </PropertyGroup>
 
@@ -27,7 +27,7 @@
        global cache. Both flavors are net10.0-only — they differ solely in their Orleans
        dependency closure. Until WP-K deletes the fork flavor, stock-flavor packs carry a
        '-stock' prerelease suffix; the published fork packages keep the plain x.y.z.N version
-       the Shooter sample pins (note those published 9.1.2.204 artifacts predate the fork exit
+       the Shooter sample pins (note the last published 9.1.2.204 artifacts predate the fork exit
        and still carry net8.0 assets — a freshly packed fork flavor is net10.0-only). -->
   <PropertyGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
     <PackageVersion>$(VersionPrefix).$(GranvilleRevision)-stock</PackageVersion>
@@ -76,7 +76,7 @@
     <!-- Only process if file exists and hasn't been processed yet -->
     <ItemGroup Condition="Exists('$(_NuspecFilePath)') and '$(_AlreadyProcessed)' != 'true'">
       <ModifiedNuspecLines Include="@(NuspecLines)">
-        <!-- Change Microsoft.Orleans.* >= 9.1.2.82 to Microsoft.Orleans.* >= 9.1.2.82-granville-shim -->
+        <!-- Change Microsoft.Orleans.* x.y.z.N to Microsoft.Orleans.* x.y.z.N-granville-shim. -->
         <Text Condition="$([System.String]::Copy('%(Identity)').Contains('&lt;dependency id=&quot;Microsoft.Orleans.')) and $([System.String]::Copy('%(Identity)').Contains('version=&quot;$(VersionPrefix).$(GranvilleRevision)&quot;'))">$([System.Text.RegularExpressions.Regex]::Replace('%(Identity)', 'version=&quot;$(VersionPrefix)\.$(GranvilleRevision)&quot;', 'version=&quot;$(VersionPrefix).$(GranvilleRevision)-granville-shim&quot;'))</Text>
         <!-- Keep other lines unchanged -->
         <Text Condition="!($([System.String]::Copy('%(Identity)').Contains('&lt;dependency id=&quot;Microsoft.Orleans.')) and $([System.String]::Copy('%(Identity)').Contains('version=&quot;$(VersionPrefix).$(GranvilleRevision)&quot;')))">%(Identity)</Text>

@@ -19,9 +19,9 @@
   <!-- Default: OFFICIAL Microsoft.Orleans packages from nuget.org (VersionOverride: the central
        pins map these ids to the -granville-shim builds for other repo consumers). -->
   <ItemGroup Condition="'$(UseGranvilleOrleans)' != 'true'">
-    <PackageReference Include="Microsoft.Orleans.Core.Abstractions" VersionOverride="9.1.2" />
-    <PackageReference Include="Microsoft.Orleans.Sdk" />
-    <PackageReference Include="Microsoft.Orleans.CodeGenerator" PrivateAssets="None" />
+    <PackageReference Include="Microsoft.Orleans.Core.Abstractions" VersionOverride="$(GranvilleRpcOrleansVersion)" />
+    <PackageReference Include="Microsoft.Orleans.Sdk" VersionOverride="$(GranvilleRpcOrleansVersion)" />
+    <PackageReference Include="Microsoft.Orleans.CodeGenerator" VersionOverride="$(GranvilleRpcOrleansVersion)" PrivateAssets="None" />
   </ItemGroup>
 
   <!-- Fork pipeline: renamed Granville.Orleans packages from the local feed. -->

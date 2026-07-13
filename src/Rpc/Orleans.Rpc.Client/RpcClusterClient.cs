@@ -140,6 +140,14 @@ namespace Granville.Rpc
             => _runtimeClient.GrainFactory.GetGrain(grainId, interfaceType);
 
         /// <inheritdoc />
+        public IAddressable GetGrain(Type grainInterfaceType, IdSpan grainKey)
+            => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainKey);
+
+        /// <inheritdoc />
+        public IAddressable GetGrain(Type grainInterfaceType, IdSpan grainKey, string? grainClassNamePrefix)
+            => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainKey, grainClassNamePrefix);
+
+        /// <inheritdoc />
         public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey)
             => _runtimeClient.GrainFactory.GetGrain(grainInterfaceType, grainPrimaryKey);
 

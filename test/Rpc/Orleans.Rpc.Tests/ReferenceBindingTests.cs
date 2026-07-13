@@ -114,6 +114,22 @@ namespace Granville.Rpc.Tests
         }
 
         [Fact]
+        public async Task Orleans10_IdSpan_Overloads_Bind_On_Client_And_Server()
+        {
+            var key = IdSpan.Create("idspan-key");
+            var clientFactory = _clientHost.Services.GetRequiredRpcGrainFactory();
+            var serverFactory = _serverHost.Services.GetRequiredRpcGrainFactory();
+
+            var clientGrain = Assert.IsAssignableFrom<IPlainNamedGrain>(
+                clientFactory.GetGrain(typeof(IPlainNamedGrain), key));
+            var serverGrain = Assert.IsAssignableFrom<IPlainNamedGrain>(
+                serverFactory.GetGrain(typeof(IPlainNamedGrain), key, grainClassNamePrefix: null));
+
+            Assert.Equal("plain:idspan", await clientGrain.Echo("idspan"));
+            Assert.Equal((ushort)3, Assert.IsAssignableFrom<GrainReference>(serverGrain).InterfaceVersion);
+        }
+
+        [Fact]
         public void ServerSide_Reference_Carries_Manifest_Interface_Version()
         {
             // F5: [Version(3)] on IPlainNamedGrain must reach server-created references.

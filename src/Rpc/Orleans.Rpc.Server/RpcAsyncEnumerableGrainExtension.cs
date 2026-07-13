@@ -77,6 +77,13 @@ namespace Granville.Rpc
 
         /// <inheritdoc/>
         public ValueTask<(EnumerationResult Status, object Value)> StartEnumeration<T>(Guid requestId, IAsyncEnumerableRequest<T> request)
+            => StartEnumeration(requestId, request, CancellationToken.None);
+
+        /// <inheritdoc/>
+        public ValueTask<(EnumerationResult Status, object Value)> StartEnumeration<T>(
+            Guid requestId,
+            IAsyncEnumerableRequest<T> request,
+            CancellationToken cancellationToken)
         {
             // The request is the streamed method's own generated invokable: binding it to the
             // grain context and invoking it is the same invokable-carried dispatch as unary
@@ -84,7 +91,9 @@ namespace Granville.Rpc
             request.SetTarget(_grainContext);
             var enumerable = request.InvokeImplementation();
 
-            var cts = new CancellationTokenSource();
+            var cts = cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                : new CancellationTokenSource();
             IAsyncEnumerator<T> enumerator;
             try
             {
@@ -139,11 +148,17 @@ namespace Granville.Rpc
                 return AbortFreshEnumerationAsync(entry);
             }
 
-            return PollAsync(requestId, entry, enumerator);
+            return PollAsync(requestId, entry, enumerator, cancellationToken);
         }
 
         /// <inheritdoc/>
         public ValueTask<(EnumerationResult Status, object Value)> MoveNext<T>(Guid requestId)
+            => MoveNext<T>(requestId, CancellationToken.None);
+
+        /// <inheritdoc/>
+        public ValueTask<(EnumerationResult Status, object Value)> MoveNext<T>(
+            Guid requestId,
+            CancellationToken cancellationToken)
         {
             EnumeratorEntry? entry;
             IAsyncEnumerator<T>? typedEnumerator;
@@ -171,7 +186,7 @@ namespace Granville.Rpc
                 return DisposeTypeMismatchAsync(requestId, entry, typeof(T));
             }
 
-            return PollAsync(requestId, entry, typedEnumerator);
+            return PollAsync(requestId, entry, typedEnumerator, cancellationToken);
         }
 
         /// <inheritdoc/>
@@ -189,7 +204,8 @@ namespace Granville.Rpc
         private async ValueTask<(EnumerationResult Status, object Value)> MoveNextCoreAsync<T>(
             Guid requestId,
             EnumeratorEntry entry,
-            IAsyncEnumerator<T> enumerator)
+            IAsyncEnumerator<T> enumerator,
+            CancellationToken cancellationToken)
         {
             // Fast path: batch up synchronously-available items into a single response, up to
             // MaxBatchSize (mirrors Orleans' batching contract, including the single-element /
@@ -265,7 +281,7 @@ namespace Granville.Rpc
             {
                 var winner = await Task.WhenAny(
                     pending,
-                    Task.Delay(_moveNextTime),
+                    Task.Delay(_moveNextTime, cancellationToken),
                     entry.DeactivationRequested.Task).ConfigureAwait(false);
                 if (winner == entry.DeactivationRequested.Task)
                 {
@@ -277,6 +293,7 @@ namespace Granville.Rpc
 
                 if (winner != pending)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     return (EnumerationResult.Heartbeat, default(object)!);
                 }
             }
@@ -321,11 +338,12 @@ namespace Granville.Rpc
         private async ValueTask<(EnumerationResult Status, object Value)> PollAsync<T>(
             Guid requestId,
             EnumeratorEntry entry,
-            IAsyncEnumerator<T> enumerator)
+            IAsyncEnumerator<T> enumerator,
+            CancellationToken cancellationToken)
         {
             try
             {
-                return await MoveNextCoreAsync(requestId, entry, enumerator).ConfigureAwait(false);
+                return await MoveNextCoreAsync(requestId, entry, enumerator, cancellationToken).ConfigureAwait(false);
             }
             finally
             {

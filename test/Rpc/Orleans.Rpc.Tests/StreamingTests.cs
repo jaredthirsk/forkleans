@@ -372,8 +372,10 @@ namespace Granville.Rpc.Tests
                 await Task.Delay(700);
                 cts.Cancel();
 
-                // Cancellation ends the enumeration gracefully (no items, no exception)...
-                await consumer.WaitAsync(TimeSpan.FromSeconds(10));
+                // Orleans 10's AsyncEnumeratorProxy now follows the standard async-enumerable
+                // contract and surfaces the consumer token as OperationCanceledException.
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                    () => consumer.WaitAsync(TimeSpan.FromSeconds(10)));
                 Assert.Equal(0, received);
 
                 // ...and the teardown call cancels the producer's token mid-delay and runs
