@@ -2312,6 +2312,7 @@ it. I will edit before posting — do not post anything.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Drafted the transport-neutral Orleans SPI pitch around the existing invocation/reference surface plus two narrow gaps—generated-proxy activation and scoped grain-context entry—with bounded-support commitments and a breakage appendix.
 
 ---
 
