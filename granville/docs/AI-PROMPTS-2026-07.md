@@ -1794,6 +1794,7 @@ up; if everything verifies clean, say so plainly. Save your full findings verbat
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** All five prior dispositions verify and the full sync/package/bootstrap gates are green, but fresh `build.ps1 -Samples` still fails until the local feed is packed; a new Medium finding is recorded in WP3.3-2.
 
 ---
 
