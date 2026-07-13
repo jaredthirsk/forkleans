@@ -1225,7 +1225,7 @@ main — leave the branch for review.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-
+**Status: done.** Stock Orleans 10.2.1 is pinned at Granville 10.2.1.1; the runtime canary, 160-pass RPC suite, 12-pass Security suite, and scripted release-sync gates all pass (1 Ruffles test skipped).
 ---
 
 ## Stage 2 — Validate, round 1 (Sonnet 5, fast triage)
