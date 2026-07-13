@@ -202,10 +202,12 @@ function Assert-ResolvedOrleansVersions {
     Write-Host "Verified $resolvedCount Microsoft.Orleans.* asset entries at $OrleansVersion." -ForegroundColor Green
 }
 
-$branch = (& git -C $repoRoot branch --show-current).Trim()
+# --show-current prints nothing on a detached HEAD, so guard before calling .Trim() on it.
+$branch = (& git -C $repoRoot branch --show-current)
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branch)) {
-    throw 'Could not determine the current git branch.'
+    throw 'Could not determine the current git branch (detached HEAD?). Check out a dedicated Orleans dependency-upgrade branch first.'
 }
+$branch = $branch.Trim()
 if ($branch -in @('main', 'master')) {
     throw "Refusing to run on '$branch'. Create a dedicated Orleans dependency-upgrade branch first."
 }
