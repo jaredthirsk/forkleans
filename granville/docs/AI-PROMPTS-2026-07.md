@@ -2390,7 +2390,7 @@ leaving them, updating `red-team-2.md` in place. Do not post anything.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** V2-2’s stale-ack reconnect flaw is fixed and V2-3 has a discriminating weak-target regression; V2-1 is documented for the required human lifecycle-contract decision.
+**Status: done.** Recast the ask as a default-activator-only design question, made its unavoidable ambient authority explicit, fixed the async contract, and retained real-consumer/public-evidence gates as human blockers.
 
 ## Stage 6 — Final verification (Opus 4.8, extended thinking) — only if Stage 5 ran
 

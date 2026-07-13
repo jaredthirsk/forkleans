@@ -2,199 +2,238 @@
 
 This is a local draft only. Do not post it without a human edit.
 
-The round-one red-team review deliberately changed the shape of the request. This draft asks for
-one construction-only helper. It no longer asks Orleans to bless a generated-invocation pipeline,
-make a generated-proxy factory public, or expose a general ambient-context scope.
+The round-two review found that wrapping a public `IGrainActivator` did not remove the authority of
+the rejected ambient-context scope: an activator is an arbitrary callback. This revision withdraws
+that API. It presents a narrower candidate on the concrete `DefaultGrainActivator`, admits that any
+unchanged grain constructor still runs arbitrary code with the supplied context ambient, and treats
+“add no API” as a fully acceptable outcome. That is a scope reduction, not an authority sandbox.
 
 Treat all of the following as hard pre-post gates:
 
 - Replace `{{Granville NuGet URL}}`, `{{Granville source tag URL}}`,
   `{{fork-exit inventory URL}}`, `{{HelloRpc URL}}`, `{{release-canary CI URL}}`,
-  `{{Granville activation workaround URL}}`, `{{Orleans activation source URL}}`,
-  `{{upstream proof URL}}`, `{{Granville version}}`, `{{Orleans version}}`, and
-  `{{maintainer handle}}` with public, immutable links or values.
+  `{{Granville activation site URL}}`, `{{Granville adoption diff URL}}`,
+  `{{Orleans activation source URL}}`, `{{DefaultGrainActivator source URL}}`,
+  `{{upstream proof URL}}`, `{{constructor-fallback sample URL}}`, `{{Granville version}}`,
+  `{{Orleans version}}`, and `{{maintainer handle}}` with public, immutable links or values.
 - Verify that the prerelease package resolves, its repository metadata points to the same immutable
   source tag, and that tag contains the inventory, HelloRpc, semantic-differences documentation,
-  activation workaround, and release-canary workflow named below.
+  activation site, adoption proof, and release-canary workflow named below.
 - Publish a green CI run for the tagged commit. It must run the fork-exit binding canary, the RPC
-  tests, and HelloRpc against the package graph represented by the tag. A local script or a promise
-  to add CI is not evidence.
-- Publish the minimal upstream-style proof linked as `{{upstream proof URL}}`. It must exercise only
-  `IGrainActivator`, `IGrainContext`, and the proposed helper—not Granville transport, DI, or
-  scheduling code.
-- Confirm the current assembly/package location of `IGrainActivator` and the internal activation
-  sequence against the Orleans version being discussed. This draft proposes
-  `Orleans.Runtime.dll` / `Microsoft.Orleans.Runtime` because that is where the activation contract
-  currently lives.
+  tests, the real activation-adoption cases, and HelloRpc against the package graph represented by
+  the tag. A local script or a promise to add CI is not evidence.
+- Demonstrate the actual Granville refactor at `SimpleRpcGrainContext`: use the concrete
+  `DefaultGrainActivator` candidate at the real DI-driven construction site and preserve ordinary
+  grain, constructor-injection, failure, lifecycle, and disposal behavior. A toy activator is not a
+  substitute. If the proposed API cannot support that diff by itself, revise or abandon the ask.
+- Publish the minimal upstream-style proof linked as `{{upstream proof URL}}`. It must exercise the
+  exact candidate and the contract/misuse cases below, without Granville transport, DI, or scheduler
+  code. It must include the context/lifecycle interaction of a parameterless `Grain<TState>` even
+  though Granville does not use Orleans persistence as a motivating feature.
+- Publish the constructor-fallback sample. It must show the source and activation-factory changes
+  needed to replace the accessor for representative Granville grains, rather than describing the
+  fallback only as an inconvenience.
+- Confirm the current assembly/package locations and activation sequence against the Orleans
+  version being discussed. This draft proposes `Orleans.Runtime.dll` /
+  `Microsoft.Orleans.Runtime` because that is where `DefaultGrainActivator` currently lives.
+- Have a human decide that the unavoidable constructor-time ambient authority is worth discussing
+  upstream. If not, retain the accessor and do not post an API proposal.
 - Re-run the proof and canary immediately before posting. If any gate is still a placeholder, leave
   this as a local draft.
 
 ---
 
-# Proposal: expose a construction-only grain-activation helper
+# Design question: should `DefaultGrainActivator` expose ambient grain construction?
 
 Hello Orleans maintainers,
 
-Would you consider exposing one narrowly scoped operation which invokes an `IGrainActivator` while
-the supplied `IGrainContext` is installed as the ambient construction context, then always restores
-the previous context before returning?
+I would appreciate guidance on one grain-construction gap for external activation owners. My
+preferred API candidate is deliberately limited to Orleans' concrete `DefaultGrainActivator`, but
+I want to state its authority up front: an unchanged `Grain` constructor is arbitrary user code,
+and it would run while the supplied `IGrainContext` is ambient. This is not a sandbox or a way to
+authenticate callers. If Orleans does not want to make that capability public, “keep the local
+bridge” is a complete and reasonable answer.
 
 I maintain **Granville.Rpc** ([prerelease]({{Granville NuGet URL}}),
 [source tag]({{Granville source tag URL}}), [minimal sample]({{HelloRpc URL}})). It is the only
-demonstrated external consumer behind this request. Granville uses Orleans contracts and generated
-code in a separate client/server runtime, but this is **not** a request to support that dispatcher
-pipeline or its semantics. If one consumer is not sufficient reason to add even the helper below,
-continuing to carry the local accessor bridge is a reasonable answer.
+demonstrated external consumer behind this question. Granville uses Orleans contracts and generated
+code in a separate runtime, but this is **not** a request to support that dispatcher pipeline or
+its semantics.
 
 ## The exact gap
 
 `IGrainActivator.CreateInstance(IGrainContext)` and `DefaultGrainActivator` are public. A normal
 parameterless `Grain` constructor, however, obtains its context from Orleans' ambient
-`RuntimeContext` before the derived constructor runs. Orleans' own activation path balances
-`RuntimeContext.SetExecutionContext` and `ResetExecutionContext` around the synchronous
-`IGrainActivator.CreateInstance` call
-([source]({{Orleans activation source URL}})). `RuntimeContext` is internal, so an external
-activation owner cannot perform that same bounded operation using public APIs.
+`RuntimeContext` before the derived constructor runs. Orleans' activation path balances
+`RuntimeContext.SetExecutionContext` and `ResetExecutionContext` around synchronous grain
+construction ([source]({{Orleans activation source URL}})). `RuntimeContext` is internal, so an
+external activation owner cannot construct an unchanged ordinary `Grain` with that behavior using
+public APIs alone.
 
-Granville's completed stock-package migration found this construction step to be its one
-irreducible internal dependency ([inventory]({{fork-exit inventory URL}})). It currently reaches the
-three internal `RuntimeContext` operations through one startup-checked `[UnsafeAccessorType]` shim
-([source]({{Granville activation workaround URL}})). Without that access, an external runtime must
-either require a Granville-specific grain-constructor convention or instantiate ordinary
-`Grain` subclasses without the context their base constructor expects.
+Granville's stock-package integration confines this dependency to one startup-checked
+`[UnsafeAccessorType]` shim ([inventory]({{fork-exit inventory URL}}),
+[real activation site]({{Granville activation site URL}})). Its current site performs DI-driven
+construction inside the set/reset pair. The tagged adoption proof must replace that exact path—not
+only reproduce `try/finally` in an isolated fixture—before this question is posted
+([adoption diff]({{Granville adoption diff URL}})).
 
-## Proposed API and contract
+## The authority cannot be hidden by the API shape
 
-This is the concrete shape I would put in an API proposal:
+The earlier candidate accepted `IGrainActivator`. That was too broad: any implementation can call a
+stored delegate and return an arbitrary object, making the helper a general synchronous ambient
+scope in interface-shaped clothing.
+
+Limiting the operation to `DefaultGrainActivator` narrows the activation policy Orleans would
+support, but it does **not** remove ambient authority. A grain constructor can call services, read
+the supplied context, touch its lifecycle or scheduler, or start child work. No public signature
+can prove that an `IGrainContext` is unpublished, detect a live context passed from another thread,
+or establish that the caller “owns” activation construction. Those are caller responsibilities,
+not safety claims.
+
+This leaves two honest outcomes:
+
+1. Orleans intentionally supports this trusted-infrastructure primitive with the narrow contract
+   below; or
+2. Orleans exposes no new API, and external runtimes either impose an explicit constructor
+   convention or keep a release-tested internal bridge.
+
+I am not arguing that one external consumer makes outcome 1 necessary. I am asking whether this is
+a boundary Orleans wants at all.
+
+## Preferred candidate, if Orleans wants the boundary
+
+The concrete shape I would bring to API review is a non-virtual operation on the existing concrete
+activator:
 
 ```csharp
 namespace Orleans.Runtime;
 
-public static class GrainActivation
+public class DefaultGrainActivator : IGrainActivator
 {
-    public static object CreateInstance(
-        IGrainActivator activator,
-        IGrainContext context);
+    public object CreateInstanceWithAmbientContext(IGrainContext context);
 }
 ```
 
-Proposed owner: `Orleans.Runtime.dll` in the `Microsoft.Orleans.Runtime` package, next to
-`IGrainActivator` and `DefaultGrainActivator`.
-
-The requested behavioral contract is deliberately smaller than the behavior of
-`RuntimeContext`:
+Proposed owner: `Orleans.Runtime.dll` in the `Microsoft.Orleans.Runtime` package, alongside the
+existing `DefaultGrainActivator` implementation
+([source]({{DefaultGrainActivator source URL}})). The name is intentionally explicit about the
+authority; this is not proposed as a general `IGrainActivator` extension.
 
 | Concern | Proposed guarantee |
 |---|---|
-| Supported caller | Infrastructure which owns activation construction. This is not an application-grain API and does not attach an instance to a silo catalog. |
-| Arguments | Null `activator` or `context` throws `ArgumentNullException` before changing ambient state. Context lifecycle validity remains the activation owner's responsibility because `IGrainContext` has no universal public “disposed” state. |
-| Invocation | The helper installs exactly `context`, calls `activator.CreateInstance(context)` exactly once and synchronously on the calling thread, and returns that call's result unchanged. |
-| Restoration | The previously active context is restored in a `finally` block before the helper returns or propagates an exception. Nested calls are supported and restore in LIFO order. |
-| Exceptions | The activator's original exception is propagated after restoration; the helper does not wrap it. |
-| Threading and async | Concurrent calls on different threads do not observe one another's construction context. There is no promise that ambient context flows to queued child work, and no context remains installed for work performed after `CreateInstance` returns. The API contains no awaitable scope. |
-| Lifetime | The call is valid only while constructing an unpublished activation. The helper does not schedule a turn, invoke lifecycle callbacks, set the grain instance on a context, publish an activation, or dispose anything. |
-| Compatibility | The public signature follows Orleans' normal public-API policy. The behavioral promise is only the invocation/restoration contract in this table; the storage mechanism (`ThreadStatic`, `AsyncLocal`, or otherwise) is not public. |
+| Supported use | Trusted infrastructure performing external grain construction with Orleans' default activator. This is an advanced runtime primitive, not an application-grain API or a security boundary. |
+| Configured type | The `DefaultGrainActivator` must have been configured for an `IGrainBase` implementation. The new operation fails before changing ambient state if that invariant is not met. |
+| Argument | A null `context` throws `ArgumentNullException` before ambient state changes. |
+| Existing ambient context | If the calling thread already has a non-null Orleans runtime context, the operation throws `InvalidOperationException` before changing it. Nested calls and calls from an active Orleans turn are therefore rejected, not merely discouraged. |
+| Invocation | The operation installs exactly `context`, invokes the concrete activator's existing `CreateInstance(context)` path exactly once and synchronously on the calling thread, and returns that result unchanged. It does not accept or dispatch through a custom `IGrainActivator`. |
+| Restoration and exceptions | The calling thread's previous null context is restored in a `finally` block. The constructor's original exception is then propagated without wrapping. |
+| Threading and child work | The guarantee ends at restoration on the calling thread. Concurrent calls which begin on different context-free threads do not observe one another. Whether ambient context flows to child work is unspecified; callers and grain constructors must not depend on either flow or non-flow. The storage mechanism remains an implementation detail subject to those guarantees. |
+| Context validity | The operation does not certify that `context` is unpublished, inactive, or owned by the caller. Passing a live, foreign, or concurrently used context is unsupported and can expose or mutate that context's services and runtime facilities. |
+| Side effects | The operation itself performs no attachment, publication, lifecycle, scheduling, or disposal step. Constructor code is arbitrary and may call facilities exposed by the context; the API makes no contrary assurance. |
+| Compatibility | Orleans' normal public-API policy applies to the signature. The behavioral promise is only the checked entry, invocation, and calling-thread restoration contract in this table. |
 
-A caller could misuse any public activator to construct an object outside a silo catalog. This
-helper does not attempt caller authentication; instead, it contains the only new authority inside
-one synchronous callback and exposes neither a setter nor a disposable context token.
+The non-null-entry check is an enforceable co-hosting guard: the method cannot temporarily replace
+the context of an active Orleans turn. It does not make a context supplied from elsewhere safe, and
+the proposal should be rejected if that remaining trusted-caller precondition is unacceptable.
 
-## Why this shape
+## Alternatives and concrete trade-off
 
-I considered these alternatives:
+| Option | Granville consequence | Orleans consequence |
+|---|---|---|
+| Keep the startup-checked accessor | Existing ordinary grain classes remain unchanged; every Orleans update runs the binding canary. | No new contract or support cost. This is the default if the public authority is not justified. |
+| Adopt an explicit constructor convention | For an ordinary `Grain`, each RPC grain adds an `IGrainContext`-aware constructor and explicitly calls the protected base constructor; Granville must supply that argument. Shared grain classes no longer activate unchanged in both runtimes. See the concrete migration sample. | No new API. `Grain<TState>` and any other ambient-context consumer need their own viable construction path; Granville does not use its unsupported persistence semantics to enlarge this request. |
+| Add the default-activator operation above | The real activation site can preserve unchanged ordinary grains only if the tagged adoption diff proves DI selection, injected services, failures, lifecycle, and disposal remain equivalent. | One explicit constructor-time ambient capability plus the focused contract tests below. |
+| Expose `RuntimeContext`, a scope, or an `IGrainActivator` wrapper | More flexible, but any callback can run under ambient context and scheduler/async semantics expand. | Rejected as broader than the demonstrated need. |
 
-1. **Make `RuntimeContext` public or expose `Enter(IGrainContext)`.** Rejected. A general setter or
-   scope creates unanswered await, child-work, out-of-order-disposal, and scheduler-misuse
-   semantics. The requested use case needs none of that authority.
-2. **Change `DefaultGrainActivator.CreateInstance` to install context itself.** Rejected as the
-   preferred contract. It would change existing behavior and would not cover custom
-   `IGrainActivator` implementations. A separate wrapper makes the boundary explicit and works for
-   both default and custom activators.
-3. **Require each `IGrainActivator` implementation to manage ambient context.** Rejected. It leaks
-   an Orleans-internal mechanism into every implementation and makes balanced restoration harder
-   to test centrally.
-4. **Require external runtimes to use a special grain constructor.** This is Granville's available
-   public-only fallback, but it means ordinary Orleans grain classes no longer activate unchanged.
+Representative ordinary Granville grains inherit `Grain`, use the implicit base constructor, and
+also use DI constructors. The public-only fallback therefore requires source changes to those grain
+classes and to Granville's activation factory; the exact diff is linked here:
+[constructor-fallback sample]({{constructor-fallback sample URL}}). That is a real compatibility
+cost for a shared grain library, but with one demonstrated consumer it may still be cheaper than a
+permanent Orleans API. The draft does not claim otherwise.
 
-The helper intentionally does not accept an arbitrary callback and does not return a scope. Those
-omissions are the safety boundary.
+## Proof and upstream test burden
 
-## Upstream proof and test burden
+The real-consumer adoption proof is linked above. A separate upstream-only proof is here:
+[minimal upstream-style proof]({{upstream proof URL}}). Neither link may be replaced by a toy custom
+activator.
 
-A test-only proof using the proposed contract is available here:
-[minimal upstream-style proof]({{upstream proof URL}}). It has no dependency on Granville.
-
-I propose adding the following tests to the Orleans runtime test project and running them on every
-TFM already covered by Orleans CI:
+I propose the following focused tests on every TFM already covered by Orleans CI:
 
 | Test | Required observation |
 |---|---|
-| Ordinary `Grain` construction | Its parameterless base constructor receives the exact supplied context. |
-| Custom `IGrainActivator` | The activator is called once with the same context and its exact result is returned. |
-| Exceptional construction | The prior context is restored and the original exception escapes. |
-| Nested construction | Inner and outer contexts restore in LIFO order. |
-| Concurrent construction | Two test threads cannot observe each other's context. |
-| Null misuse | Both null cases fail before ambient state changes. |
-| Boundary test | The helper does not invoke lifecycle, attach, schedule, publish, or dispose. |
+| Ordinary `Grain` construction | Its implicit base constructor receives the exact supplied context. |
+| `Grain<TState>` construction | Its parameterless base path can use the supplied context's observable lifecycle. This demonstrates a real constructor interaction; it is not represented as a side effect which the helper prevents. |
+| Constructor DI | `DefaultGrainActivator` retains its existing constructor selection, facet, and activation-service behavior. |
+| Exceptional construction | The calling thread is restored to a null context and the original exception escapes. |
+| Active-context rejection | A call made with any existing ambient context fails before invoking the constructor or changing that context. |
+| Concurrent construction | Calls started on separate context-free test threads cannot observe one another's context. |
+| Invalid input/type | Null context and a non-grain configured type fail before ambient state changes. |
+| Explicit authority | A constructor can observe and use the supplied context; the test and documentation do not misrepresent the operation as a sandbox. No assertion is made about child-work flow. |
 
-These tests—not Granville's behavior—would define the contract. A change to ambient-context
-handling, `IGrainActivator` invocation, or activation construction would have to keep them green.
-Changes to code generation, reference activation, serialization, networking, or scheduling would
-not be covered merely because Granville also uses those systems.
+The tagged Granville proof must additionally exercise the production DI construction path,
+ordinary grain methods which consume `GrainContext`/`GrainFactory`, activation failure, lifecycle,
+and deactivation/disposal. If those require another new Orleans surface, the one-method proposal is
+incomplete and should not be posted. Granville deliberately does not support Orleans persistence,
+so it cannot supply a genuine production `Grain<TState>` consumer case; that interaction belongs in
+the upstream proof because the proposed default activator does not exclude the type.
 
-I am not requesting a new trimming or NativeAOT guarantee. The helper should work on the TFMs and
-deployment modes where Orleans already supports the supplied `IGrainActivator` and grain type. If
-Orleans has an established experimental-API convention, I would also be comfortable incubating the
-helper under that convention; otherwise I would prefer the existing local bridge over inventing a
-special weaker compatibility tier for this request.
+Changes to ambient-context handling or `DefaultGrainActivator` construction would have to keep the
+upstream tests green. Code generation, reference activation, serialization, networking, scheduling,
+and Granville's lifecycle implementation remain outside this contract. Constructor interactions
+with the supplied public `IGrainContext`, however, are part of the risk of this API and cannot be
+classified away as transport bugs.
+
+I am not requesting a new trimming or NativeAOT guarantee. The candidate should work only in the
+TFMs and deployment modes where Orleans already supports the configured `DefaultGrainActivator` and
+grain type. If Orleans has an established experimental-API convention, I would be comfortable using
+it; otherwise I prefer no API over inventing a special weaker compatibility tier.
 
 ## Evidence and maintenance offer
 
-The motivating implementation is Granville.Rpc `{{Granville version}}` against stock
-Microsoft.Orleans `{{Orleans version}}`. The source tag, package, minimal sample, documented semantic
-differences, fork-exit inventory, and green release-canary run are linked above and here:
-[release canary]({{release-canary CI URL}}). They are intended to make the single-consumer evidence
-inspectable rather than asking maintainers to trust a local result.
+Before posting, the motivating implementation must be Granville.Rpc `{{Granville version}}`
+against stock Microsoft.Orleans `{{Orleans version}}`, represented by one matching source tag,
+package, minimal sample, adoption diff, and green release-canary run
+([release canary]({{release-canary CI URL}})). Until those links resolve, this is a proposed
+evidence package, not a completed public integration claim.
 
 I, `{{maintainer handle}}`, would contribute:
 
 - the API proposal and implementation in `Microsoft.Orleans.Runtime`;
-- the contract tests above;
-- focused advanced-API documentation with the construction-only restriction; and
+- the focused upstream contract tests above;
+- advanced-API documentation which states the ambient authority and unsupported misuse plainly;
+  and
 - review and minimal reproductions for regressions found by Granville's release canary.
 
-The upstream tests should live in dotnet/orleans and run in its ordinary CI, so their continued
-value does not depend on Granville's repository or release cadence. Granville owns its external
-canary, transport, scheduler, activation directory, and user support. I am not asking the Orleans
-team for a Granville SLA, and I cannot offer an SLA on behalf of Orleans; this is an offer to own
-the contribution and respond to its narrow regression surface.
+The upstream tests should live in dotnet/orleans and run in its ordinary CI. Granville owns its
+external canary, transport, scheduler, activation directory, and user support. I am not asking the
+Orleans team for a Granville SLA, and I cannot offer an SLA on behalf of Orleans. Orleans retains
+normal repository governance, including declining or reshaping the proposal.
 
 ## Explicit non-goals
 
-This request does **not** ask Orleans to:
+This question does **not** ask Orleans to:
 
 - support or document Granville's dispatcher, UDP transport, wire format, DI layout, scheduler,
   lifecycle, reconnection, security, or release cadence;
-- bless the composition of `IGrainReferenceRuntime`, `IInvokable`, `GrainReferenceShared`,
-  metadata options, serializer services, or keyed DI as a joint external-runtime SPI;
-- expose `RuntimeContext`, a general ambient-context setter/scope, `ActivationData`, the silo
-  catalog, or scheduler internals;
-- add a generated-proxy activation helper or promise generated constructor/type shapes;
-- preserve interface-proxy, invokable, response, serializer-session, or reference-identity behavior
-  under this helper's contract;
-- provide source, binary, behavioral, trimming, AOT, or wire compatibility beyond the exact
-  helper contract and Orleans' existing public-API policy; or
-- backport the helper to older Orleans releases.
+- bless Granville's invocation/reference/serializer composition as an external-runtime SPI;
+- expose `RuntimeContext`, a general ambient setter/scope, a wrapper for arbitrary
+  `IGrainActivator` implementations, `ActivationData`, the silo catalog, or scheduler internals;
+- authenticate callers or certify that a supplied `IGrainContext` is unpublished or safe;
+- guarantee that constructor code cannot use context services, lifecycle, scheduling, or child
+  work—the opposite is explicitly part of the authority under discussion;
+- add a generated-proxy helper or preserve generated constructor/type shapes;
+- provide compatibility beyond the exact candidate contract and Orleans' existing public-API
+  policy; or
+- backport the operation to older Orleans releases.
 
-There is no transport-specific related-work claim in this revision: the proposed operation is only
-about synchronous grain construction.
+## Appendix: what breaks without the candidate
 
-## Appendix: what breaks without the requested API
-
-| Requested API | What breaks without it | Current fallback |
+| Candidate | What breaks without it | Current fallback |
 |---|---|---|
-| `GrainActivation.CreateInstance(IGrainActivator, IGrainContext)` with the invocation/restoration contract above | An external activation owner cannot construct an ordinary parameterless `Grain` with its context using public APIs alone. It must impose a special constructor convention or construct a grain whose base context is absent. | Granville keeps its startup-checked `RuntimeContext` accessor and per-release canary. No proxy, serializer, transport, or scheduler API depends on this request. |
+| `DefaultGrainActivator.CreateInstanceWithAmbientContext(IGrainContext)` with the checks and calling-thread restoration above | An external activation owner cannot construct an unchanged ordinary parameterless `Grain` with its context using public APIs alone. This is a compatibility gap for shared grain classes, not a failure of Granville's transport. | Granville keeps its startup-checked accessor and per-release canary, or adopts the explicit constructor convention demonstrated in the linked sample. |
 
-Would this construction-only operation be an acceptable public boundary? If not, I will continue
-using the local accessor bridge; I would still appreciate guidance on whether there is a safer
-existing public construction path I have missed.
+Is the default-activator-only operation an acceptable trusted-infrastructure boundary despite the
+constructor-time ambient authority stated above, or is “no public API; keep the bridge or change
+constructors” the preferred answer? I would also appreciate guidance on any safer existing public
+construction path I have missed.

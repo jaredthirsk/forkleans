@@ -210,3 +210,148 @@ to maintain its support boundary.
 
 Until then, the responsible first-time-maintainer answer remains: keep the startup-checked local
 accessor bridge and canary; do not add `GrainActivation.CreateInstance` to Orleans.
+
+---
+
+## Stage 5 dispositions (2026-07-13)
+
+The Stage 4 review above is preserved verbatim. The final automated revision accepts every finding
+as relevant. It does **not** claim that prose can supply the missing public evidence or make
+constructor-time ambient authority disappear.
+
+The revised draft withdraws `GrainActivation.CreateInstance(IGrainActivator, IGrainContext)`. Its
+preferred candidate, if Orleans wants any public boundary, is now a non-virtual operation on the
+concrete `DefaultGrainActivator`:
+
+```csharp
+DefaultGrainActivator.CreateInstanceWithAmbientContext(IGrainContext context)
+```
+
+This confines the supported activation policy to Orleans' default activator and rejects calls when
+the calling thread already has an ambient context. The draft explicitly says that this is **scope
+reduction, not an authority sandbox**: a configured grain constructor remains arbitrary code and
+can use every facility exposed by the supplied context. “No API; keep the accessor or change grain
+constructors” is presented as an equal—and default—outcome.
+
+### V2-1 — general ambient-context execution scope
+
+**Accepted; the misleading safety claim was removed, and the API boundary was changed.**
+
+The revised draft no longer says that omitting a callback makes construction safe. It uses neither
+an arbitrary callback nor a custom `IGrainActivator`; the candidate invokes only the concrete
+`DefaultGrainActivator` path configured for an `IGrainBase` type. It also proposes an enforceable
+entry check: any non-null current Orleans context causes `InvalidOperationException` before the
+constructor runs, so an active Orleans turn cannot be temporarily replaced and nested calls are
+not supported.
+
+This does not eliminate the review's authority concern. A grain constructor can itself invoke a
+delegate, use services/lifecycle/scheduler members, or start work. Nor can the method authenticate
+the caller or prove that a context passed from another thread is unpublished. The draft now states
+each limitation directly and asks whether Orleans wants that trusted-infrastructure primitive at
+all. No further signature useful to an external owner can both construct an *unchanged* ordinary
+`Grain` and prevent its constructor from running under the context it needs. If that authority is
+unacceptable, the recorded disposition is to add no API—not to disguise the scope again.
+
+**Remaining human decision:** whether the narrower default-activator policy is worth the admitted
+ambient authority. This cannot be settled by another automated prose revision.
+
+### V2-2 — inconsistent async/storage contract
+
+**Accepted; addressed.**
+
+The contradictory promise that “no context remains” for all post-return work is gone. The contract
+now guarantees only restoration on the calling thread. Child-work flow is explicitly unspecified,
+and callers/constructors cannot rely on either flow or non-flow; the storage mechanism may change
+only while preserving the stated calling-thread and concurrent-call behavior.
+
+Re-entry from an Orleans scheduler thread has a defined result: the non-null ambient check rejects
+it before changing state. Nested calls are likewise rejected instead of promising LIFO behavior.
+A live or foreign context smuggled in from another context-free thread cannot be detected through
+the public contract; it is explicitly unsupported and may expose or mutate that context. This is a
+documented limitation of the candidate, not an assurance based on caller intent.
+
+### V2-3 — motivating implementation did not demonstrate the abstraction
+
+**Accepted; deliberately left as an unresolved pre-post implementation gate.**
+
+The draft no longer treats an isolated upstream fixture as consumer proof. Before posting, an
+immutable Granville tag must show the real `SimpleRpcGrainContext` DI path using the exact concrete
+candidate and preserving:
+
+- ordinary implicit-base `Grain` construction;
+- constructor injection and Orleans constructor/facet selection;
+- activation failure and context restoration;
+- lifecycle behavior; and
+- deactivation/disposal.
+
+The draft says to abandon or revise the one-method request if that change needs any second Orleans
+surface. It also removes “completed stock-package migration” as proof of this new candidate and
+requires a separate upstream-only contract proof. Granville has no genuine production
+`Grain<TState>`/persistence case—persistence is deliberately outside its semantics—so the draft
+does not invent one. Instead, the upstream proof must construct a parameterless `Grain<TState>` and
+observe its lifecycle interaction because the proposed default activator does not exclude that
+type. This makes the adjacent support risk testable without falsely calling it Granville evidence.
+
+This pass does not fabricate those artifacts. The method does not exist upstream, and implementing
+and publishing a real adoption branch/package is work outside a documentation-only final revision
+and its approval boundary. Therefore V2-3 remains a posting blocker even though the evidence
+required to close it is now exact.
+
+### V2-4 — necessity remained preference
+
+**Accepted; the trade-off is now concrete, but its value remains for humans to judge.**
+
+The draft compares four outcomes. The public-only fallback for an ordinary `Grain` is specified:
+each RPC grain must add an `IGrainContext`-aware constructor which explicitly calls the protected
+base constructor, and Granville must supply that argument. That loses unchanged sharing of grain
+classes across Orleans and Granville. The draft requires a public migration diff which demonstrates
+the source and activation-factory changes instead of merely calling them inconvenient.
+
+Stateful base-class behavior and other ambient consumers are explicitly included in the upstream
+risk/proof while being excluded from Granville's motivating feature claim. Most importantly, the
+draft now says that—with only one external consumer—the constructor migration may be cheaper than a
+permanent Orleans API. It asks for a maintainer judgment instead of asserting that compatibility
+convenience settles the balance.
+
+The migration sample is still a placeholder, so the concrete evidence portion of V2-4 remains part
+of the pre-post gate.
+
+### V2-5 — public evidence and maintenance credibility
+
+**Accepted; still unresolved and intentionally blocking publication.**
+
+The drafting checklist now additionally requires immutable links for the real activation site,
+the actual-consumer adoption diff, `DefaultGrainActivator` source, and the constructor-fallback
+sample. One matching package/tag/CI run must exercise the binding canary, RPC suite, actual
+activation-adoption cases, and HelloRpc. The public text calls this a *proposed evidence package*,
+not a completed public integration, until those links resolve.
+
+None of those placeholders was replaced in this pass. Publishing packages, tags, CI evidence, an
+upstream proof branch, or a contributor identity requires external state and human authority which
+this prompt expressly does not grant. The final draft therefore remains **not ready to post**.
+
+### V2-6 — honest support boundary
+
+**Accepted; addressed as a risk statement instead of a false confinement claim.**
+
+The old “boundary test” and the assurance that an activator/constructor cannot schedule or invoke
+lifecycle behavior were removed. The revised contract distinguishes only the helper's direct
+steps from arbitrary constructor behavior and says constructor interactions with the full public
+`IGrainContext` are part of the candidate's Orleans support risk. They cannot automatically be
+classified as Granville transport bugs. The upstream proof now includes `Grain<TState>` lifecycle
+interaction as a positive demonstration of that support surface, not a negative “does not invoke
+lifecycle” assertion.
+
+Two boundaries are enforceable: custom activators are excluded by the concrete receiver type, and
+an already-active ambient context is rejected. Context provenance, publication state, and what
+constructor code does are not enforceable; the draft admits that plainly. If those remaining
+preconditions make the support surface unacceptable, its stated outcome is no API.
+
+## Stage 5 outcome
+
+The prose defects in V2-1/V2-2/V2-4/V2-6 have been addressed without pretending the underlying
+trade-off vanished. V2-3 and V2-5 remain real implementation/evidence blockers, and V2-1 retains a
+human API-policy decision about the admitted constructor-time authority. The final automated round
+is complete, but the issue is intentionally **not postable**. Stage 6 should verify these
+dispositions and return any remaining material concern to the human; it must not trigger another
+automated revision.
