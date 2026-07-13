@@ -38,7 +38,7 @@ client.ConnectionStateChanged += (_, e) =>
     // e.ServerId, e.Endpoint, e.PreviousState, e.NewState, e.AttemptNumber, e.Exception
     if (e.NewState == RpcConnectionState.Connected && e.IsReconnection)
     {
-        // Re-register application-level subscriptions here (see below).
+        // Re-subscribe here only if server-side subscription state was lost (see below).
     }
 };
 var state = client.GetConnectionState(serverId);   // or client.GetConnectionStates()
@@ -113,26 +113,34 @@ catch (RpcConnectionLostException)
 }
 ```
 
-## After a reconnect: re-registration is the application's job
+## After a reconnect: observer addresses replay; application state does not
 
-The framework does **not** replay observer registrations, subscription grain calls, or
-async-enumerable streams — the server treats a reconnect as a brand-new connection, and
-application-level subscriptions are opaque to the framework. The
-`Connected` event with `IsReconnection = true` fires exactly once per successful reconnect,
-*after* the handshake and manifest are ready, so grain calls made from the handler are routed
-over the new connection:
+The framework replays what it owns. Every reconnect handshake carries a snapshot of live ids from
+the client's observer object directory. The server validates and binds those ids to the replacement
+connection before acknowledging the handshake. If the server process, activation, and its
+subscription collection survived the transport loss, existing observer references resume receiving
+callbacks without another `Subscribe` call.
+
+The framework cannot infer or replay an opaque application call such as
+`grain.Subscribe(observer)`. If a server restart or activation loss discarded the subscription
+collection, the application must subscribe again. Async-enumerable streams also remain
+application-restarted. The `Connected` event with `IsReconnection = true` fires exactly once per
+successful reconnect after observer address replay, manifest update, and zone refresh are complete,
+so recovery calls made from the handler use the replacement connection:
 
 ```csharp
 client.ConnectionStateChanged += (_, e) =>
 {
     if (e.NewState == RpcConnectionState.Connected && e.IsReconnection)
     {
+        // Required only when the server lost the activation/subscription state.
         _ = Task.Run(() => grain.Subscribe(myObserverRef));  // don't block the handler
     }
 };
 ```
 
-Grain *references* remain valid across a reconnect — no need to re-`GetGrain`.
+Grain references and live observer references remain valid across a reconnect—there is no need to
+recreate either. See [OBSERVERS.md](OBSERVERS.md) for observer delivery and cleanup semantics.
 
 ## Interaction with zone-aware routing
 
@@ -178,6 +186,8 @@ sample code these framework capabilities make deletable.
   peer that rejects the transport connect surfaces a typed connection failure.
 - `ShutdownLatencyProbes.cs` — `StopAsync`/`Dispose` latency while a loop is in backoff or an
   attempt is in flight; `StopAsync` honors an already-cancelled shutdown token.
+- `ObserverTests.cs` — live observer-id replay on a replacement transport while the server
+  activation and application subscription survive, with callbacks resuming without `Subscribe`.
 
 Known gaps (tracked in ROADMAP 1.3b): no test asserts the initial `Connecting` transition,
 contract mismatch on reconnect, that reconnection never engages for initial connects, or

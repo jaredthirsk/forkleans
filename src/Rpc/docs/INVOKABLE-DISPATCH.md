@@ -1,4 +1,4 @@
-# Invokable-Based Method Dispatch (Wire Protocol v2)
+# Invokable-Based Method Dispatch (Introduced in Wire Protocol v2)
 
 As of protocol version 2, Granville RPC ships Orleans' code-generated invokables over the
 wire instead of a hand-computed ordinal method ID. This is the dispatch mechanism Orleans
@@ -38,7 +38,8 @@ All of that machinery — the loaded-assembly scan, the hash fallback, the refle
 argument workaround, the custom framing, the server-side `MethodInfo.Invoke` and
 Task-unwrapping reflection — is gone.
 
-Protocol v2 is not wire-compatible with v1. Client and server must be upgraded together.
+Protocol v2 is not wire-compatible with v1. The current protocol is v3, which retains this dispatch
+format and adds observer messages; client and server must be upgraded together.
 
 ## Contract validation at handshake
 
@@ -46,7 +47,7 @@ The server publishes a deterministic contract hash per grain interface
 (`RpcGrainManifest.InterfaceContractHashes`, computed by `RpcInterfaceContractHasher` from
 the canonicalized method signatures). During handshake acknowledgment the client:
 
-1. rejects a protocol version other than `RpcProtocolVersion.Current` (2), and
+1. rejects a protocol version other than `RpcProtocolVersion.Current` (currently 3), and
 2. compares the server's hash for every interface the client has loaded locally
    (`RpcContractValidator`); any difference fails the connection with an
    `RpcContractMismatchException` naming each mismatched interface and both hashes.
