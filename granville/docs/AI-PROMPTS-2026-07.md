@@ -2544,6 +2544,7 @@ verify and no new issues appear, say so plainly. Save your full findings verbati
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Validation-2 found two new observer lifecycle/reconnect defects (plus one non-discriminating regression test); Stage 5 is required.
 
 ---
 
