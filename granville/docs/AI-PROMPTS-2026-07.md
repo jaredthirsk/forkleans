@@ -1869,6 +1869,7 @@ user-facing doc states what is and isn't Orleans semantics and current limitatio
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** NuGet metadata and non-pushing publication tooling are ready; current alpha docs are curated and stale implementation notes are archived.
 
 ---
 
