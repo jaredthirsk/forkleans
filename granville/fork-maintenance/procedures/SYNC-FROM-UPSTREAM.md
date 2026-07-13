@@ -1,13 +1,20 @@
 # Orleans Fork Upstream Sync Procedures
 
+> **Legacy fork pipeline only.** Granville RPC exited the rebuilt Orleans fork in WP2.1b. For
+> `src/Rpc/` release updates, do **not** follow this source-merge procedure or add an upstream
+> remote. Use the stock-package workflow in
+> [ORLEANS-RELEASE-SYNC-CHECKLIST.md](../../docs/ORLEANS-RELEASE-SYNC-CHECKLIST.md) and
+> `granville/scripts/sync-upstream.ps1`. The remaining content is retained only for the optional
+> `UseGranvilleOrleans=true` fork flavor until that pipeline is retired.
+
 This document provides comprehensive procedures for syncing the Granville Orleans fork with upstream Microsoft Orleans releases.
 
 ## Current Status
 
-- **Current Orleans Base Version**: 9.1.2
-- **Current Granville Revision**: 81
-- **Current Full Version**: 9.1.2.81
-- **Target Orleans Version**: 9.2.0
+- **Legacy fork source base**: 9.1.2
+- **Current stock RPC dependency**: 10.2.1
+- **Current Granville RPC line**: 10.2.1.1
+- **Target fork source version**: none scheduled
 - **Repository**: [Microsoft Orleans](https://github.com/dotnet/orleans)
 
 ## Overview
