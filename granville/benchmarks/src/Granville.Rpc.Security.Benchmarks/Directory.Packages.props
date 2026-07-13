@@ -1,0 +1,9 @@
+<Project>
+  <!-- BenchmarkDotNet generates a child project under bin/. Keep that project on the same
+       stock Orleans dependency graph as the benchmark and the referenced RPC projects. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../../../Directory.Packages.props" />
+  <Import Project="$(MSBuildThisFileDirectory)../../../../granville/Granville.Rpc.Dependencies.props" />
+  <PropertyGroup>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+</Project>
