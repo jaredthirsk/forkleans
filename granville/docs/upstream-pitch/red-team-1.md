@@ -252,3 +252,150 @@ narrowing first:
 
 Until then the responsible maintainer answer is: **continue using the local `UnsafeAccessor` bridge
 and its canary; do not make this internal execution pipeline a public Orleans commitment.**
+
+---
+
+## Stage 3 dispositions (2026-07-13)
+
+The Stage 2 findings above are preserved as the review of the original draft. All objections were
+accepted as relevant to this audience; none was dismissed as off-base. The revised
+`DRAFT-ISSUE.md` is intentionally a different and much narrower proposal. It remains a local draft
+and is explicitly gated from posting until its public-evidence placeholders resolve.
+
+### Disposition 1 — the request was not small or bounded
+
+**Accepted; addressed by removing scope.** The revised draft no longer asks Orleans to support the
+interaction of the original fifteen-plus public types, to “bless” an invocation/reference pipeline,
+or to accept two new helpers. It asks for one operation:
+`GrainActivation.CreateInstance(IGrainActivator, IGrainContext)`.
+
+The draft now:
+
+1. assigns the proposed API to `Orleans.Runtime.dll` / `Microsoft.Orleans.Runtime`;
+2. limits supported callers to infrastructure performing unpublished activation construction;
+3. specifies null handling, exact invocation count, same-thread synchronous behavior, exception
+   propagation, nesting, restoration, concurrency, lifetime, and the exact compatibility invariant;
+4. says explicitly that storage mechanism, wire behavior, code generation, reference activation,
+   serializer behavior, DI composition, scheduling, and activation publication are outside the
+   contract;
+5. makes an upstream-only proof a hard pre-post gate and lists the contract-test matrix; and
+6. acknowledges Granville as the only demonstrated external consumer and accepts “keep the local
+   bridge” as a reasonable maintainer decision.
+
+This disposes the four “what I would ask” items directly: the asks are split by deleting the proxy
+ask, the remaining contract is concrete, the proof is required before posting, and no independent
+consumer is implied.
+
+### Disposition 2 — the ambient-context API was dangerous and under-specified
+
+**Accepted; addressed by replacing the API.** The public `Enter`/`Scope` proposal was removed. The
+replacement does not expose `RuntimeContext`, a setter, an arbitrary callback, a disposable token,
+or an awaitable scope. Orleans would install and restore context internally only around one
+synchronous `IGrainActivator.CreateInstance` call.
+
+The revised contract answers the specific safety questions:
+
+- the supported use is construction of an unpublished activation; it does not claim a host-level
+  authorization check which the signature could not enforce;
+- storage and flow are explicitly not public behavior;
+- awaits and escaping child work are outside the guarantee, and no context remains after the
+  synchronous callback returns;
+- context lifecycle validity and concurrent reuse remain the activation owner's responsibility;
+- there is no public disposal operation to double-dispose or reorder;
+- nesting is LIFO; exceptions restore then propagate; concurrent test threads remain isolated; and
+- lifecycle, scheduling, attachment, publication, and disposal are expressly not performed.
+
+The draft also compares four alternatives and explains why the construction wrapper is preferred
+over a general scope, changing only `DefaultGrainActivator`, delegating context management to every
+activator, or imposing a special user-grain constructor.
+
+### Disposition 3 — proxy activation hid a code-generation promise
+
+**Accepted; addressed by deleting the ask and every supporting claim.** The revised draft requests
+no generated-proxy factory, does not accept a proxy `Type`, makes no generic/interface/observer/system
+target promises, and makes no trimming or NativeAOT argument about `DynamicMethod`. Generated proxy
+construction and constructor/type shapes are explicit non-goals. Granville's local proxy
+construction remains Granville's responsibility and cannot expand this helper's contract.
+
+### Disposition 4 — the support burden was not bounded
+
+**Accepted; addressed for the one-helper scope.** The revised draft names:
+
+- the owning assembly/package and supported caller;
+- seven upstream contract tests, run on every TFM Orleans CI already covers;
+- the three adjacent areas whose changes must keep those tests green: ambient-context handling,
+  `IGrainActivator` invocation, and activation construction;
+- the broad areas those tests do not protect: code generation, references, serialization,
+  networking, and scheduling;
+- the exact behavioral compatibility promise, with Orleans' existing public-API policy governing
+  the signature and no invented major-version policy;
+- a possible established Orleans experimental-API convention as the only incubation option—if no
+  such convention exists, the draft prefers no API over a bespoke weak tier; and
+- contribution, review, minimal-reproduction, external-canary, and support ownership. Orleans
+  retains repository governance and is not asked for a Granville SLA.
+
+The broad matrix requested in Stage 2 is no longer relevant: generics, interface version skew,
+observers, one-way calls, async enumerables, serializer responses, keyed coexistence, trimming, and
+NativeAOT are outside this construction helper's contract rather than untested promises.
+
+### Disposition 5 — scope creep was not preempted
+
+**Accepted; addressed by making the accessor bridge the primary operational plan.** The revised
+opening says this is not an alternate-dispatcher SPI, the non-goals explicitly exclude every
+adjacent seam named by the review, and the one-row breakage appendix maps only ordinary grain
+construction. If maintainers decline, Granville keeps its startup-checked accessor and per-release
+canary. The draft no longer uses the broader execution pipeline as an argument for upstream
+support.
+
+### Disposition 6 — maintenance credibility was absent
+
+**Accepted; structurally addressed, with evidence still a posting gate.** The revised drafting notes
+forbid posting until all of these are public and immutable:
+
+- a resolving prerelease package and matching source tag;
+- fork-exit inventory, HelloRpc, semantic-differences documentation, and the precise workaround in
+  that tag;
+- a green CI run for the tag covering the binding canary, RPC tests, and HelloRpc; and
+- an upstream-style proof which imports no Granville transport, DI, or scheduler code.
+
+The public-facing draft links those artifacts, names `{{maintainer handle}}` as owner, states what
+that owner will contribute and review, and avoids an Orleans or Granville SLA claim. Until the
+placeholders resolve, the original “not ready to post” conclusion still applies. This is an explicit
+unresolved evidence gate, not an unsupported credibility assertion.
+
+### Disposition 7 — factual-grounding audit
+
+Each audited claim from the original table has an explicit outcome:
+
+| Original audited claim | Stage 3 disposition |
+|---|---|
+| Generated `IInvokable` can be serialized/targeted/invoked. | Removed from the justification. The revised non-goals deny any invokable compatibility request. |
+| The path avoids every internal messaging/placement dependency. | Removed; no negative claim about the full dispatcher pipeline remains. |
+| Granville rebuilt solely for IVT and completed both stock-version integrations. | Removed. The revised evidence is tied to a matching public package/tag/CI run before posting. |
+| Roughly 80% was copied composition and only two unsupported remainders remain. | Removed. The draft makes only the narrower RuntimeContext construction claim, gated on the immutable inventory and workaround links. |
+| The old inventory disappeared and public serializer services suffice. | Removed; serializer behavior is an explicit non-goal. |
+| The original public type groups are suitable to bless jointly. | Rejected by scope reduction; the draft explicitly says it is not asking for that guarantee. |
+| No proxy activation path exists and Granville duplicates DynamicMethod. | Removed from the proposal; proxy construction is an explicit non-goal. |
+| A general public ambient scope is necessary. | Replaced with the construction-only wrapper and a detailed alternative/safety analysis. |
+| Public serializer APIs carry invokables and responses. | Removed; no serialization claim supports the request. |
+| The proxy workaround creates AOT/trimming difficulty. | Removed; the draft requests no new trimming or NativeAOT guarantee. |
+| Granville already runs a release canary and will test previews. | Replaced with an immutable green-CI link which is a hard pre-post gate. No preview-testing promise remains. |
+| The SPI may change on normal major-version boundaries. | Removed. The draft defers to Orleans' existing public-API policy and offers only an already-established experimental convention, if one exists. |
+| #10074 is architecturally orthogonal. | Removed. The revised draft makes no transport-related-work claim. |
+
+### Disposition 8 — minimum bar for a revised issue
+
+**Accepted.** Items 1–3 and 6 are now hard pre-post gates or concrete draft sections:
+
+1. package, tag, inventory, and minimal-sample links must resolve and agree;
+2. a green public release-canary run and named owner are required;
+3. the upstream-style proof must use only the one proposed primitive; and
+4. ownership, CI location, regression scope, compatibility, and triage responsibilities are
+   explicit.
+
+Original item 4 is satisfied by removing the proxy proposal instead of trying to rescue it.
+Original item 5 is satisfied by replacing the public context scope with the synchronous
+construction wrapper and its success, nesting, exception, concurrency, null, and boundary tests.
+The revised issue therefore follows the review's closing recommendation: the local accessor/canary
+remains the default, and upstream is asked about one precise affordance rather than the internal
+execution pipeline.

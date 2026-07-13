@@ -2353,6 +2353,7 @@ Do not post anything.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Narrowed the pitch to one construction-only activation helper, made its evidence and support boundaries explicit, and recorded dispositions for every round-one objection.
 
 ---
 
