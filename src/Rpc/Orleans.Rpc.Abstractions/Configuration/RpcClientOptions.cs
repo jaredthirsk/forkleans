@@ -46,6 +46,13 @@ namespace Granville.Rpc.Configuration
         public int RetryDelayMs { get; set; } = 1000;
 
         /// <summary>
+        /// Gets or sets the maximum number of admitted callbacks per observer which can be
+        /// executing or waiting for its ordered dispatch queue. New callbacks are rejected
+        /// loudly when this bound is reached.
+        /// </summary>
+        public int MaxPendingObserverCallbacks { get; set; } = 1024;
+
+        /// <summary>
         /// Gets or sets the server endpoints to connect to.
         /// </summary>
         public List<IPEndPoint> ServerEndpoints { get; set; } = new List<IPEndPoint>();

@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Orleans;
@@ -16,6 +17,7 @@ using Orleans.Serialization.Configuration;
 using Orleans.Serialization.Invocation;
 using Orleans.Serialization.Serializers;
 using Orleans.Serialization.TypeSystem;
+using Orleans.Serialization;
 
 namespace Granville.Rpc.Runtime
 {
@@ -28,15 +30,27 @@ namespace Granville.Rpc.Runtime
     /// </summary>
     internal sealed class RpcServerGrainReferenceRuntime : IGrainReferenceRuntime
     {
+        private readonly ILogger<RpcServerGrainReferenceRuntime> _logger;
         private readonly GrainReferenceActivator _referenceActivator;
         private readonly GrainInterfaceTypeResolver _interfaceTypeResolver;
+        private readonly RpcObserverRegistry _observerRegistry;
+        private readonly Serializer _serializer;
+        private readonly RpcSerializationSessionFactory _sessionFactory;
 
         public RpcServerGrainReferenceRuntime(
+            ILogger<RpcServerGrainReferenceRuntime> logger,
             GrainReferenceActivator referenceActivator,
-            GrainInterfaceTypeResolver interfaceTypeResolver)
+            GrainInterfaceTypeResolver interfaceTypeResolver,
+            RpcObserverRegistry observerRegistry,
+            Serializer serializer,
+            RpcSerializationSessionFactory sessionFactory)
         {
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _referenceActivator = referenceActivator ?? throw new ArgumentNullException(nameof(referenceActivator));
             _interfaceTypeResolver = interfaceTypeResolver ?? throw new ArgumentNullException(nameof(interfaceTypeResolver));
+            _observerRegistry = observerRegistry ?? throw new ArgumentNullException(nameof(observerRegistry));
+            _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
+            _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
         }
 
         public ValueTask<T> InvokeMethodAsync<T>(GrainReference reference, IInvokable request, InvokeMethodOptions options)
@@ -46,7 +60,74 @@ namespace Granville.Rpc.Runtime
             => throw InvocationNotSupported(reference);
 
         public void InvokeMethod(GrainReference reference, IInvokable request, InvokeMethodOptions options)
-            => throw InvocationNotSupported(reference);
+        {
+            try
+            {
+                var interfaceType = request.GetInterfaceType();
+                var method = request.GetMethod();
+                if (!Protocol.RpcObserverId.TryParse(reference.GrainId, out _, out _)
+                    || interfaceType is null
+                    || !typeof(IGrainObserver).IsAssignableFrom(interfaceType)
+                    || method is null
+                    || method.ReturnType != typeof(void))
+                {
+                    throw InvocationNotSupported(reference);
+                }
+
+                var payload = _sessionFactory.SerializeWithIsolatedSession<object>(_serializer, request);
+                var observerRequest = new Protocol.RpcObserverRequest
+                {
+                    ObserverId = reference.GrainId,
+                    InterfaceType = reference.InterfaceType,
+                    InvokablePayload = payload
+                };
+
+                if (!_observerRegistry.TryGetConnection(reference.GrainId, out var connection))
+                {
+                    _logger.LogWarning(
+                        "Dropping observer callback {Interface}.{Method} for unregistered or disconnected target {ObserverId}",
+                        interfaceType.FullName,
+                        method.Name,
+                        reference.GrainId);
+                    return;
+                }
+
+                var deliveryMode = RpcDeliveryModeResolver.Resolve(method);
+                Task send;
+                try
+                {
+                    send = connection!.SendObserverAsync(observerRequest, deliveryMode);
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogError(exception, "Failed to initiate observer callback send to {ObserverId}", reference.GrainId);
+                    return;
+                }
+
+                _ = ObserveSendAsync(send, reference.GrainId, interfaceType.FullName ?? interfaceType.Name, method.Name);
+            }
+            finally
+            {
+                request.Dispose();
+            }
+        }
+
+        private async Task ObserveSendAsync(Task send, GrainId observerId, string interfaceName, string methodName)
+        {
+            try
+            {
+                await send.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(
+                    exception,
+                    "Observer callback send {Interface}.{Method} to {ObserverId} failed",
+                    interfaceName,
+                    methodName,
+                    observerId);
+            }
+        }
 
         public object Cast(IAddressable grain, Type interfaceType)
         {

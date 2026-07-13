@@ -6,48 +6,58 @@ namespace Granville.Rpc.Protocol
     public enum RpcMessageType
     {
         /// <summary>
-        /// Handshake message for establishing connections.
+        /// Request message for invoking a grain method.
         /// </summary>
-        Handshake = 1,
+        Request = 1,
 
         /// <summary>
-        /// Request message for invoking methods.
+        /// Response message containing a grain result.
         /// </summary>
-        Request = 2,
-
-        /// <summary>
-        /// Response message containing method results.
-        /// </summary>
-        Response = 3,
+        Response = 2,
 
         /// <summary>
         /// Heartbeat message for connection health checks.
         /// </summary>
-        Heartbeat = 4,
+        Heartbeat = 3,
 
         /// <summary>
-        /// Error message for protocol-level errors.
+        /// Handshake message for establishing a connection.
         /// </summary>
-        Error = 5,
+        Handshake = 4,
 
         /// <summary>
-        /// Handshake acknowledgment from server.
+        /// Handshake acknowledgment from the server.
         /// </summary>
-        HandshakeAck = 6,
+        HandshakeAck = 5,
 
         /// <summary>
-        /// Request to start an IAsyncEnumerable stream.
+        /// Reserved for the retired async-enumerable start message.
         /// </summary>
-        AsyncEnumerableRequest = 7,
+        ReservedAsyncEnumerableRequest = 6,
 
         /// <summary>
-        /// Item from an IAsyncEnumerable stream.
+        /// Reserved for the retired async-enumerable item message.
         /// </summary>
-        AsyncEnumerableItem = 8,
+        ReservedAsyncEnumerableItem = 7,
 
         /// <summary>
-        /// Request to cancel an IAsyncEnumerable operation.
+        /// Reserved for the retired async-enumerable cancellation message.
         /// </summary>
-        AsyncEnumerableCancel = 9
+        ReservedAsyncEnumerableCancel = 8,
+
+        /// <summary>
+        /// Observer registration control message.
+        /// </summary>
+        ObserverRegistration = 9,
+
+        /// <summary>
+        /// Server-to-client observer invocation.
+        /// </summary>
+        ObserverRequest = 10,
+
+        /// <summary>
+        /// Client rejection of an observer invocation.
+        /// </summary>
+        ObserverRejection = 11
     }
 }

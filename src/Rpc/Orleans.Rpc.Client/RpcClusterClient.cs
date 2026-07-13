@@ -170,16 +170,12 @@ namespace Granville.Rpc
         /// <inheritdoc />
         public TGrainObserverInterface CreateObjectReference<TGrainObserverInterface>(IGrainObserver obj)
             where TGrainObserverInterface : IGrainObserver
-        {
-            throw new NotSupportedException("Grain observers are not supported in RPC mode");
-        }
+            => _runtimeClient.GrainFactory.CreateObjectReference<TGrainObserverInterface>(obj);
 
         /// <inheritdoc />
         public void DeleteObjectReference<TGrainObserverInterface>(IGrainObserver obj)
             where TGrainObserverInterface : IGrainObserver
-        {
-            throw new NotSupportedException("Grain observers are not supported in RPC mode");
-        }
+            => _runtimeClient.GrainFactory.DeleteObjectReference<TGrainObserverInterface>(obj);
 
         /// <inheritdoc />
         public async Task WaitForManifestAsync(TimeSpan timeout = default)

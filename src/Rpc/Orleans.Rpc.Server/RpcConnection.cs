@@ -47,8 +47,11 @@ namespace Granville.Rpc
         private readonly RpcSerializationSessionFactory _sessionFactory;
         private readonly IRpcAuthorizationFilter? _authorizationFilter;
         private readonly IConnectionUserAccessor? _connectionUserAccessor;
+        private readonly RpcObserverRegistry _observerRegistry;
+        private string? _clientId;
 
         private int _disposed;
+        private volatile bool _observerCallbacksEnabled;
 
         public RpcConnection(
             string connectionId,
@@ -57,6 +60,7 @@ namespace Granville.Rpc
             RpcCatalog catalog,
             Serializer serializer,
             RpcSerializationSessionFactory sessionFactory,
+            RpcObserverRegistry observerRegistry,
             ILogger<RpcConnection> logger,
             IRpcAuthorizationFilter? authorizationFilter = null,
             IConnectionUserAccessor? connectionUserAccessor = null)
@@ -67,6 +71,7 @@ namespace Granville.Rpc
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
             _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
+            _observerRegistry = observerRegistry ?? throw new ArgumentNullException(nameof(observerRegistry));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _authorizationFilter = authorizationFilter;
             _connectionUserAccessor = connectionUserAccessor;
@@ -82,6 +87,20 @@ namespace Granville.Rpc
         /// Gets the remote endpoint.
         /// </summary>
         public IPEndPoint RemoteEndPoint => _remoteEndPoint;
+
+        /// <summary>
+        /// Gets the validated identity from this connection's protocol-v3 handshake.
+        /// </summary>
+        public string? ClientId => _clientId;
+
+        public void BindClient(string clientId)
+        {
+            Protocol.RpcObserverId.ValidateClientId(clientId);
+            _clientId = clientId;
+            _observerCallbacksEnabled = false;
+        }
+
+        public void EnableObserverCallbacks() => _observerCallbacksEnabled = true;
 
         /// <summary>
         /// Processes an incoming RPC request message by deserializing the Orleans generated
@@ -109,6 +128,7 @@ namespace Granville.Rpc
             try
             {
                 invokable = DeserializeInvokable(request);
+                RegisterObserverArguments(invokable);
                 // Resolved mode is used only for the success-path response; every failure
                 // response (authorization denial, transport-level error) is hard-coded to
                 // ReliableOrdered below so the client reliably learns about the failure.
@@ -212,6 +232,28 @@ namespace Granville.Rpc
             return invokable;
         }
 
+        private void RegisterObserverArguments(IInvokable invokable)
+        {
+            var clientId = _clientId
+                ?? throw new InvalidOperationException($"Connection {_connectionId} has no validated client identity.");
+
+            for (var index = 0; index < invokable.GetArgumentCount(); index++)
+            {
+                if (invokable.GetArgument(index) is not IGrainObserver observer)
+                {
+                    continue;
+                }
+
+                if (observer is not GrainReference reference)
+                {
+                    throw new InvalidOperationException(
+                        $"Observer argument {index} on {invokable.GetInterfaceName()}.{invokable.GetMethodName()} is not a grain reference.");
+                }
+
+                _observerRegistry.Register(reference.GrainId, this, clientId);
+            }
+        }
+
         /// <summary>
         /// Sends a response message to the remote endpoint using the given delivery mode.
         /// </summary>
@@ -233,6 +275,27 @@ namespace Granville.Rpc
                 _logger.LogError(ex, "Failed to send response {MessageId}", response.MessageId);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Sends a one-way observer invocation to this connection.
+        /// </summary>
+        public Task SendObserverAsync(Protocol.RpcObserverRequest request, RpcDeliveryMode deliveryMode)
+        {
+            if (_disposed != 0)
+            {
+                throw new ObjectDisposedException(nameof(RpcConnection));
+            }
+
+            if (!_observerCallbacksEnabled)
+            {
+                throw new InvalidOperationException(
+                    $"Observer callbacks are not enabled on connection {_connectionId} until its handshake acknowledgment is sent.");
+            }
+
+            var serializer = _catalog.ServiceProvider.GetRequiredService<Protocol.RpcMessageSerializer>();
+            var data = serializer.SerializeMessage(request);
+            return _transport.SendToConnectionAsync(_connectionId, data, deliveryMode, CancellationToken.None);
         }
 
         /// <summary>
@@ -314,6 +377,7 @@ namespace Granville.Rpc
             {
                 _cancellationTokenSource?.Cancel();
                 _cancellationTokenSource?.Dispose();
+                _observerRegistry.RemoveConnection(this);
             }
         }
     }

@@ -86,6 +86,9 @@ namespace Granville.Rpc.Protocol
                     3 => _serializer.Deserialize<RpcHeartbeat>(messageData),
                     4 => _serializer.Deserialize<RpcHandshake>(messageData),
                     5 => _serializer.Deserialize<RpcHandshakeAck>(messageData),
+                    9 => _serializer.Deserialize<RpcObserverRegistration>(messageData),
+                    10 => _serializer.Deserialize<RpcObserverRequest>(messageData),
+                    11 => _serializer.Deserialize<RpcObserverRejection>(messageData),
                     _ => throw new NotSupportedException($"Unknown message type: {messageType}")
                 };
             }
@@ -106,6 +109,9 @@ namespace Granville.Rpc.Protocol
                 RpcHandshake => 4,
                 RpcHandshakeAck => 5,
                 // 6-8 reserved (retired push-based async-enumerable messages)
+                RpcObserverRegistration => 9,
+                RpcObserverRequest => 10,
+                RpcObserverRejection => 11,
                 _ => throw new NotSupportedException($"Unknown message type: {message.GetType()}")
             };
         }

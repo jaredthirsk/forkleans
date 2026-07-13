@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime;
@@ -23,6 +24,17 @@ namespace Granville.Rpc.Hosting
 
         public void ValidateConfiguration()
         {
+            try
+            {
+                Protocol.RpcObserverId.ValidateClientId(_options.ClientId);
+            }
+            catch (ArgumentException exception)
+            {
+                throw new OrleansConfigurationException(
+                    $"{nameof(RpcClientOptions)}.{nameof(RpcClientOptions.ClientId)} is invalid: {exception.Message}",
+                    exception);
+            }
+
             if (_options.ConnectionTimeoutMs <= 0)
             {
                 throw new OrleansConfigurationException(
@@ -45,6 +57,12 @@ namespace Granville.Rpc.Hosting
             {
                 throw new OrleansConfigurationException(
                     $"{nameof(RpcClientOptions)}.{nameof(RpcClientOptions.RetryDelayMs)} must be 0 or greater; got {_options.RetryDelayMs}.");
+            }
+
+            if (_options.MaxPendingObserverCallbacks <= 0)
+            {
+                throw new OrleansConfigurationException(
+                    $"{nameof(RpcClientOptions)}.{nameof(RpcClientOptions.MaxPendingObserverCallbacks)} must be greater than 0; got {_options.MaxPendingObserverCallbacks}.");
             }
 
             ValidateReconnection(_options.Reconnection);

@@ -12,10 +12,10 @@ namespace Granville.Rpc.Protocol
     public static class RpcProtocolVersion
     {
         /// <summary>
-        /// The current protocol version. Version 2 carries serialized Orleans invokables
-        /// as the request payload; it is not wire-compatible with version 1 (ordinal method IDs).
+        /// The current protocol version. Version 3 adds observer address registration and
+        /// server-to-client invokable dispatch to version 2's client-to-server invokables.
         /// </summary>
-        public const int Current = 2;
+        public const int Current = 3;
     }
 
     /// <summary>
@@ -143,6 +143,76 @@ namespace Granville.Rpc.Protocol
         /// </summary>
         [Id(4)]
         public string[] Features { get; set; } = Array.Empty<string>();
+
+        /// <summary>
+        /// Snapshot of live client observer ids. The server binds these registrations to this
+        /// connection before acknowledging the handshake, including on reconnect.
+        /// </summary>
+        [Id(5)]
+        public GrainId[] ObserverIds { get; set; } = Array.Empty<GrainId>();
+    }
+
+    /// <summary>
+    /// Adds or removes observer registrations on an already-handshaken connection.
+    /// </summary>
+    [GenerateSerializer]
+    public sealed class RpcObserverRegistration : RpcMessage
+    {
+        /// <summary>
+        /// Observer ids affected by this control message.
+        /// </summary>
+        [Id(2)]
+        public GrainId[] ObserverIds { get; set; } = Array.Empty<GrainId>();
+
+        /// <summary>
+        /// Whether the ids are being removed instead of added.
+        /// </summary>
+        [Id(3)]
+        public bool Remove { get; set; }
+    }
+
+    /// <summary>
+    /// A one-way server-to-client observer invocation.
+    /// </summary>
+    [GenerateSerializer]
+    public sealed class RpcObserverRequest : RpcMessage
+    {
+        /// <summary>
+        /// Exact client object id to invoke.
+        /// </summary>
+        [Id(2)]
+        public GrainId ObserverId { get; set; }
+
+        /// <summary>
+        /// Registered observer interface expected by the sender.
+        /// </summary>
+        [Id(3)]
+        public GrainInterfaceType InterfaceType { get; set; }
+
+        /// <summary>
+        /// Serialized Orleans generated one-way invokable.
+        /// </summary>
+        [Id(4)]
+        public byte[] InvokablePayload { get; set; } = Array.Empty<byte>();
+    }
+
+    /// <summary>
+    /// A client diagnostic rejecting an invalid or overloaded observer invocation.
+    /// </summary>
+    [GenerateSerializer]
+    public sealed class RpcObserverRejection : RpcMessage
+    {
+        /// <summary>
+        /// Observer id which was rejected.
+        /// </summary>
+        [Id(2)]
+        public GrainId ObserverId { get; set; }
+
+        /// <summary>
+        /// Human-readable rejection reason for diagnostics.
+        /// </summary>
+        [Id(3)]
+        public string Reason { get; set; } = string.Empty;
     }
 
     /// <summary>

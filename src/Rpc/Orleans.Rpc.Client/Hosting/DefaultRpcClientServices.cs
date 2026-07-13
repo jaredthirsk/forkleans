@@ -14,6 +14,7 @@ using Granville.Rpc.Transport;
 using Orleans.Serialization;
 using Orleans.Serialization.Codecs;
 using Orleans.Serialization.Configuration;
+using Orleans.Serialization.Serializers;
 using System;
 using System.Linq;
 
@@ -66,10 +67,19 @@ namespace Granville.Rpc.Hosting
             // Grain factory and references: RpcGrainFactory is a public-API IGrainFactory
             // implementation over the RPC-owned (keyed "rpc") GrainReferenceActivator + the
             // keyed ("rpc") resolvers.
-            services.TryAddSingleton<RpcGrainFactory>(sp => new RpcGrainFactory(
-                sp.GetRequiredKeyedService<GrainReferenceActivator>("rpc"),
-                sp.GetRequiredService<GrainInterfaceTypeResolver>(),
-                sp.GetRequiredKeyedService<GrainInterfaceTypeToGrainTypeResolver>("rpc")));
+            services.TryAddSingleton<RpcObserverDirectory>();
+            services.TryAddSingleton<RpcGrainFactory>(sp =>
+            {
+                var observerDirectory = sp.GetRequiredService<RpcObserverDirectory>();
+                var runtimeClient = sp.GetRequiredService<OutsideRpcClient>();
+                runtimeClient.AttachObserverDirectory(observerDirectory);
+                return new RpcGrainFactory(
+                    sp.GetRequiredKeyedService<GrainReferenceActivator>("rpc"),
+                    sp.GetRequiredService<GrainInterfaceTypeResolver>(),
+                    sp.GetRequiredKeyedService<GrainInterfaceTypeToGrainTypeResolver>("rpc"),
+                    observerDirectory,
+                    runtimeClient);
+            });
 
             // RPC-owned Orleans services are keyed by default. The explicit standalone API adds
             // compatibility aliases only when an application intentionally has no Orleans host.
@@ -148,6 +158,16 @@ namespace Granville.Rpc.Hosting
                 }
 
             });
+
+            // This provider must precede Orleans' broad IAddressable provider regardless of
+            // whether RPC or Orleans was registered first. The specialized codec itself is
+            // context-aware: isolated RPC payloads bind through keyed "rpc" services, while
+            // normal Orleans serialization binds through the unkeyed Orleans grain factory.
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(ISpecializableCodec)
+                && descriptor.ImplementationType == typeof(Granville.Rpc.Serialization.RpcObserverReferenceCodecProvider)))
+            {
+                services.Insert(0, ServiceDescriptor.Singleton<ISpecializableCodec, Granville.Rpc.Serialization.RpcObserverReferenceCodecProvider>());
+            }
 
             // GrainCancellationToken is explicitly unsupported over RPC (use CancellationToken):
             // override Orleans' codec — whose activation needs the internal

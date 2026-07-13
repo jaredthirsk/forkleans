@@ -17,15 +17,21 @@ namespace Granville.Rpc
         private readonly GrainReferenceActivator _referenceActivator;
         private readonly GrainInterfaceTypeResolver _interfaceTypeResolver;
         private readonly GrainInterfaceTypeToGrainTypeResolver _interfaceTypeToGrainTypeResolver;
+        private readonly RpcObserverDirectory _observerDirectory;
+        private readonly OutsideRpcClient _runtimeClient;
 
         public RpcGrainFactory(
             GrainReferenceActivator referenceActivator,
             GrainInterfaceTypeResolver interfaceTypeResolver,
-            GrainInterfaceTypeToGrainTypeResolver interfaceToTypeResolver)
+            GrainInterfaceTypeToGrainTypeResolver interfaceToTypeResolver,
+            RpcObserverDirectory observerDirectory,
+            OutsideRpcClient runtimeClient)
         {
             _referenceActivator = referenceActivator ?? throw new ArgumentNullException(nameof(referenceActivator));
             _interfaceTypeResolver = interfaceTypeResolver ?? throw new ArgumentNullException(nameof(interfaceTypeResolver));
             _interfaceTypeToGrainTypeResolver = interfaceToTypeResolver ?? throw new ArgumentNullException(nameof(interfaceToTypeResolver));
+            _observerDirectory = observerDirectory ?? throw new ArgumentNullException(nameof(observerDirectory));
+            _runtimeClient = runtimeClient ?? throw new ArgumentNullException(nameof(runtimeClient));
         }
 
         /// <inheritdoc />
@@ -59,11 +65,14 @@ namespace Granville.Rpc
 
         /// <inheritdoc />
         public TGrainObserverInterface CreateObjectReference<TGrainObserverInterface>(IGrainObserver obj) where TGrainObserverInterface : IGrainObserver
-            => throw new NotSupportedException("Grain observers are not supported in RPC mode");
+            => _observerDirectory.Create<TGrainObserverInterface>(obj);
 
         /// <inheritdoc />
         public void DeleteObjectReference<TGrainObserverInterface>(IGrainObserver obj) where TGrainObserverInterface : IGrainObserver
-            => throw new NotSupportedException("Grain observers are not supported in RPC mode");
+        {
+            var observerId = _observerDirectory.Delete<TGrainObserverInterface>(obj);
+            _runtimeClient.SendObserverDeregistration(observerId);
+        }
 
         /// <inheritdoc />
         public IGrain GetGrain(Type grainInterfaceType, Guid grainPrimaryKey)

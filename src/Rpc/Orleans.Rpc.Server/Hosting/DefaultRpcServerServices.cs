@@ -17,6 +17,7 @@ using Orleans.Serialization;
 using Orleans.Serialization.Codecs;
 using Orleans.Serialization.Configuration;
 using Orleans.Serialization.TypeSystem;
+using Orleans.Serialization.Serializers;
 using System;
 using System.Net;
 using System.Linq;
@@ -91,9 +92,14 @@ namespace Granville.Rpc.Hosting
             // exactly the RPC provider, and no RPC provider or reference runtime is registered
             // unkeyed — in co-hosted processes the Orleans-owned unkeyed registrations stay
             // Orleans' (the keyed-DI boundary, not registration order, decides ownership).
+            services.TryAddSingleton<RpcObserverRegistry>();
             services.TryAddSingleton<RpcServerGrainReferenceRuntime>(sp => new RpcServerGrainReferenceRuntime(
+                sp.GetRequiredService<ILogger<RpcServerGrainReferenceRuntime>>(),
                 sp.GetRequiredKeyedService<GrainReferenceActivator>("rpc"),
-                sp.GetRequiredService<GrainInterfaceTypeResolver>()));
+                sp.GetRequiredService<GrainInterfaceTypeResolver>(),
+                sp.GetRequiredService<RpcObserverRegistry>(),
+                sp.GetRequiredService<Orleans.Serialization.Serializer>(),
+                sp.GetRequiredService<RpcSerializationSessionFactory>()));
             services.AddKeyedSingleton<IGrainReferenceRuntime>(RpcServiceProviderExtensions.ServiceKey, (sp, key) => sp.GetRequiredService<RpcServerGrainReferenceRuntime>());
             services.TryAddSingleton<RpcServerProxyProvider>();
             services.TryAddSingleton<RpcInterfaceVersionProvider>(sp => new RpcInterfaceVersionProvider(
@@ -162,6 +168,14 @@ namespace Granville.Rpc.Hosting
 
             });
 
+            // See the client registration: first refusal is required for observer interfaces,
+            // and the codec preserves ordinary unkeyed Orleans binding outside RPC scopes.
+            if (!services.Any(descriptor => descriptor.ServiceType == typeof(ISpecializableCodec)
+                && descriptor.ImplementationType == typeof(Granville.Rpc.Serialization.RpcObserverReferenceCodecProvider)))
+            {
+                services.Insert(0, ServiceDescriptor.Singleton<ISpecializableCodec, Granville.Rpc.Serialization.RpcObserverReferenceCodecProvider>());
+            }
+
             // GrainCancellationToken is explicitly unsupported over RPC (use CancellationToken):
             // override Orleans' codec — whose activation needs the internal
             // IGrainCancellationTokenRuntime — with one that throws an actionable error.
@@ -188,6 +202,7 @@ namespace Granville.Rpc.Hosting
                 sp.GetRequiredService<ILoggerFactory>(),
                 sp.GetRequiredKeyedService<IClusterManifestProvider>(RpcServiceProviderExtensions.ServiceKey),
                 sp.GetRequiredKeyedService<GrainInterfaceTypeToGrainTypeResolver>(RpcServiceProviderExtensions.ServiceKey),
+                sp.GetRequiredService<RpcObserverRegistry>(),
                 sp));
             services.AddFromExisting<ILifecycleParticipant<IRpcServerLifecycle>, RpcServer>();
 

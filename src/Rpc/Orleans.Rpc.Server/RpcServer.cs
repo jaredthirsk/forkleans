@@ -39,6 +39,7 @@ namespace Granville.Rpc
         private readonly ILoggerFactory _loggerFactory;
         private readonly IClusterManifestProvider _manifestProvider;
         private readonly GrainInterfaceTypeToGrainTypeResolver _interfaceToGrainResolver;
+        private readonly RpcObserverRegistry _observerRegistry;
         private readonly IServiceProvider _serviceProvider;
         
         private IRpcTransport _transport;
@@ -56,6 +57,7 @@ namespace Granville.Rpc
             ILoggerFactory loggerFactory,
             IClusterManifestProvider manifestProvider,
             GrainInterfaceTypeToGrainTypeResolver interfaceToGrainResolver,
+            RpcObserverRegistry observerRegistry,
             IServiceProvider serviceProvider)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -68,6 +70,7 @@ namespace Granville.Rpc
             _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
             _manifestProvider = manifestProvider ?? throw new ArgumentNullException(nameof(manifestProvider));
             _interfaceToGrainResolver = interfaceToGrainResolver ?? throw new ArgumentNullException(nameof(interfaceToGrainResolver));
+            _observerRegistry = observerRegistry ?? throw new ArgumentNullException(nameof(observerRegistry));
             _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
             
             _logger.LogInformation("RpcServer created, registering with lifecycle");
@@ -164,6 +167,14 @@ namespace Granville.Rpc
                             new KeyValuePair<string, object?>("interface.type", request.InterfaceType.ToString()));
                         await HandleRequest(request, e.RemoteEndPoint, e.ConnectionId);
                         break;
+
+                    case Protocol.RpcObserverRegistration registration:
+                        HandleObserverRegistration(registration, e.RemoteEndPoint, e.ConnectionId);
+                        break;
+
+                    case Protocol.RpcObserverRejection rejection:
+                        HandleObserverRejection(rejection, e.RemoteEndPoint, e.ConnectionId);
+                        break;
                         
                     case Protocol.RpcHeartbeat heartbeat:
                         await HandleHeartbeat(heartbeat, e.RemoteEndPoint, e.ConnectionId);
@@ -218,6 +229,9 @@ namespace Granville.Rpc
 
             if (handshake.ProtocolVersion == Protocol.RpcProtocolVersion.Current)
             {
+                var connection = GetOrCreateConnection(connectionKey, remoteEndpoint);
+                connection.BindClient(handshake.ClientId);
+                _observerRegistry.ReplaceSnapshot(connection, handshake.ClientId, handshake.ObserverIds ?? Array.Empty<GrainId>());
                 _completedHandshakes[connectionKey] = handshake.ProtocolVersion;
             }
 
@@ -257,6 +271,12 @@ namespace Granville.Rpc
                 await _transport.SendAsync(remoteEndpoint, responseData, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
             }
 
+            if (handshake.ProtocolVersion == Protocol.RpcProtocolVersion.Current
+                && _connections.TryGetValue(connectionKey, out var handshakenConnection))
+            {
+                handshakenConnection.EnableObserverCallbacks();
+            }
+
             stopwatch.Stop();
             RpcServerTelemetry.RecordHandshake(true, stopwatch.Elapsed.TotalMilliseconds, handshake.ClientId);
             
@@ -268,6 +288,10 @@ namespace Granville.Rpc
                 // A connection whose handshake failed mid-processing (including a failed ack
                 // send) must stay refused by the pre-handshake request guard.
                 _completedHandshakes.TryRemove(connectionKey, out _);
+                if (_connections.TryGetValue(connectionKey, out var failedConnection))
+                {
+                    _observerRegistry.RemoveConnection(failedConnection);
+                }
                 _logger.LogError(ex, "Error handling handshake from client {ClientId}", handshake.ClientId);
                 RpcServerTelemetry.RecordHandshake(false, stopwatch.Elapsed.TotalMilliseconds, handshake.ClientId, ex.GetType().Name);
                 throw;
@@ -416,6 +440,7 @@ namespace Granville.Rpc
                     _catalog,
                     _serializer,
                     sessionFactory,
+                    _observerRegistry,
                     connectionLogger,
                     authorizationFilter,
                     connectionUserAccessor);
@@ -446,6 +471,68 @@ namespace Granville.Rpc
             }
         }
 
+        private void HandleObserverRegistration(
+            Protocol.RpcObserverRegistration registration,
+            IPEndPoint remoteEndpoint,
+            string connectionId)
+        {
+            var key = connectionId ?? remoteEndpoint.ToString();
+            if (!_completedHandshakes.ContainsKey(key)
+                || !_connections.TryGetValue(key, out var connection)
+                || connection.ClientId is null)
+            {
+                _logger.LogError(
+                    "Rejecting observer registration control {MessageId} from {ConnectionId}: no protocol-v3 handshake is complete",
+                    registration.MessageId,
+                    key);
+                return;
+            }
+
+            foreach (var observerId in registration.ObserverIds ?? Array.Empty<GrainId>())
+            {
+                if (registration.Remove)
+                {
+                    if (!Protocol.RpcObserverId.IsOwnedBy(observerId, connection.ClientId))
+                    {
+                        _logger.LogError(
+                            "Rejecting observer deregistration for {ObserverId}: it is not owned by handshaken client {ClientId}",
+                            observerId,
+                            connection.ClientId);
+                        continue;
+                    }
+
+                    _observerRegistry.Remove(observerId, connection);
+                }
+                else
+                {
+                    _observerRegistry.Register(observerId, connection, connection.ClientId);
+                }
+            }
+        }
+
+        private void HandleObserverRejection(
+            Protocol.RpcObserverRejection rejection,
+            IPEndPoint remoteEndpoint,
+            string connectionId)
+        {
+            var key = connectionId ?? remoteEndpoint.ToString();
+            if (!_completedHandshakes.ContainsKey(key) || !_connections.TryGetValue(key, out var connection))
+            {
+                _logger.LogError(
+                    "Ignoring observer rejection {MessageId} from non-handshaken connection {ConnectionId}",
+                    rejection.MessageId,
+                    key);
+                return;
+            }
+
+            _logger.LogError(
+                "Client {ClientId} rejected observer callback for {ObserverId}: {Reason}",
+                connection.ClientId,
+                rejection.ObserverId,
+                rejection.Reason);
+            _observerRegistry.Remove(rejection.ObserverId, connection);
+        }
+
         private void OnConnectionEstablished(object sender, RpcConnectionEventArgs e)
         {
             using var activity = RpcServerTelemetry.StartActivityIfEnabled(RpcServerTelemetry.ConnectionActivity);
@@ -471,14 +558,17 @@ namespace Granville.Rpc
                 
             RpcServerTelemetry.RecordConnection(false, e.RemoteEndPoint.ToString());
                 
-            // Remove connection from dictionary
-            var connectionId = e.RemoteEndPoint.ToString();
-            _completedHandshakes.TryRemove(e.ConnectionId ?? connectionId, out _);
-            _completedHandshakes.TryRemove(connectionId, out _);
-            if (_connections.TryRemove(connectionId, out var connection))
+            // Remove both the transport id (the primary key) and the endpoint fallback used by
+            // transports which cannot supply an id. Disposal tears down observer ownership.
+            var endpointKey = e.RemoteEndPoint.ToString();
+            var connectionKey = e.ConnectionId ?? endpointKey;
+            _completedHandshakes.TryRemove(connectionKey, out _);
+            _completedHandshakes.TryRemove(endpointKey, out _);
+            if (_connections.TryRemove(connectionKey, out var connection)
+                || _connections.TryRemove(endpointKey, out connection))
             {
                 connection.Dispose();
-                _logger.LogDebug("Removed and disposed connection {ConnectionId}", connectionId);
+                _logger.LogDebug("Removed and disposed connection {ConnectionId}", connectionKey);
             }
         }
     }

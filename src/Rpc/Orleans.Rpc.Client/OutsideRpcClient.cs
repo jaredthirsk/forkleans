@@ -44,6 +44,8 @@ namespace Granville.Rpc
             = new ConcurrentDictionary<string, IRpcTransport>();
         private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _handshakeCompletions
             = new ConcurrentDictionary<string, TaskCompletionSource<bool>>();
+        private readonly ConcurrentDictionary<string, byte> _validatedHandshakes
+            = new ConcurrentDictionary<string, byte>();
         private readonly ConcurrentDictionary<string, ConnectionStateEntry> _connectionStates
             = new ConcurrentDictionary<string, ConnectionStateEntry>();
         // Loss-handling / reconnect-loop tasks per server, retained so StopAsync/Dispose can
@@ -130,6 +132,7 @@ namespace Granville.Rpc
         private Serializer _serializer;
         private SerializerSessionPool _sessionPool;
         private RpcSerializationSessionFactory _sessionFactory;
+        private RpcObserverDirectory _observerDirectory;
         private bool _servicesConsumed = false;
         private readonly object _servicesLock = new object();
 
@@ -314,6 +317,10 @@ namespace Granville.Rpc
 
             try
             {
+                if (_observerDirectory is not null)
+                {
+                    await _observerDirectory.StopAsync().ConfigureAwait(false);
+                }
                 await DisconnectAllAsync();
                 _logger.LogInformation("OutsideRpcClient stopped successfully");
             }
@@ -533,6 +540,7 @@ namespace Granville.Rpc
             var stopwatch = Stopwatch.StartNew();
 
             _logger.LogInformation("Connecting to RPC server {ServerId} at {Endpoint}", serverId, endpoint);
+            _validatedHandshakes.TryRemove(serverId, out _);
 
             RpcClientTelemetry.RecordConnection("attempt", true, 0, serverId);
 
@@ -694,6 +702,8 @@ namespace Granville.Rpc
                     TransitionState(kvp.Key, kvp.Value.Endpoint, RpcConnectionState.Closed);
                 }
 
+                _validatedHandshakes.TryRemove(kvp.Key, out _);
+
                 await _connectionManager.RemoveConnectionAsync(kvp.Key);
 
                 // Dispose the transport for this connection
@@ -752,6 +762,10 @@ namespace Granville.Rpc
                     case Protocol.RpcResponse response:
                         HandleResponse(response);
                         break;
+
+                    case Protocol.RpcObserverRequest observerRequest:
+                        HandleObserverRequest(observerRequest, e.ConnectionId ?? "unknown");
+                        break;
                         
                     case Protocol.RpcHeartbeat heartbeat:
                         _logger.LogDebug("Received heartbeat from server {ServerId}", heartbeat.SourceId);
@@ -787,6 +801,7 @@ namespace Granville.Rpc
             }
             catch (Exception validationError)
             {
+                _validatedHandshakes.TryRemove(serverId, out _);
                 _logger.LogCritical(validationError,
                     "Handshake validation failed for server {ServerId}; closing connection. No requests will be sent.", serverId);
 
@@ -858,6 +873,7 @@ namespace Granville.Rpc
 
             if (_handshakeCompletions.TryGetValue(serverId, out var completedTcs))
             {
+                _validatedHandshakes[serverId] = 0;
                 completedTcs.TrySetResult(true);
             }
         }
@@ -924,7 +940,8 @@ namespace Granville.Rpc
             {
                 ClientId = _clientOptions.ClientId,
                 ProtocolVersion = Protocol.RpcProtocolVersion.Current,
-                Features = new[] { "basic-rpc" }
+                Features = new[] { "basic-rpc", "observers" },
+                ObserverIds = GetObserverDirectory().GetLiveObserverIds()
             };
 
             _logger.LogTrace("RPC Client SendHandshake: Getting message serializer");
@@ -960,6 +977,7 @@ namespace Granville.Rpc
             // transition under the entry lock).
             var serverId = e.ConnectionId;
             var endpoint = e.RemoteEndPoint;
+            _validatedHandshakes.TryRemove(serverId, out _);
             var lossTask = Task.Run(() => HandleConnectionLossAsync(serverId, endpoint));
             // Compose rather than overwrite: a loss reported while a reconnect loop is already
             // running for this server spawns a short no-op handler, which must not displace
@@ -1504,11 +1522,150 @@ namespace Granville.Rpc
         {
             _stopping = true;
             _stoppingCts.Cancel();
+            _observerDirectory?.StopAsync().GetAwaiter().GetResult();
             // Same ordering as StopAsync (usually a no-op after it): let loss handlers unwind
             // before disposing the connection manager they may still be touching.
             WaitForLossHandlingTasksAsync(TimeSpan.FromSeconds(10), CancellationToken.None).GetAwaiter().GetResult();
             DisconnectAllAsync().GetAwaiter().GetResult();
             _connectionManager?.Dispose();
+        }
+
+        internal void SendObserverDeregistration(GrainId observerId)
+        {
+            var registration = new Protocol.RpcObserverRegistration
+            {
+                ObserverIds = new[] { observerId },
+                Remove = true
+            };
+            var data = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>().SerializeMessage(registration);
+
+            foreach (var connection in _connectionManager.GetAllConnections().Values)
+            {
+                if (!_validatedHandshakes.ContainsKey(connection.ServerId))
+                {
+                    continue;
+                }
+
+                _ = ObserveObserverControlSendAsync(
+                    connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None),
+                    "deregistration",
+                    observerId,
+                    connection.ServerId);
+            }
+        }
+
+        private RpcObserverDirectory GetObserverDirectory()
+            => _observerDirectory ??= _serviceProvider.GetRequiredService<RpcObserverDirectory>();
+
+        internal void AttachObserverDirectory(RpcObserverDirectory observerDirectory)
+            => _observerDirectory ??= observerDirectory;
+
+        private void HandleObserverRequest(Protocol.RpcObserverRequest request, string serverId)
+        {
+            IInvokable? invokable = null;
+            string? rejection = null;
+
+            if (!_validatedHandshakes.ContainsKey(serverId))
+            {
+                rejection = $"Observer callback {request.MessageId} arrived before handshake validation for server '{serverId}'.";
+            }
+            else if (!GetObserverDirectory().TryGet(request.ObserverId, out var entry, out rejection))
+            {
+                // The directory supplied the exact rejection reason.
+            }
+            else if (!entry!.InterfaceType.Equals(request.InterfaceType))
+            {
+                rejection = $"Observer callback {request.MessageId} named interface '{request.InterfaceType}', but object {request.ObserverId} is registered as '{entry.InterfaceType}'.";
+            }
+            else
+            {
+                try
+                {
+                    var value = _sessionFactory.DeserializeWithIsolatedSession<object>(_serializer, request.InvokablePayload);
+                    if (value is not IInvokable candidate)
+                    {
+                        rejection = $"Observer callback {request.MessageId} payload is not an Orleans invokable (got {value?.GetType().FullName ?? "null"}).";
+                    }
+                    else
+                    {
+                        invokable = candidate;
+                        var method = invokable.GetMethod();
+                        var invokableInterface = invokable.GetInterfaceType();
+                        if (invokableInterface != entry.ObserverInterface
+                            || !typeof(IGrainObserver).IsAssignableFrom(invokableInterface)
+                            || method is null
+                            || method.ReturnType != typeof(void))
+                        {
+                            rejection = $"Observer callback {request.MessageId} invokable '{invokable.GetType().FullName}' does not exactly match registered void observer interface '{entry.ObserverInterface.FullName}'.";
+                        }
+                        else if (!entry.TryEnqueue(invokable))
+                        {
+                            rejection = $"Observer callback queue for {request.ObserverId} is stopped or full (limit {_clientOptions.MaxPendingObserverCallbacks}).";
+                        }
+                        else
+                        {
+                            // Queue owns and disposes the invokable from here.
+                            invokable = null;
+                        }
+                    }
+                }
+                catch (Exception exception)
+                {
+                    rejection = $"Observer callback {request.MessageId} could not be validated: {exception.Message}";
+                    _logger.LogError(exception, "Failed to deserialize or validate observer callback {MessageId} for {ObserverId}", request.MessageId, request.ObserverId);
+                }
+            }
+
+            invokable?.Dispose();
+            if (rejection is not null)
+            {
+                _logger.LogError(
+                    "Rejecting server-initiated observer callback {MessageId} for {ObserverId}: {Reason}",
+                    request.MessageId,
+                    request.ObserverId,
+                    rejection);
+                SendObserverRejection(serverId, request.ObserverId, rejection);
+            }
+        }
+
+        private void SendObserverRejection(string serverId, GrainId observerId, string reason)
+        {
+            var connection = _connectionManager.GetConnection(serverId);
+            if (connection is null)
+            {
+                return;
+            }
+
+            try
+            {
+                var message = new Protocol.RpcObserverRejection
+                {
+                    ObserverId = observerId,
+                    Reason = reason
+                };
+                var data = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>().SerializeMessage(message);
+                _ = ObserveObserverControlSendAsync(
+                    connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None),
+                    "rejection",
+                    observerId,
+                    serverId);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Failed to initiate observer rejection send for {ObserverId} to {ServerId}", observerId, serverId);
+            }
+        }
+
+        private async Task ObserveObserverControlSendAsync(Task send, string operation, GrainId observerId, string serverId)
+        {
+            try
+            {
+                await send.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Failed to send observer {Operation} for {ObserverId} to {ServerId}", operation, observerId, serverId);
+            }
         }
     }
 }

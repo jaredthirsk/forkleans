@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 using Orleans.Serialization;
 using Orleans.Serialization.Serializers;
@@ -16,6 +17,7 @@ namespace Granville.Rpc
     /// </summary>
     public class RpcSerializationSessionFactory
     {
+        private static readonly AsyncLocal<int> ScopeDepth = new();
         private readonly TypeCodec _typeCodec;
         private readonly WellKnownTypeCollection _wellKnownTypes;
         private readonly CodecProvider _codecProvider;
@@ -47,6 +49,7 @@ namespace Granville.Rpc
         /// </summary>
         public byte[] SerializeWithIsolatedSession<T>(Serializer serializer, T value)
         {
+            using var rpcScope = EnterRpcScope();
             using var session = CreateSession();
             var writer = new ArrayBufferWriter<byte>();
             serializer.Serialize(value, writer, session);
@@ -63,8 +66,38 @@ namespace Granville.Rpc
                 return default!;
             }
 
+            using var rpcScope = EnterRpcScope();
             using var session = CreateSession();
             return serializer.Deserialize<T>(data, session);
+        }
+
+        /// <summary>
+        /// Whether serialization is currently processing an isolated RPC payload. Observer
+        /// codecs use this to select the keyed RPC grain factory without changing normal
+        /// Orleans reference binding in co-hosted processes.
+        /// </summary>
+        internal static bool IsRpcScopeActive => ScopeDepth.Value > 0;
+
+        private static IDisposable EnterRpcScope()
+        {
+            ScopeDepth.Value++;
+            return new SerializationScope();
+        }
+
+        private sealed class SerializationScope : IDisposable
+        {
+            private bool _disposed;
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+                ScopeDepth.Value--;
+            }
         }
     }
 }
