@@ -276,6 +276,51 @@ public sealed class ObserverTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Blocked_Callback_Does_Not_Block_A_Later_Serial_Grain_Turn()
+    {
+        // A callback issued from Notify must be fire-and-forget from the server activation's
+        // perspective. Hold the client callback indefinitely, then make a second request to
+        // the same (non-reentrant) grain: it would deadlock behind Notify if observer delivery
+        // awaited client execution or queue capacity while holding the WP1.5 turn.
+        var (_, client) = await StartClientAsync("observer-turn-deadlock");
+        using var observer = new BlockingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("turn-deadlock");
+        await grain.Subscribe(reference);
+
+        await grain.Notify(1).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(observer.Entered.Wait(TimeSpan.FromSeconds(5)), "The observer callback did not start.");
+
+        // GetSubscriptionCount queues behind Notify in the grain's serial-turn queue. It must
+        // still complete while the callback remains blocked on the client.
+        Assert.Equal(1, await grain.GetSubscriptionCount().WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public void ReRegistration_Replaces_The_Old_Route_And_Stale_Close_Cannot_Remove_It()
+    {
+        // Model a duplicate re-registration during reconnect. The replacement must own the id
+        // atomically before the stale connection's close cleanup runs; otherwise connection
+        // churn either leaks the old reverse-set entry or tears down the newly restored route.
+        var registry = GetServerRegistry();
+        var observerId = RpcObserverId.Create("observer-reconnect-churn");
+        var oldConnection = registry.CreateConnectionProbe();
+        var replacementConnection = registry.CreateConnectionProbe();
+
+        registry.Register(observerId, oldConnection, "observer-reconnect-churn");
+        registry.Register(observerId, replacementConnection, "observer-reconnect-churn");
+        registry.RemoveConnection(oldConnection);
+
+        Assert.True(registry.TryGetConnection(observerId, out var routedConnection));
+        Assert.Same(replacementConnection, routedConnection);
+        Assert.Equal(1, registry.Count);
+
+        registry.RemoveConnection(replacementConnection);
+        Assert.False(registry.IsRegistered(observerId));
+        Assert.Equal(0, registry.Count);
+    }
+
+    [Fact]
     public async Task Callback_Exception_Does_Not_Poison_Observer_Queue()
     {
         var (_, client) = await StartClientAsync("observer-throws");
@@ -619,5 +664,15 @@ public sealed class ObserverTests : IAsyncLifetime
         public Task SendAsync(object connection, RpcObserverRequest request, RpcDeliveryMode deliveryMode)
             => (Task)connection.GetType().GetMethod("SendObserverAsync")!
                 .Invoke(connection, new object[] { request, deliveryMode })!;
+
+        public object CreateConnectionProbe()
+            => System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+                _registryType.Assembly.GetType("Granville.Rpc.RpcConnection", throwOnError: true)!);
+
+        public void Register(GrainId observerId, object connection, string clientId)
+            => _registryType.GetMethod("Register")!.Invoke(_registry, new[] { (object)observerId, connection, clientId });
+
+        public void RemoveConnection(object connection)
+            => _registryType.GetMethod("RemoveConnection")!.Invoke(_registry, new[] { connection });
     }
 }

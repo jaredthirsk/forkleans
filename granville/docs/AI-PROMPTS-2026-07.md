@@ -2489,6 +2489,8 @@ findings verbatim to
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Validation found eight observer security/lifecycle/reconnect defects; added two adversarial tests; RPC 175 passed / 1 skipped and Security 12 passed.
+
 ---
 
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
