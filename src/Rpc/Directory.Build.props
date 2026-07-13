@@ -11,8 +11,12 @@
     <PackageProjectUrl>https://github.com/jaredthirsk/forkleans</PackageProjectUrl>
     <RepositoryUrl>https://github.com/jaredthirsk/forkleans</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <RepositoryBranch>main</RepositoryBranch>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>Granville;RPC;Orleans;UDP;real-time;game-development</PackageTags>
+    <PackageReleaseNotes>Public alpha. Review the differences and limitations documentation before production use.</PackageReleaseNotes>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
   </PropertyGroup>
 
   <ItemGroup>

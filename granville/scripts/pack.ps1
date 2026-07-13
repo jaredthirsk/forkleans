@@ -20,6 +20,9 @@ $PSNativeCommandUseErrorActionPreference = $true
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $expectedAuthors = 'Granville RPC Contributors'
 $expectedProjectUrl = 'https://github.com/jaredthirsk/forkleans'
+$expectedRepositoryUrl = $expectedProjectUrl
+$expectedLicense = 'MIT'
+$requiredTags = @('Granville', 'RPC', 'Orleans')
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path $repoRoot 'Artifacts/Release'
 } elseif (-not [IO.Path]::IsPathRooted($OutputPath)) {
@@ -89,6 +92,22 @@ foreach ($package in $packages) {
         }
         if ([string]$metadata.projectUrl -ne $expectedProjectUrl) {
             throw "$($package.Name) has project URL '$($metadata.projectUrl)', expected '$expectedProjectUrl'."
+        }
+        if ([string]$metadata.repository.url -ne $expectedRepositoryUrl) {
+            throw "$($package.Name) has repository URL '$($metadata.repository.url)', expected '$expectedRepositoryUrl'."
+        }
+        $license = [string]$metadata.license.InnerText
+        if ($license -ne $expectedLicense) {
+            throw "$($package.Name) has license '$license', expected '$expectedLicense'."
+        }
+        if ([string]::IsNullOrWhiteSpace([string]$metadata.description)) {
+            throw "$($package.Name) has no package description."
+        }
+        $packageTags = @([string]$metadata.tags -split '\s+')
+        foreach ($requiredTag in $requiredTags) {
+            if ($packageTags -notcontains $requiredTag) {
+                throw "$($package.Name) is missing required package tag '$requiredTag'."
+            }
         }
         if ([string]$metadata.readme -ne 'README.md' -or $entryNames -cnotcontains 'README.md') {
             throw "$($package.Name) does not declare and contain README.md."
