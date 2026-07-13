@@ -1,8 +1,34 @@
+Fix commits: cb9b99022..cdd862e44
+
 # Validation 1 — Orleans 10 upgrade fast triage
 
 Date: 2026-07-12
 Branch: `orleans-10-upgrade`
 Pin exercised: stock `Microsoft.Orleans.*` 10.2.1
+
+## Fix-pass dispositions (2026-07-13)
+
+- **H1 — fixed.** Independently reproduced before editing: the report's direct server command
+  exited 134 with the stated `SimpleRpcGrainContext.GetTarget` `TypeLoadException`. All four
+  `Granville.Rpc.IntegrationTest*` projects referenced the fork-source `src/Orleans.Sdk` while
+  loading RPC assemblies compiled against stock Orleans 10.2.1. They now use the same conditional
+  stock/fork SDK package references as the passing RPC test graph. `test-rpc.ps1` is now a
+  fail-fast gate: it builds the harness, selects an available UDP port, waits for server readiness,
+  propagates server/client failures, and always cleans up its background job. The client executable
+  now returns nonzero on a failed RPC call. The post-fix client/server run completed `SayHello`,
+  `Echo`, and `GetDetailedGreeting` successfully.
+- **M1 — fixed for the supported test graph; legacy utilities deferred to WP3.3.** Independently
+  confirmed that the sync routine selected only the two `*.Tests.csproj` files. A baseline build of
+  every `test/Rpc` project also confirmed three pre-existing, non-test `Forkleans.*` diagnostics are
+  already broken (`DebugTest` and `SimpleTest` use stale namespaces; `DiagnosticTest` has no entry
+  point). The routine now discovers every project, explicitly excludes only those three legacy
+  manual utilities, builds and package-audits all eight supported projects, runs both xUnit suites,
+  and runs the executable integration harness. The exclusion and reason are documented in the
+  checklist; removal or modernization of the three utilities is tracked in ROADMAP WP3.3.
+- **L1 — fixed.** ROADMAP WP2.2 and the implementation-stage status now record the current
+  **194 passed / 1 skipped** RPC result plus Security **12/12** and the passing executable harness.
+  ROADMAP WP2.3 now records the expanded eight-project test graph and **119** exact Orleans asset
+  entries instead of the earlier 74-entry subset.
 
 ## Verdict
 
