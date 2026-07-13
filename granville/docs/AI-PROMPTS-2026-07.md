@@ -2091,6 +2091,8 @@ full findings verbatim to `granville/docs/reviews/WP4.1-2.md`.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** All four WP4.1-1 dispositions verify cleanly; the fresh soak passed 180/180, 180/180, and 179/179 healthy samples with 35 transitions and zero failure signatures, and `run-tests.sh --simple` passed 9/9.
+
 ---
 
 ## Stage 5 — Fix pass, round 2 (Opus 4.8, 1M context, extended thinking) — only if Stage 4 found real issues
