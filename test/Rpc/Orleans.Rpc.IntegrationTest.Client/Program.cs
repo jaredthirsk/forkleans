@@ -12,7 +12,7 @@ namespace Granville.Rpc.IntegrationTest.Client
 {
     class Program
     {
-        static async Task Main(string[] args)
+        static async Task<int> Main(string[] args)
         {
             var host = args.Length > 0 ? args[0] : "127.0.0.1";
             var port = args.Length > 1 ? int.Parse(args[1]) : 11111;
@@ -76,9 +76,12 @@ namespace Granville.Rpc.IntegrationTest.Client
             {
                 Console.WriteLine($"[CLIENT] Error: {ex.GetType().Name} - {ex.Message}");
                 Console.WriteLine(ex.StackTrace);
+                await clientHost.StopAsync();
+                return 1;
             }
 
             await clientHost.StopAsync();
+            return 0;
         }
     }
 }
