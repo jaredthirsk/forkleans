@@ -743,6 +743,7 @@ public sealed class ObserverTests : IAsyncLifetime
 
         var result = await grain.AwaitEcho(reference, "observer-result").WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal("observer-result", result);
+        GC.KeepAlive(observer);
     }
 
     [Fact]
