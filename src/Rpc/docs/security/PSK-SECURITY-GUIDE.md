@@ -7,13 +7,17 @@ This guide explains how to use the Pre-Shared Key (PSK) security features in Gra
 
 ## Overview
 
-Granville RPC Security provides transport-layer encryption using AES-256-GCM with Pre-Shared Keys. This protects all UDP traffic between clients and servers.
+Granville RPC Security provides transport-layer encryption using AES-256-GCM with Pre-Shared Keys.
+It protects traffic on connections which complete the PSK handshake. The current transport also
+passes through non-PSK traffic when a connection does not begin a valid handshake, so configuring
+`UsePskEncryption()` alone does not guarantee that every UDP packet is encrypted.
 
 **Security Flow**:
 1. Client authenticates via HTTP (gets session key from Orleans grain)
 2. Client connects to ActionServer via UDP
 3. Challenge-response handshake establishes encrypted channel
-4. All subsequent traffic is AES-256-GCM encrypted
+4. Traffic on that established PSK session is AES-256-GCM encrypted; non-PSK connections are
+   currently passed through by the transport decorator
 
 ## Installation
 
@@ -57,9 +61,14 @@ This will log:
 [SECURITY] Transport security is DISABLED. Traffic will be unencrypted. Do NOT use in production or over untrusted networks.
 ```
 
-### Option 2: Production Mode (PSK Encryption)
+### Option 2: PSK Mode (Use an Admission Policy for Production)
 
-For production, use PSK encryption:
+Use PSK encryption for connections which require transport confidentiality:
+
+> **Important:** `UsePskEncryption()` does not reject non-PSK clients. The current decorator marks a
+> connection which does not perform a valid handshake as pass-through and delivers its traffic
+> unencrypted. If an endpoint must be encrypted-only, add a separate application-level admission
+> control; this package does not currently provide that enforcement switch.
 
 **Server-side** (ActionServer):
 
@@ -73,12 +82,9 @@ builder.Host.UseOrleansRpc(rpcBuilder =>
         options.IsServer = true;
         options.PskLookup = async (playerId, cancellationToken) =>
         {
-            // Look up the session key from Orleans grain
-            var grainFactory = builder.Services.BuildServiceProvider()
-                .GetRequiredService<Orleans.IGrainFactory>();
-            var sessionGrain = grainFactory.GetGrain<IPlayerSessionGrain>(playerId);
-            var session = await sessionGrain.GetSessionAsync();
-            return session?.GetSessionKeyBytes();
+            // Resolve the key through an already-initialized, host-owned session store.
+            // Do not build a temporary service provider inside this callback.
+            return await sessionStore.GetSessionKeyBytesAsync(playerId, cancellationToken);
         };
     });
 });
@@ -104,7 +110,13 @@ hostBuilder.UseOrleansRpcClient(rpcBuilder =>
 });
 ```
 
-## Complete Example: Shooter Game Integration
+## Illustrative Integration Pattern: Shooter-style Session and PSK
+
+The following is an illustrative integration pattern, not a copy of the maintained Shooter sample.
+The current sample uses `ClusterSecurityServiceHolder` and `PskLookupWithIdentity` so its lookup can
+also populate the RPC authorization identity; see
+[`Shooter.ActionServer/Program.cs`](../../../../granville/samples/Rpc/Shooter.ActionServer/Program.cs)
+for that wiring. Adapt the session lookup and HTTP layer to the host application's service lifetime.
 
 ### Step 1: Create Session Grain Interface
 
@@ -134,7 +146,17 @@ public record PlayerSession(
     public bool IsExpired => DateTime.UtcNow >= ExpiresAt;
 }
 
-public record CreateSessionRequest(string PlayerName, UserRole Role = UserRole.User);
+public record CreateSessionRequest
+{
+    [Id(0)]
+    public required string PlayerName { get; init; }
+
+    [Id(1)]
+    public UserRole Role { get; init; } = UserRole.Guest;
+
+    [Id(2)]
+    public TimeSpan? SessionDuration { get; init; }
+}
 
 public enum UserRole : byte { Guest = 0, User = 1, Server = 2, Admin = 3 }
 ```
@@ -253,11 +275,8 @@ builder.Host.UseOrleansRpc(rpcBuilder =>
         options.IsServer = true;
         options.PskLookup = async (playerId, ct) =>
         {
-            var grainFactory = builder.Services.BuildServiceProvider()
-                .GetRequiredService<Orleans.IGrainFactory>();
-            var sessionGrain = grainFactory.GetGrain<IPlayerSessionGrain>(playerId);
-            var session = await sessionGrain.GetSessionAsync();
-            return session?.GetSessionKeyBytes();
+            // Use the application's already-built session/security service here.
+            return await sessionStore.GetSessionKeyBytesAsync(playerId, ct);
         };
     });
 
@@ -322,7 +341,7 @@ public async Task<bool> ConnectAsync(string playerName)
 | `PskIdentity` | `string?` | Client only: Player ID sent during handshake |
 | `PskKey` | `byte[]?` | Client only: Pre-shared key bytes (32 bytes recommended) |
 | `PskLookup` | `Func<string, CancellationToken, Task<byte[]?>>?` | Server only: Callback to look up PSK by player ID |
-| `HandshakeTimeout` | `TimeSpan` | Maximum time for handshake (default: 10 seconds) |
+| `HandshakeTimeoutMs` | `int` | Maximum time for handshake in milliseconds (default: 5000) |
 
 ## Security Architecture
 
@@ -341,7 +360,7 @@ Client                              Server
   |                                   | Derive session keys via HKDF
   |<-- ENCRYPTED (ack) --------------|
   |                                   |
-  | Session established, all traffic encrypted
+  | Session established; traffic on this PSK session is encrypted
   |<=== ENCRYPTED DATA ==============|
 ```
 
@@ -411,11 +430,15 @@ builder.Logging.AddFilter("Granville.Rpc.Security", LogLevel.Debug);
 Sessions expire after 4 hours by default. The client should:
 - Check `SessionExpiresAt` before connecting
 - Re-authenticate via HTTP if expired
-- Handle `RpcStatus.Unauthenticated` errors
+- Handle the connection or authorization failure surfaced by the client. The package does not
+  expose an `RpcStatus.Unauthenticated` API; current authorization-denial paths surface an
+  exception whose message includes `Authorization denied`.
 
 ### Security Best Practices
 
-1. **Always use PSK encryption in production** - UseNoSecurity is only for local development
+1. **Use PSK encryption for production connections that require transport confidentiality** -
+   `UseNoSecurity` is only for local development, and PSK configuration alone does not reject
+   non-PSK clients
 2. **Generate cryptographically random keys** - Use `RandomNumberGenerator.GetBytes(32)`
 3. **Use secure key storage** - Don't log session keys, store securely in Orleans grains
 4. **Implement session expiry** - Default 4 hours, configurable per your needs

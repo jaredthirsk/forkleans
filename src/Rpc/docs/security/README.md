@@ -5,15 +5,17 @@ Welcome to the security documentation for Granville RPC. This index helps you fi
 ## Status
 
 **Current Security Level**: PSK transport encryption and optional RPC authorization are implemented;
-rate limiting, input validation, and broader production hardening are not provided by the package.
+rate limiting, input validation, encrypted-only admission, and broader production hardening are not
+provided by the package. PSK encrypts connections which complete the handshake, but the current
+transport also passes through non-PSK traffic on connections which do not start a valid handshake.
 
 | Component | Status | Notes |
 |-----------|--------|-------|
-| Transport Encryption (PSK) | **Implemented** | AES-256-GCM with pre-shared keys |
+| Transport Encryption (PSK) | **Implemented** | AES-256-GCM for sessions which complete the PSK handshake; non-PSK pass-through is still supported |
 | Session key lookup | **Application integration** | The host supplies the PSK lookup callback; session storage is outside this package |
 | HTTP authentication | **Application integration** | The sample can issue identities/session keys; this package does not provide an HTTP endpoint |
 | `UseNoSecurity()` | **Implemented** | For development only |
-| `UsePskEncryption()` | **Implemented** | For production use |
+| `UsePskEncryption()` | **Implemented** | Encrypts successful PSK sessions; does not by itself reject plaintext/non-PSK traffic |
 | Authorization | **Implemented** | Attribute-based policies and custom filters; see the authorization guide and tests |
 | Rate Limiting | Not provided | Use an application or transport-level control |
 | Input Validation | Not provided | Validate application payloads in grain code or filters |
@@ -60,6 +62,11 @@ rpcBuilder.UsePskEncryption(options =>
 });
 ```
 
+`UsePskEncryption()` is not an encrypted-only admission policy: the transport currently passes
+through clients which do not perform a valid PSK handshake. If plaintext or non-PSK clients must be
+rejected, add an application-level admission control around the endpoint; configuring this decorator
+alone does not provide that guarantee.
+
 See [PSK-SECURITY-GUIDE.md](PSK-SECURITY-GUIDE.md) for complete examples.
 
 ---
@@ -77,11 +84,13 @@ In-depth technical documentation and design documents.
 
 ### Key Security Concepts
 
-- **PSK (Pre-Shared Key)**: A host-supplied session key, used to encrypt UDP traffic
+- **PSK (Pre-Shared Key)**: A host-supplied session key, used to encrypt UDP traffic after a
+  connection completes the PSK handshake
 - **Session Grain**: An application-level Orleans grain that can store a player's session and PSK
 - **Transport Decorator**: PSK security wraps the configured LiteNetLib transport; Ruffles is
   currently unsupported and `UseRuffles()` fails fast.
-- **Challenge-Response**: Handshake protocol to establish encrypted channel
+- **Challenge-Response**: Handshake protocol to establish an encrypted channel; it does not prevent
+  the current transport from passing through non-PSK traffic
 
 ---
 
