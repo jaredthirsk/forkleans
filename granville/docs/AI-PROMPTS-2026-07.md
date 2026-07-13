@@ -1301,6 +1301,7 @@ ready for human review before merge. Save your full findings verbatim to
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** All H1/M1/L1 dispositions verify; final canary, src/Rpc build, supported test/Rpc suite, integration harness, and package audit pass, with legacy utilities tracked in WP3.3; ready for human review before merge.
 
 ---
 
