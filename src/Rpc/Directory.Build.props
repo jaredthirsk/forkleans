@@ -7,5 +7,15 @@
     <VersionPrefix>10.2.1</VersionPrefix>
     <GranvilleRevision>2</GranvilleRevision>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$(VersionPrefix).$(GranvilleRevision)</PackageVersion>
+    <Authors>Granville RPC Contributors</Authors>
+    <PackageProjectUrl>https://github.com/jaredthirsk/forkleans</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/jaredthirsk/forkleans</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)PACKAGE-README.md" Pack="true" PackagePath="README.md" />
+  </ItemGroup>
 </Project>

@@ -17,6 +17,8 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$expectedAuthors = 'Granville RPC Contributors'
+$expectedProjectUrl = 'https://github.com/jaredthirsk/forkleans'
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path $repoRoot 'Artifacts/Release'
 } elseif (-not [IO.Path]::IsPathRooted($OutputPath)) {
@@ -75,6 +77,18 @@ foreach ($package in $packages) {
         try { $nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
         if ($nuspec -match 'Granville\.Orleans|granville-shim|-stock') {
             throw "$($package.Name) contains a retired fork dependency or suffix."
+        }
+
+        $nuspecDocument = [xml]$nuspec
+        $metadata = $nuspecDocument.package.metadata
+        if ([string]$metadata.authors -ne $expectedAuthors) {
+            throw "$($package.Name) has authors '$($metadata.authors)', expected '$expectedAuthors'."
+        }
+        if ([string]$metadata.projectUrl -ne $expectedProjectUrl) {
+            throw "$($package.Name) has project URL '$($metadata.projectUrl)', expected '$expectedProjectUrl'."
+        }
+        if ([string]$metadata.readme -ne 'README.md' -or $entryNames -cnotcontains 'README.md') {
+            throw "$($package.Name) does not declare and contain README.md."
         }
     }
     finally {
