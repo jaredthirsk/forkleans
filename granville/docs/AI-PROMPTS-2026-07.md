@@ -2572,6 +2572,7 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Fixed stale physical handshake acknowledgements and added a discriminating weak-target regression; V2-1 is documented for the required human lifecycle-contract decision.
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
 conversation rather than running a third round.**

@@ -1,15 +1,20 @@
+Fix commits: b42e266c0..fd070bd02
+
 # Validation-2 — independent revalidation of add-observer-support (WP1.9)
 
 **Fix range reviewed:** 2cf0ddc8c..39832ad0a (base: dab9d0085).
 
 ## Verdict
 
-**Not ready for closure.** The round-1 fixes materially close F1, F2, F4, F5, F6, and F7, but
-F3 is still incomplete: delete/stop can return in the gap after the final stopped check and before
-IInvokable.Invoke() begins. An independent reconnect pass also found that a delayed handshake ack
-from the superseded physical connection can complete the replacement attempt and re-authorize the
-old connection. Finally, F8's claimed regression test is non-discriminating: the test passes on
-the pre-fix revision, so it does not prove the stated regression.
+**Ready for the requested human lifecycle-spec decision.** V2-2 is fixed with a
+physical-connection-bound handshake attempt and a discriminating delayed-ack regression. V2-3's
+test is now discriminating and proves the original weak-target cleanup delta. V2-1 is disputed as
+a stronger, incompatible interpretation of callback start: the current protected final check is
+the nonblocking lifecycle linearization point, while requiring actual `IInvokable.Invoke()` entry
+before delete/stop can return would require either holding a lock across arbitrary synchronous user
+code or awaiting a schedulable worker. The former reintroduces the fixed shutdown hang; the latter
+can itself wait forever for a paused worker. The human discussion must choose between the present
+nonblocking start-boundary contract and a stronger blocking method-entry contract.
 
 ## Disposition verification
 
@@ -17,12 +22,12 @@ the pre-fix revision, so it does not prove the stated regression.
 |---|---|---|
 | F1 — bounded/authorized registration | **Verified.** | The server rejects add controls, authorizes before RegisterObserverArguments, and atomically bounds snapshots/batches. On dab9d0085, backported Observer_Add_Control_Cannot_Allocate_A_Server_Registration failed (route was allocated), and Authorization_Denial_Does_Not_Register_Observer_Arguments failed (the denied request retained its route). The new cap test passes on the fix; its new option/registry constructor does not exist on the base revision, whose registry has no limit at all. |
 | F2 — overload must not unregister | **Verified.** | The typed rejection is non-destructive for overload and the extended bounded-queue test passes on the fix. Its final post-drain callback failed on dab9d0085, because the old unconditional rejection handler removed the route. |
-| F3 — deletion/shutdown lifetime | **Partially verified; see V2-1.** | The supplied delete-after-SetTarget regression fails on the base revision and passes on the fix; the stop test matches the base StopAsync wait on entry completion. However, the new implementation leaves a final unguarded check→Invoke window. |
+| F3 — deletion/shutdown lifetime | **Verified at the documented start boundary; V2-1 disputed.** | The supplied delete-after-SetTarget regression fails on the base revision and passes on the fix; the stop test matches the base StopAsync wait on entry completion. The final protected check is the current nonblocking callback-start linearization point. |
 | F4 — snapshot/delete resurrection | **Verified.** | Delete_During_Reconnect_Handshake_Does_Not_Resurrect_The_Route fails on dab9d0085 and passes on the fix. Per-physical-handshake snapshot reconciliation is present. |
 | F5 — lying invokable | **Verified.** | Lying_Invokable_Cannot_Invoke_A_NonObserver_Method fails on the base (the target's non-observer method runs) and passes on the fix. The allow-list now requires a locally generated invokable type plus an interface method. |
-| F6 — stale physical callback | **Verified for delayed callbacks; see V2-2 for delayed acks.** | The fake-transport Superseded_Physical_Connection_Cannot_Replay_A_Late_Callback fails on the base ([1, 1]) and passes on the fix. Receive admission compares the delivering RpcConnection instance. |
+| F6 — stale physical callback | **Verified for delayed callbacks and delayed acks.** | The fake-transport Superseded_Physical_Connection_Cannot_Replay_A_Late_Callback fails on the base ([1, 1]) and passes on the fix. V2-2 now binds handshake completion, callback admission, and loss handling to the exact current `RpcConnection`. |
 | F7 — callback during manifest update | **Verified.** | Reconnect_Callback_Is_Admitted_While_Manifest_Update_Is_Still_Completing times out on the base and passes on the fix. Protocol/contract validation installs callback admission before the manifest await. |
-| F8 — weak target after admission | **Implementation appears fixed, but its claimed regression is not verified; see V2-3.** | The fixed queue path conditionally removes the exact entry and sends UnknownTarget. However, the supplied Target_Collected_After_Admission_Removes_The_Server_Route test also passes when backported unchanged to dab9d0085; it is therefore not evidence that the fix changed this behavior. |
+| F8 — weak target after admission | **Verified; V2-3 fixed.** | The revised replay-based regression directly observes the directory count (rather than calling `TryGet`, which itself removes a dead target) and fails on dab9d0085 because the entry survives queue execution. It passes on the fixed path and confirms server-route removal too. |
 
 The deferred repeated-transport-churn item remains tracked by ROADMAP WP1.4b, which explicitly
 records the LiteNetLib torn _netManager read and the need to resolve or remove Ruffles before
@@ -53,6 +58,15 @@ The cap regression is necessarily source-incompatible with the base because the 
 not exist there. Its current test passes and direct base inspection confirms that both
 ReplaceSnapshot and RegisterMany were unbounded.
 
+The round-2 regressions added in this fix pass also have pre-fix proof:
+
+- `Superseded_Physical_Connection_Cannot_Complete_A_Replacement_Handshake` fails on ff8f9122b:
+  replaying the retained old ack completes the replacement attempt before its held ack is released.
+- `Target_Collected_After_Admission_Sends_A_Stale_Route_Rejection` fails on dab9d0085: after an
+  accepted replay is held behind a blocking first callback, the old queue leaves the dead entry in
+  the directory. The test observes `RpcObserverDirectory.Count` directly, avoiding `TryGet`'s
+  independent cleanup side effect.
+
 ## New findings
 
 ### V2-1 — [Medium, lifecycle/correctness, confirmed] Delete or stop can still return before a dequeued callback starts
@@ -77,6 +91,17 @@ is blocked; it has no gate after the final check, so it misses this remaining wi
 stop/delete (and a deterministic post-check regression), or otherwise revise the documented
 guarantee to match an intentionally weaker boundary. Do not hold the queue lock across arbitrary
 synchronous user code, since that would reintroduce the shutdown hang which F3 correctly fixed.
+
+**Disposition: disputed — human lifecycle-contract decision required.** I independently verified
+the scheduling window: the final `_stopped` check occurs before `IInvokable.Invoke()`. It is not a
+safe implementation fix to close that physical instruction-level gap while retaining the other
+published guarantee that an already-started synchronous callback never blocks shutdown
+indefinitely. Holding the queue lock across `Invoke()` makes stop wait for arbitrary application
+code; reserving start then releasing the lock leaves the same scheduler gap; and making stop wait
+for the worker to reach `Invoke()` can wait forever if that worker is paused. The existing comment
+and tests define the final protected check as the logical callback-start boundary. Whether the
+contract instead means actual application-method entry is a product semantic which needs the
+requested human specification decision, not an undocumented runtime trade-off.
 
 ### V2-2 — [Medium/High, reconnect integrity/liveness, confirmed by ordering] A delayed ack from the old physical connection can complete the replacement attempt
 
@@ -107,6 +132,17 @@ connection and the attempt TCS belongs to it). Add a fake-transport test which h
 replacement ack, replays a captured old ack, and proves the attempt remains pending and the old
 connection stays inadmissible.
 
+**Disposition: fixed.** `b42e266c0` replaces the server-id-only completion with a
+`HandshakeAttempt` bound to its exact `RpcConnection`; ack processing now first requires both the
+active attempt and the connection manager's current physical connection. Validation failures leave
+attempt-owned cleanup to that attempt rather than removing server-id-keyed replacement state.
+Close/loss processing is likewise scoped to the current physical connection, so a delayed old
+close cannot fault a replacement handshake. The new
+`Superseded_Physical_Connection_Cannot_Complete_A_Replacement_Handshake` test holds the
+replacement ack, replays a retained initial ack, verifies the client remains `Reconnecting`, then
+releases the replacement ack and verifies callback delivery. It fails on ff8f9122b because the
+stale ack completes the replacement attempt, and passes on the fix.
+
 ### V2-3 — [Low, regression coverage, confirmed] F8's supplied test passes on the pre-fix revision
 
 Target_Collected_After_Admission_Removes_The_Server_Route passed when copied unchanged to
@@ -117,15 +153,20 @@ pre-fix regression proof does not hold. Replace the test with a controlled serve
 demonstrates the pre-fix route survives the exact post-admission weak-target transition, then fails
 before the fix and passes after it.
 
+**Disposition: fixed.** `fd070bd02` replaces the non-discriminating test with
+`Target_Collected_After_Admission_Sends_A_Stale_Route_Rejection`. It replays an owned copy of a
+real accepted server callback while a first callback holds the queue, clears the weak target, and
+then asserts the worker removes the entry by inspecting `RpcObserverDirectory.Count` directly
+before asserting the server route is removed. The direct count observation fails on dab9d0085,
+whose worker only logged and disposed the callback; it passes with the existing exact-entry
+removal plus `UnknownTarget` rejection path.
+
 ## Verification run
 
-- dotnet test test/Rpc/Orleans.Rpc.Tests/Orleans.Rpc.Tests.csproj --no-restore --filter
-  FullyQualifiedName~ObserverTests: **24 passed**.
-- dotnet test test/Rpc/Orleans.Rpc.Security.Tests/Orleans.Rpc.Security.Tests.csproj --no-restore:
-  **12 passed**.
-- openspec validate rpc-observers --strict: **valid**.
-
-I also invoked the unfiltered RPC test project twice (dotnet test and dotnet vstest), including once
-excluding TransportStress; this harness returned after test discovery without a completion summary.
-I therefore do not treat it as a successful full-suite gate. The focused observer and security
-results above are the completed evidence for this review.
+- `dotnet test test/Rpc/Orleans.Rpc.Tests/Orleans.Rpc.Tests.csproj --no-restore --logger
+  'console;verbosity=minimal'`: **186 passed, 1 skipped**.
+- `dotnet test test/Rpc/Orleans.Rpc.Tests/Orleans.Rpc.Tests.csproj --no-restore --filter
+  'FullyQualifiedName~ObserverTests' --logger 'console;verbosity=minimal'`: **25 passed**.
+- `dotnet test test/Rpc/Orleans.Rpc.Security.Tests/Orleans.Rpc.Security.Tests.csproj
+  --no-restore --logger 'console;verbosity=minimal'`: **12 passed**.
+- `openspec validate rpc-observers --strict`: **valid**.
