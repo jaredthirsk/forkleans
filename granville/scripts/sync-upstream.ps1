@@ -64,6 +64,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$localPackageSource = Join-Path $repoRoot 'Artifacts/Release'
 $dependencyProps = Join-Path $repoRoot 'granville/Granville.Rpc.Dependencies.props'
 $rootBuildProps = Join-Path $repoRoot 'Directory.Build.props'
 $rpcBuildProps = Join-Path $repoRoot 'src/Rpc/Directory.Build.props'
@@ -208,6 +209,10 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branch)) {
 if ($branch -in @('main', 'master')) {
     throw "Refusing to run on '$branch'. Create a dedicated Orleans dependency-upgrade branch first."
 }
+
+# NuGet.config always includes the ignored repository-local feed. A fresh checkout has no
+# Artifacts directory yet, but dependency verification does not require local packages.
+New-Item -ItemType Directory -Path $localPackageSource -Force | Out-Null
 
 if (-not $VerifyOnly) {
     Write-Host "Updating Granville RPC to stock Orleans $OrleansVersion..." -ForegroundColor Cyan

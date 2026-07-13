@@ -20,6 +20,31 @@ $PSNativeCommandUseErrorActionPreference = $true
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $restoreArgument = if ($NoRestore) { @('--no-restore') } else { @() }
 
+# NuGet.config always includes the ignored repository-local feed, which is absent in a fresh
+# checkout. Also keep the canonical build usable in managed environments where the default user
+# cache is mounted read-only, without overriding a cache explicitly selected by the caller.
+New-Item -ItemType Directory -Path (Join-Path $repoRoot 'Artifacts/Release') -Force | Out-Null
+if (-not $env:NUGET_PACKAGES) {
+    $defaultPackages = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages'
+    $probe = Join-Path $defaultPackages ".granville-write-probe-$([Guid]::NewGuid().ToString('N'))"
+    $defaultCacheWritable = try {
+        [IO.File]::WriteAllText($probe, '')
+        [IO.File]::Delete($probe)
+        $true
+    }
+    catch {
+        $false
+    }
+
+    if (-not $defaultCacheWritable) {
+        $cacheRoot = Join-Path $repoRoot 'Artifacts/NuGetCache'
+        $env:NUGET_PACKAGES = Join-Path $cacheRoot 'packages'
+        $env:NUGET_HTTP_CACHE_PATH = Join-Path $cacheRoot 'http-cache'
+        $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $cacheRoot 'plugins-cache'
+        Write-Host "Default NuGet cache is not writable; using $cacheRoot" -ForegroundColor Yellow
+    }
+}
+
 function Invoke-DotNet {
     param([Parameter(Mandatory)][string[]] $Arguments)
     Write-Host "> dotnet $($Arguments -join ' ')" -ForegroundColor DarkGray
