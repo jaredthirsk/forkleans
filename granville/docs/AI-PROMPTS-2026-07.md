@@ -657,7 +657,6 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-
 **Status: done.** All five round-2 findings verified and fixed (commits `75097ddf8`..`bb9d5cf9c`; none disputed): V2-1 typed `RpcZoneUnavailableException` + new spec requirement, V2-2 typed rejected-connect failure, V2-3 per-server ordered event delivery, V2-4 stop-token flow + linked stopping CTS, V2-5 zone-mapping trap removal; reviewer's 4 test files committed (V2-1/V2-2 tests tightened); suite 120/120 + security 12/12; dispositions in `validation-2.md`.
 
 **If round 2 still surfaces real, undisputed findings: stop. Bring `validation-2.md` to a human
@@ -1869,7 +1868,7 @@ user-facing doc states what is and isn't Orleans semantics and current limitatio
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** NuGet metadata and non-pushing publication tooling are ready; current alpha docs are curated and stale implementation notes are archived.
+**Status: done.** Commits `bd35ff76e..587f6c683`. NuGet metadata and non-pushing publication tooling are ready; current alpha docs are curated and stale implementation notes are archived.
 
 ---
 
@@ -1920,6 +1919,7 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Corrected stale security, Orleans-coupling, and publication-readiness claims; recorded all WP3.4–3.5-1 dispositions.
 
 ---
 
