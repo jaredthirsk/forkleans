@@ -1,7 +1,6 @@
 using Shooter.Client;
 using Shooter.Client.Data;
 using Shooter.Client.Common;
-using Shooter.Client.Common.Services;
 using Shooter.Client.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -75,10 +74,6 @@ builder.Services.Configure<Microsoft.AspNetCore.SignalR.HubOptions>(options =>
 });
 
 builder.Services.AddSingleton<WeatherForecastService>();
-
-// Add heartbeat monitoring service
-builder.Services.AddSingleton<ClientHeartbeatService>();
-builder.Services.AddHostedService<ClientHeartbeatService>(provider => provider.GetRequiredService<ClientHeartbeatService>());
 
 // Add Orleans RPC game client service as singleton
 var siloUrl = builder.Configuration["SiloUrl"] ?? "https://localhost:61311/";

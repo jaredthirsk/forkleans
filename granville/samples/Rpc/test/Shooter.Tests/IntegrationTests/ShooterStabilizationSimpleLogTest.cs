@@ -9,6 +9,18 @@ namespace Shooter.Tests.IntegrationTests;
 public sealed class ShooterStabilizationSimpleLogTest
 {
     [Fact]
+    public void Browser_client_does_not_own_competing_recovery_watchdogs()
+    {
+        var sampleRoot = FindSampleRoot();
+        var gamePage = File.ReadAllText(Path.Combine(sampleRoot, "Shooter.Client", "Pages", "Game.razor"));
+        var clientProgram = File.ReadAllText(Path.Combine(sampleRoot, "Shooter.Client", "Program.cs"));
+
+        Assert.DoesNotContain("StartConnectionMonitoring", gamePage, StringComparison.Ordinal);
+        Assert.DoesNotContain("_connectionMonitorTimer", gamePage, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientHeartbeatService", clientProgram, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Polling_operations_do_not_overlap()
     {
         var concurrent = 0;
@@ -100,5 +112,21 @@ public sealed class ShooterStabilizationSimpleLogTest
 
         Assert.False(second);
         Assert.True(await first);
+    }
+
+    private static string FindSampleRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (Directory.Exists(Path.Combine(directory.FullName, "Shooter.Client")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate the Shooter sample root.");
     }
 }
