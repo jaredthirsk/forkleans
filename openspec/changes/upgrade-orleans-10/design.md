@@ -1,139 +1,101 @@
 ## Context
 
-This is a major version upgrade from Orleans 9.1.2 to Orleans 10.0.0. The Granville fork must maintain compatibility with the upstream Orleans codebase while preserving all Granville-specific functionality (RPC, assembly renaming, shim packages).
+WP2.1b removed Granville RPC's compile-time dependency on forked Orleans assemblies. `src/Rpc/` and
+`test/Rpc/` now consume stock `Microsoft.Orleans.*` 9.1.2 packages, with only a small internal-member
+surface reached through `OrleansInternals` and runtime unsafe-accessor bindings. The fork-exit probe
+already showed that surface matching Orleans 10.2.1, but it must be rerun against the version that is
+actually pinned.
 
-Key stakeholders:
-- Granville RPC consumers who depend on the forked Orleans packages
-- Third-party package users (e.g., UFX.Orleans.SignalRBackplane)
-- Shooter sample application demonstrating RPC capabilities
+This changes the release model completely: Orleans updates are NuGet dependency updates. Merging an
+upstream tag would restore the maintenance burden which WP2.1b intentionally removed.
 
 ## Goals / Non-Goals
 
 ### Goals
-- Upgrade to Orleans 10.0.0 as the base version
-- Maintain all existing Granville RPC functionality
-- Keep compatibility shims functional for third-party package support
-- Update all build scripts and tooling for Orleans 10
-- Document any breaking changes for downstream consumers
+
+- Pin all stock Orleans dependencies used by RPC and its tests to stable 10.2.1.
+- Keep the RPC keyed-DI boundary (`"rpc"`) intact so it can coexist with an Orleans runtime.
+- Adapt RPC serialization to Orleans 10 APIs with focused regression coverage.
+- Verify unsafe-accessor bindings at runtime using the fork-exit canary.
+- Establish a small, repeatable per-release dependency-sync command and checklist.
+- Preserve all upstream Orleans source files unchanged.
 
 ### Non-Goals
-- Adopting new Orleans 10 features like NATS streaming or Durable Jobs (can be separate future work)
-- Supporting both Orleans 9.x and 10.x simultaneously
-- Changing Granville RPC's core protocol or architecture
+
+- Merging, rebasing, or otherwise importing upstream Orleans source.
+- Building or releasing forked Orleans/shim packages.
+- Updating samples or unrelated dependencies.
+- Tagging or merging the review branch.
 
 ## Decisions
 
-### Decision 1: Target Framework Strategy
-**What**: Target `net10.0` as the primary framework, dropping `net8.0` and `netstandard2.0`
+### Decision 1: Stock-package upgrade only
 
-**Why**: Orleans 10 targets .NET 8.0 and .NET 10.0. Since we want to simplify maintenance and the Shooter sample already uses .NET 9.0, moving to .NET 10.0 aligns with LTS strategy and future-proofs the fork.
+**What**: Change the `Microsoft.Orleans.*` package pin from 9.1.2 to 10.2.1 in the RPC build graph.
 
-**Alternatives considered**:
-- Multi-target `net8.0;net10.0` - increases complexity and testing burden
-- Stay on `net8.0` - limits access to .NET 10 features and performance improvements
+**Why**: Fork exit made stock packages the source of truth. A source merge is both unnecessary and
+architecturally incorrect.
 
-### Decision 2: ADO.NET Migration Approach
-**What**: Update SQL Server invariant to use `Microsoft.Data.SqlClient` instead of deprecated `System.Data.SqlClient`
+**Guardrail**: Do not add an upstream remote or touch upstream Orleans implementation files. If an
+upstream file proves unavoidable, document it in
+`granville/fork-maintenance/MODIFICATIONS-TO-UPSTREAM.md` before committing.
 
-**Why**: Orleans 10 made this change upstream. We must follow to maintain compatibility.
+### Decision 2: Version line follows the dependency line
 
-**Migration path**:
-- Update `AdoNetInvariants.cs` to reference new provider
-- Update `DbConnectionFactory.cs` type mappings
-- Document change for ADO.NET persistence users
+**What**: Set `VersionPrefix` to `10.2.1` and reset `GranvilleRevision` to `1`.
 
-### Decision 3: Obsolete Attribute Handling
-**What**: Keep deprecated attributes but add compiler warnings via documentation
+**Why**: Granville package versions remain visibly aligned with their Orleans compatibility line,
+while the fourth component identifies Granville releases.
 
-**Why**: `OrleansConstructorAttribute` and `[Unordered]` are marked obsolete but still functional. Removing them would break existing code unnecessarily.
+### Decision 3: Serialization compatibility belongs in RPC
 
-**Migration path**:
-- Document deprecation in upgrade notes
-- Consider adding Roslyn analyzer warnings in future release
+**What**: Adapt Granville RPC to Orleans 10's ArcBuffer and codec APIs, preserving message-isolated
+serializer sessions and existing wire behavior where the public contract has not changed.
 
-### Decision 4: Version Number Reset
-**What**: Reset to `10.0.0.1` (VersionPrefix=10.0.0, GranvilleRevision=1)
+**Why**: This coupling exists even after fork exit because RPC deliberately reuses Orleans codegen
+and serialization. Fixes belong in `src/Rpc/`, with tests under `test/Rpc/`.
 
-**Why**: Major version upgrade warrants fresh revision numbering. Maintains clear version lineage.
+**Failure boundary**: If serialization remains broken after two substantive implementation attempts,
+stop and record the failing API/behavior, both attempted approaches, exact diagnostics, and the
+smallest reproduction. Do not add reflection fallbacks, copied Orleans internals, or silent codecs.
 
-### Decision 5: Aspire Upgrade to 13.x
-**What**: Upgrade Aspire SDK from 9.3.1 to 13.1.0
+### Decision 4: Runtime probe is a release gate
 
-**Why**: Aspire 13 is the current supported version. Staying on 9.x means missing security updates and improvements. Aspire only supports the latest major release.
+**What**: Restore/build/run `granville/test/fork-exit-spike/` against the same 10.2.1 pin before the
+full RPC suite.
 
-**Notes**: Aspire 13 rebranded from ".NET Aspire" to just "Aspire" and added polyglot support (Python, JavaScript). We only use .NET features so this should be straightforward.
+**Why**: Unsafe-accessor binding failures can compile cleanly and fail only when invoked. A runtime
+probe is the appropriate canary.
+
+### Decision 5: Sync command validates; humans tag
+
+**What**: `granville/scripts/sync-upstream.ps1` automates the dependency-pin checks, probe canary,
+and RPC suite. The checklist covers version reset, review, commit, and tag steps.
+
+**Why**: The mechanical gates should be repeatable and fail-fast, while branch review and release
+tag creation remain explicit human decisions.
 
 ## Risks / Trade-offs
 
-### Risk: Third-Party Package Compatibility
-**Risk**: Third-party Orleans packages may not yet support Orleans 10
-
-**Mitigation**:
-- Test UFX.Orleans.SignalRBackplane compatibility
-- Shim packages provide type forwarding which should handle most cases
-- Document known incompatibilities
-
-### Risk: Merge Conflicts with Upstream
-**Risk**: Major version may have structural changes causing merge conflicts
-
-**Mitigation**:
-- Use existing `Update-Fork.ps1` and `Fix-Fork.ps1` scripts
-- Follow minimal modification strategy documented in `MODIFICATIONS-TO-UPSTREAM.md`
-- Create backup branch before upgrade
-
-### Risk: Breaking Changes for Downstream Consumers
-**Risk**: API changes may break existing Granville RPC consumers
-
-**Mitigation**:
-- Document all breaking changes in release notes
-- Version bump to 10.x clearly signals major changes
-- Shooter sample serves as integration test
+- **Orleans serialization breaks**: resolve with direct API adaptation and focused tests; enforce the
+  two-attempt failure boundary above.
+- **Accessor drift hidden by compilation**: invoke every required binding in the probe canary.
+- **Partial package upgrades**: make the sync script detect stale 9.1.2 pins in the scoped RPC graph.
+- **Script drift**: accept an explicit target version and keep commands visible/documented rather
+  than hiding them behind repository-wide fork tooling.
 
 ## Migration Plan
 
-### Phase 1: Preparation
-1. Create backup branch from current main
-2. Document current state with `Assess-UpstreamChanges.ps1`
-3. Review Orleans 10 release notes in detail
-
-### Phase 2: Core Upgrade
-1. Fetch upstream Orleans 10 tags
-2. Merge upstream changes into fork
-3. Run `Fix-Fork.ps1` to apply namespace conversions
-4. Resolve any merge conflicts
-
-### Phase 3: Framework Updates
-1. Update target frameworks in all csproj files
-2. Update `Directory.Build.props` version numbers
-3. Rebuild and fix any compilation errors
-
-### Phase 4: ADO.NET Migration
-1. Update SQL Server invariant references
-2. Test ADO.NET persistence (if applicable)
-
-### Phase 5: Validation
-1. Build all Granville components: `build-all-granville.ps1`
-2. Build and run Shooter sample
-3. Test type-forwarding shims
-4. Run Orleans test suite
-
-### Phase 6: Documentation
-1. Update `MODIFICATIONS-TO-UPSTREAM.md`
-2. Update `SYNC-FROM-UPSTREAM.md` references
-3. Create upgrade guide for consumers
-4. Update version references throughout documentation
-
-### Rollback
-If critical issues found:
-```bash
-git checkout backup-pre-upgrade-orleans10
-git reset --hard backup-pre-upgrade-orleans10
-```
+1. Reconcile and strictly validate this OpenSpec change.
+2. Create/use `orleans-10-upgrade`; do not merge it to `main` during implementation.
+3. Bump the scoped stock package references and Granville version line.
+4. Build, adapt serialization APIs, and run focused tests.
+5. Run the fork-exit probe canary against the exact pin, then the complete `test/Rpc/` suite.
+6. Add and exercise the release-sync script/checklist.
+7. Mark roadmap/OpenSpec/prompt completion, commit logical chunks, and leave the branch for review.
 
 ## Open Questions
 
-1. **UFX.Orleans.SignalRBackplane**: Has it been updated for Orleans 10? Need to verify or plan workaround during implementation.
+None. The fork-exit architecture, target package line, failure boundary, and branch policy are fixed
+by the approved implementation request.
 
-2. **CancelRequestOnTimeout Default**: The default changed to `false`. Need to verify if Granville RPC relies on the previous behavior during testing.
-
-3. **net8.0 Multi-targeting**: Deferred for now. If there's demand from consumers, we can add `net8.0` target in a future release.

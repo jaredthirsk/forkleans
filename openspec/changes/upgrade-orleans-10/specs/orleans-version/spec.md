@@ -1,92 +1,76 @@
 ## ADDED Requirements
 
-### Requirement: Orleans 10 Base Version
+### Requirement: Stock Orleans Package Pin
 
-The Granville Orleans fork SHALL be based on Microsoft Orleans version 10.0.0.
+Granville RPC SHALL consume stock `Microsoft.Orleans.*` NuGet packages at one explicit stable
+10.2.x version and SHALL NOT require an Orleans source merge for a release-line update.
 
-#### Scenario: Version identification
-- **WHEN** checking the Orleans base version
-- **THEN** the `VersionPrefix` in `Directory.Build.props` SHALL be `10.0.0`
-- **AND** the `AssemblyVersion` SHALL be `10.0.0.0`
+#### Scenario: Scoped dependency graph
+- **WHEN** restoring projects under `src/Rpc/` and `test/Rpc/`
+- **THEN** every direct `Microsoft.Orleans.*` dependency SHALL resolve to version `10.2.1`
+- **AND** no scoped dependency SHALL resolve to the previous `9.1.2` pin
+- **AND** no scoped project SHALL require a forked `Granville.Orleans.*` assembly
 
-#### Scenario: Granville versioning
-- **WHEN** building Granville packages
-- **THEN** the package version SHALL follow the format `10.0.0.{revision}`
-- **AND** the initial revision SHALL be `1` (producing `10.0.0.1`)
+#### Scenario: Upstream source isolation
+- **WHEN** applying the Orleans 10.2.1 upgrade
+- **THEN** no upstream remote or source tag SHALL be required
+- **AND** upstream Orleans implementation files SHALL remain unchanged
 
-### Requirement: .NET 10 Target Framework
+### Requirement: Granville Version Alignment
 
-All Granville Orleans and Granville RPC assemblies SHALL target .NET 10.0 as the primary framework.
+Granville package versions SHALL identify the compatible Orleans line with a separate Granville
+revision component.
 
-#### Scenario: Core Orleans assemblies
-- **WHEN** building Granville Orleans assemblies (e.g., `Granville.Orleans.Core`)
-- **THEN** the target framework SHALL be `net10.0`
+#### Scenario: First build on the Orleans 10.2.1 line
+- **WHEN** evaluating the repository version properties after the upgrade
+- **THEN** `VersionPrefix` SHALL be `10.2.1`
+- **AND** `GranvilleRevision` SHALL be `1`
+- **AND** the resulting Granville package version SHALL be `10.2.1.1`
 
-#### Scenario: Granville RPC assemblies
-- **WHEN** building Granville RPC assemblies (e.g., `Granville.Rpc.Client`)
-- **THEN** the target framework SHALL be `net10.0`
+### Requirement: Orleans 10 RPC Compatibility
 
-#### Scenario: Shooter sample application
-- **WHEN** building the Shooter sample projects
-- **THEN** all projects SHALL target `net10.0`
+Granville RPC SHALL adapt to Orleans 10 serialization and codec APIs without copying Orleans
+internals or weakening serialization failures.
 
-### Requirement: ADO.NET Provider Compatibility
+#### Scenario: RPC serialization suite
+- **WHEN** the RPC test suite serializes generated invokables, responses, and stream payloads
+- **THEN** all supported values SHALL round-trip using Orleans 10.2.1
+- **AND** unsupported values SHALL fail with an actionable error rather than a silent fallback
 
-The Granville Orleans fork SHALL use `Microsoft.Data.SqlClient` as the SQL Server ADO.NET provider, consistent with Orleans 10 upstream.
+#### Scenario: Keyed DI coexistence
+- **WHEN** Granville RPC and Orleans services share a dependency-injection container
+- **THEN** the RPC services SHALL remain available through the `"rpc"` key
+- **AND** the Orleans services SHALL not be replaced by the RPC registrations
 
-#### Scenario: SQL Server invariant
-- **WHEN** configuring SQL Server persistence or clustering
-- **THEN** the ADO.NET invariant configuration SHALL support `Microsoft.Data.SqlClient`
+### Requirement: Runtime Internal-Surface Canary
 
-### Requirement: Aspire 13 SDK
+Every release-line update SHALL runtime-test the unsafe-accessor bindings used by
+`OrleansInternals` against the exact stock Orleans package pin.
 
-The Shooter sample application SHALL use Aspire 13.x for orchestration.
+#### Scenario: Matching accessor surface
+- **WHEN** the fork-exit probe runs against Microsoft Orleans 10.2.1
+- **THEN** every required binding SHALL be invoked successfully
+- **AND** the probe SHALL exit successfully
 
-#### Scenario: AppHost SDK version
-- **WHEN** building Shooter.AppHost
-- **THEN** the Aspire.AppHost.Sdk version SHALL be `13.1.0` or later
+#### Scenario: Drifted accessor surface
+- **WHEN** a required internal member cannot bind or its runtime behavior is incompatible
+- **THEN** the probe SHALL fail before the full RPC suite or release tag step
+- **AND** the failure SHALL identify the binding which drifted
 
-#### Scenario: Aspire packages
-- **WHEN** referencing Aspire hosting packages
-- **THEN** the package versions SHALL be from the 13.x release line
+### Requirement: Per-Release Dependency Sync Routine
 
-## MODIFIED Requirements
+The repository SHALL provide a PowerShell routine and checklist for validating each stable Orleans
+dependency update.
 
-### Requirement: Shim Package Compatibility
+#### Scenario: Successful release-line validation
+- **WHEN** a maintainer runs `granville/scripts/sync-upstream.ps1` for an explicit stable version
+- **THEN** the routine SHALL verify the scoped package pin
+- **AND** run the fork-exit probe canary
+- **AND** run the RPC build and test suite
+- **AND** stop before creating a git tag
 
-The Granville shim packages SHALL provide type forwarding for Orleans 10.0.0 assemblies.
+#### Scenario: Release tagging
+- **WHEN** all automated gates pass and the upgrade branch has been reviewed
+- **THEN** the checklist SHALL instruct the maintainer to commit and create the Granville release tag
+- **AND** tagging SHALL remain an explicit maintainer action
 
-#### Scenario: Third-party package compatibility
-- **WHEN** a third-party package references `Microsoft.Orleans.Core` version 10.x
-- **THEN** the `Microsoft.Orleans.Core` shim package (version `10.0.0.x-granville-shim`) SHALL forward types to `Granville.Orleans.Core`
-- **AND** runtime assembly resolution SHALL succeed
-
-#### Scenario: Type forwarding for Orleans 10 types
-- **WHEN** code compiled against official Orleans 10 assemblies runs with Granville shims
-- **THEN** all public types SHALL be successfully resolved via type forwarding
-
-## REMOVED Requirements
-
-### Requirement: Orleans 9.x Support
-
-Support for Orleans 9.x base versions is removed.
-
-**Reason**: Major version upgrade to Orleans 10 requires clean break from 9.x to reduce maintenance complexity.
-
-**Migration**: Consumers must upgrade to Granville Orleans 10.0.0.x packages. No side-by-side support with 9.x.
-
-### Requirement: netstandard2.0 Compatibility
-
-Support for `netstandard2.0` target framework is removed.
-
-**Reason**: Orleans 10 dropped netstandard2.0 support upstream. .NET 10.0 is the minimum supported framework.
-
-**Migration**: Consumers must target .NET 8.0 or later (.NET 10.0 recommended for full compatibility).
-
-### Requirement: System.Data.SqlClient Support
-
-Direct support for `System.Data.SqlClient` ADO.NET provider is removed.
-
-**Reason**: Orleans 10 replaced the obsolete `System.Data.SqlClient` with `Microsoft.Data.SqlClient`.
-
-**Migration**: Update connection strings and provider configuration to use `Microsoft.Data.SqlClient`. The package must be explicitly referenced in consuming projects.
