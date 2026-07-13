@@ -1,3 +1,5 @@
+Fix commits: bdb7276ee..bdb7276ee
+
 # WP3.4–3.5 documentation fact-check — round 2
 
 ## Scope and method
@@ -51,7 +53,7 @@ All three original dispositions hold:
 
 ## Findings
 
-### High — PSK documentation claims transport protection that the server does not enforce
+### High — PSK documentation claims transport protection that the server does not enforce — disposition: fixed
 
 `src/Rpc/docs/security/README.md` calls `UsePskEncryption()` “For production use,” and
 `PSK-SECURITY-GUIDE.md` says that PSK “protects all UDP traffic between clients and servers” and
@@ -73,7 +75,14 @@ PSK encrypts only negotiated PSK sessions and that an application must reject pl
 is required. No test in the executed suites proves encrypted-only server behavior; the source
 proves the opposite.
 
-### Medium — the PSK guide's public configuration table is stale
+Disposition: **Fixed** in `bdb7276ee`. `src/Rpc/docs/security/README.md` and
+`PSK-SECURITY-GUIDE.md` now say that PSK encrypts only connections which complete the handshake,
+explicitly document the current non-PSK pass-through behavior, and state that `UsePskEncryption()`
+does not enforce encrypted-only admission. The guide no longer presents that setting as a blanket
+production guarantee. Encrypted-only enforcement remains a separate security implementation item;
+the docs now make that boundary explicit rather than implying it is already provided.
+
+### Medium — the PSK guide's public configuration table is stale — disposition: fixed
 
 At `PSK-SECURITY-GUIDE.md:325`, the guide documents a `TimeSpan HandshakeTimeout` with a
 ten-second default. The public `DtlsPskOptions` type instead exposes
@@ -83,7 +92,11 @@ milliseconds. `PskEncryptedTransport.cs:509-512` consumes that `HandshakeTimeout
 This is a copy/paste API error: the documented property does not exist, its type is wrong, and the
 documented default is double the actual one.
 
-### Medium — the guide's claimed complete Shooter example is stale and contains non-compiling advice
+Disposition: **Fixed** in `bdb7276ee`. The table now documents the public
+`HandshakeTimeoutMs` `int` property and its 5000-millisecond default, matching
+`DtlsPskOptions.cs` and the transport's `TimeSpan.FromMilliseconds` use.
+
+### Medium — the guide's claimed complete Shooter example is stale and contains non-compiling advice — disposition: fixed
 
 The guide labels its long sequence “Complete Example: Shooter Game Integration,” but its own
 snippets are inconsistent. At line 137 it declares
@@ -104,6 +117,14 @@ The troubleshooting section has another unsupported API reference: it tells clie
 `RpcStatus.Unauthenticated` (`PSK-SECURITY-GUIDE.md:411-414`), but no `RpcStatus` or
 `Unauthenticated` status type exists under `src/Rpc` (the authorization implementation returns an
 `AuthorizationResult`, and denied integration tests assert an “Authorization denied” exception).
+
+Disposition: **Fixed** in `bdb7276ee`. The section is now explicitly an illustrative integration
+pattern rather than a complete current Shooter example. Its `CreateSessionRequest` declaration
+matches the current parameterless required-property shape, the temporary service-provider advice
+was removed in favor of an already-built host-owned lookup, and it links to the maintained
+`ClusterSecurityServiceHolder`/`PskLookupWithIdentity` wiring. The troubleshooting text now points
+to the actual client-visible authorization failure and does not present `RpcStatus.Unauthenticated`
+as a package API.
 
 ## Claims that remain supported
 
@@ -126,9 +147,15 @@ executed tests:
   Ruffles limitation.
 - The revised non-public-Orleans-coupling and publication-readiness disclosures are accurate as
   described in the disposition verification.
+- The security overview and PSK guide now qualify negotiated-session encryption, disclose
+  non-PSK pass-through and the absence of encrypted-only admission, document the actual timeout
+  option, and avoid presenting the illustrative Shooter snippets or `RpcStatus` name as current
+  package APIs.
 
 ## Conclusion
 
-The three round-1 fixes are valid. This fresh pass nevertheless finds one high-severity security
-overstatement and two medium-severity stale/copy-paste PSK-guide defects. The touched docs therefore
-do **not** fully check out and require the Stage 5 fix pass before final verification.
+The three round-1 fixes are valid. The round-2 security overstatement and two stale/copy-paste
+PSK-guide defects are fixed in the documentation-only pass above. The package behavior was not
+changed: encrypted-only admission remains outside the current implementation and is now disclosed
+as such. Focused security and RPC regression tests remain the verification evidence; neither suite
+is a documentation-snippet or encrypted-only-admission test.

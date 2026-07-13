@@ -1963,6 +1963,7 @@ without being told.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Corrected PSK security guarantees, timeout/API documentation, and Shooter example claims; focused security and RPC tests pass.
 
 ## Stage 6 — Final verification (Opus 4.8, fast mode) — only if Stage 5 ran
 
