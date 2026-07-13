@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Threading.Tasks;
+using Granville.Rpc.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -36,6 +37,7 @@ namespace Granville.Rpc.Runtime
         private readonly RpcObserverRegistry _observerRegistry;
         private readonly Serializer _serializer;
         private readonly RpcSerializationSessionFactory _sessionFactory;
+        private readonly int _observerResponseTimeoutMs;
 
         public RpcServerGrainReferenceRuntime(
             ILogger<RpcServerGrainReferenceRuntime> logger,
@@ -43,7 +45,8 @@ namespace Granville.Rpc.Runtime
             GrainInterfaceTypeResolver interfaceTypeResolver,
             RpcObserverRegistry observerRegistry,
             Serializer serializer,
-            RpcSerializationSessionFactory sessionFactory)
+            RpcSerializationSessionFactory sessionFactory,
+            IOptions<RpcServerOptions> serverOptions)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _referenceActivator = referenceActivator ?? throw new ArgumentNullException(nameof(referenceActivator));
@@ -51,66 +54,190 @@ namespace Granville.Rpc.Runtime
             _observerRegistry = observerRegistry ?? throw new ArgumentNullException(nameof(observerRegistry));
             _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
             _sessionFactory = sessionFactory ?? throw new ArgumentNullException(nameof(sessionFactory));
+            _observerResponseTimeoutMs = serverOptions?.Value.ObserverResponseTimeoutMs
+                ?? throw new ArgumentNullException(nameof(serverOptions));
+            if (_observerResponseTimeoutMs <= 0)
+            {
+                throw new OrleansConfigurationException(
+                    $"{nameof(RpcServerOptions)}.{nameof(RpcServerOptions.ObserverResponseTimeoutMs)} must be greater than 0; got {_observerResponseTimeoutMs}.");
+            }
         }
 
-        public ValueTask<T> InvokeMethodAsync<T>(GrainReference reference, IInvokable request, InvokeMethodOptions options)
-            => throw InvocationNotSupported(reference);
-
-        public ValueTask InvokeMethodAsync(GrainReference reference, IInvokable request, InvokeMethodOptions options)
-            => throw InvocationNotSupported(reference);
-
-        public void InvokeMethod(GrainReference reference, IInvokable request, InvokeMethodOptions options)
+        public async ValueTask<T> InvokeMethodAsync<T>(GrainReference reference, IInvokable request, InvokeMethodOptions options)
         {
             try
             {
-                var interfaceType = request.GetInterfaceType();
-                var method = request.GetMethod();
-                if (!Protocol.RpcObserverId.TryParse(reference.GrainId, out _, out _)
-                    || interfaceType is null
-                    || !typeof(IGrainObserver).IsAssignableFrom(interfaceType)
-                    || method is null
-                    || method.ReturnType != typeof(void))
+                if (IsOneWay(options))
                 {
-                    throw InvocationNotSupported(reference);
+                    StartOneWayObserverInvocation(reference, request);
+                    return default!;
                 }
 
-                var payload = _sessionFactory.SerializeWithIsolatedSession<object>(_serializer, request);
-                var observerRequest = new Protocol.RpcObserverRequest
-                {
-                    ObserverId = reference.GrainId,
-                    InterfaceType = reference.InterfaceType,
-                    InvokablePayload = payload
-                };
-
-                if (!_observerRegistry.TryGetConnection(reference.GrainId, out var connection))
-                {
-                    _logger.LogWarning(
-                        "Dropping observer callback {Interface}.{Method} for unregistered or disconnected target {ObserverId}",
-                        interfaceType.FullName,
-                        method.Name,
-                        reference.GrainId);
-                    return;
-                }
-
-                var deliveryMode = RpcDeliveryModeResolver.Resolve(method);
-                Task send;
+                var response = await InvokeTwoWayObserverAsync(reference, request).ConfigureAwait(false);
                 try
                 {
-                    send = connection!.SendObserverAsync(observerRequest, deliveryMode);
+                    return response.GetResult<T>();
                 }
-                catch (Exception exception)
+                finally
                 {
-                    _logger.LogError(exception, "Failed to initiate observer callback send to {ObserverId}", reference.GrainId);
-                    return;
+                    response.Dispose();
                 }
-
-                _ = ObserveSendAsync(send, reference.GrainId, interfaceType.FullName ?? interfaceType.Name, method.Name);
             }
             finally
             {
                 request.Dispose();
             }
         }
+
+        public async ValueTask InvokeMethodAsync(GrainReference reference, IInvokable request, InvokeMethodOptions options)
+        {
+            try
+            {
+                if (IsOneWay(options))
+                {
+                    StartOneWayObserverInvocation(reference, request);
+                    return;
+                }
+
+                var response = await InvokeTwoWayObserverAsync(reference, request).ConfigureAwait(false);
+                try
+                {
+                    response.ThrowIfExceptionResponse();
+                }
+                finally
+                {
+                    response.Dispose();
+                }
+            }
+            finally
+            {
+                request.Dispose();
+            }
+        }
+
+        public void InvokeMethod(GrainReference reference, IInvokable request, InvokeMethodOptions options)
+        {
+            try
+            {
+                StartOneWayObserverInvocation(reference, request);
+            }
+            finally
+            {
+                request.Dispose();
+            }
+        }
+
+        private void StartOneWayObserverInvocation(GrainReference reference, IInvokable request)
+        {
+            var (interfaceType, method) = ValidateObserverInvocation(reference, request, requiresResponse: false);
+            var payload = _sessionFactory.SerializeWithIsolatedSession<object>(_serializer, request);
+            var observerRequest = new Protocol.RpcObserverRequest
+            {
+                ObserverId = reference.GrainId,
+                InterfaceType = reference.InterfaceType,
+                InvokablePayload = payload,
+                ResponseExpected = false
+            };
+
+            if (!_observerRegistry.TryGetConnection(reference.GrainId, out var connection))
+            {
+                _logger.LogWarning(
+                    "Dropping one-way observer callback {Interface}.{Method} for unregistered or disconnected target {ObserverId}",
+                    interfaceType.FullName,
+                    method.Name,
+                    reference.GrainId);
+                return;
+            }
+
+            var deliveryMode = RpcDeliveryModeResolver.Resolve(method);
+            try
+            {
+                _ = ObserveSendAsync(
+                    connection!.SendObserverAsync(observerRequest, deliveryMode),
+                    reference.GrainId,
+                    interfaceType.FullName ?? interfaceType.Name,
+                    method.Name);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Failed to initiate one-way observer callback send to {ObserverId}", reference.GrainId);
+            }
+        }
+
+        private async Task<Response> InvokeTwoWayObserverAsync(GrainReference reference, IInvokable request)
+        {
+            var (interfaceType, method) = ValidateObserverInvocation(reference, request, requiresResponse: true);
+            var payload = _sessionFactory.SerializeWithIsolatedSession<object>(_serializer, request);
+            var observerRequest = new Protocol.RpcObserverRequest
+            {
+                ObserverId = reference.GrainId,
+                InterfaceType = reference.InterfaceType,
+                InvokablePayload = payload,
+                ResponseExpected = true
+            };
+
+            if (!_observerRegistry.TryGetConnection(reference.GrainId, out var connection))
+            {
+                throw new InvalidOperationException(
+                    $"Awaited observer callback {interfaceType.FullName}.{method.Name} cannot reach {reference.GrainId}: " +
+                    "the client is not registered or has disconnected.");
+            }
+
+            var timeout = request.GetDefaultResponseTimeout()
+                ?? TimeSpan.FromMilliseconds(_observerResponseTimeoutMs);
+            var wireResponse = await connection!.SendObserverWithResponseAsync(
+                observerRequest,
+                RpcDeliveryModeResolver.Resolve(method),
+                timeout).ConfigureAwait(false);
+            if (!wireResponse.Success)
+            {
+                throw new InvalidOperationException(
+                    $"Awaited observer callback {interfaceType.FullName}.{method.Name} to {reference.GrainId} was rejected by the client: " +
+                    wireResponse.ErrorMessage);
+            }
+
+            try
+            {
+                return _sessionFactory.DeserializeWithIsolatedSession<Response>(_serializer, wireResponse.Payload);
+            }
+            catch (Exception exception)
+            {
+                throw new InvalidOperationException(
+                    $"Awaited observer callback {interfaceType.FullName}.{method.Name} returned an invalid response payload.",
+                    exception);
+            }
+        }
+
+        private static (Type InterfaceType, MethodInfo Method) ValidateObserverInvocation(
+            GrainReference reference,
+            IInvokable request,
+            bool requiresResponse)
+        {
+            var interfaceType = request.GetInterfaceType();
+            var method = request.GetMethod();
+            if (!Protocol.RpcObserverId.TryParse(reference.GrainId, out _, out _)
+                || interfaceType is null
+                || !typeof(IGrainObserver).IsAssignableFrom(interfaceType)
+                || method is null
+                || !IsSupportedObserverReturnType(method.ReturnType)
+                || (requiresResponse && method.ReturnType == typeof(void)))
+            {
+                throw InvocationNotSupported(reference);
+            }
+
+            return (interfaceType, method);
+        }
+
+        private static bool IsOneWay(InvokeMethodOptions options)
+            => (options & InvokeMethodOptions.OneWay) != 0;
+
+        private static bool IsSupportedObserverReturnType(Type returnType)
+            => returnType == typeof(void)
+                || returnType == typeof(Task)
+                || returnType == typeof(ValueTask)
+                || (returnType.IsGenericType
+                    && (returnType.GetGenericTypeDefinition() == typeof(Task<>)
+                        || returnType.GetGenericTypeDefinition() == typeof(ValueTask<>)));
 
         private async Task ObserveSendAsync(Task send, GrainId observerId, string interfaceName, string methodName)
         {

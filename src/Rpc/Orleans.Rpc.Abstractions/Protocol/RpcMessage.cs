@@ -12,10 +12,10 @@ namespace Granville.Rpc.Protocol
     public static class RpcProtocolVersion
     {
         /// <summary>
-        /// The current protocol version. Version 3 adds observer address registration and
-        /// server-to-client invokable dispatch to version 2's client-to-server invokables.
+        /// The current protocol version. Version 4 adds correlated client responses for
+        /// two-way observer callbacks to version 3's one-way observer dispatch.
         /// </summary>
-        public const int Current = 3;
+        public const int Current = 4;
     }
 
     /// <summary>
@@ -172,7 +172,7 @@ namespace Granville.Rpc.Protocol
     }
 
     /// <summary>
-    /// A one-way server-to-client observer invocation.
+    /// A server-to-client observer invocation.
     /// </summary>
     [GenerateSerializer]
     public sealed class RpcObserverRequest : RpcMessage
@@ -190,10 +190,17 @@ namespace Granville.Rpc.Protocol
         public GrainInterfaceType InterfaceType { get; set; }
 
         /// <summary>
-        /// Serialized Orleans generated one-way invokable.
+        /// Serialized Orleans generated observer invokable.
         /// </summary>
         [Id(4)]
         public byte[] InvokablePayload { get; set; } = Array.Empty<byte>();
+
+        /// <summary>
+        /// Whether the client must return a correlated <see cref="RpcResponse"/> whose
+        /// <see cref="RpcResponse.RequestId"/> equals this message's <see cref="RpcMessage.MessageId"/>.
+        /// </summary>
+        [Id(5)]
+        public bool ResponseExpected { get; set; }
     }
 
     /// <summary>

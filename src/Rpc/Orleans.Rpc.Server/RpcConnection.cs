@@ -43,6 +43,7 @@ namespace Granville.Rpc
         private readonly IRpcTransport _transport;
         private readonly CancellationTokenSource _cancellationTokenSource;
         private readonly ConcurrentDictionary<Guid, Protocol.RpcRequest> _pendingRequests = new();
+        private readonly ConcurrentDictionary<Guid, TaskCompletionSource<Protocol.RpcResponse>> _pendingObserverResponses = new();
         private readonly Serializer _serializer;
         private readonly RpcSerializationSessionFactory _sessionFactory;
         private readonly IRpcAuthorizationFilter? _authorizationFilter;
@@ -89,7 +90,7 @@ namespace Granville.Rpc
         public IPEndPoint RemoteEndPoint => _remoteEndPoint;
 
         /// <summary>
-        /// Gets the validated identity from this connection's protocol-v3 handshake.
+        /// Gets the validated identity from this connection's protocol-v4 handshake.
         /// </summary>
         public string? ClientId => _clientId;
 
@@ -293,6 +294,13 @@ namespace Granville.Rpc
         /// </summary>
         public Task SendObserverAsync(Protocol.RpcObserverRequest request, RpcDeliveryMode deliveryMode)
         {
+            if (request.ResponseExpected)
+            {
+                throw new ArgumentException(
+                    "A response-expected observer request must use SendObserverWithResponseAsync.",
+                    nameof(request));
+            }
+
             if (_disposed != 0)
             {
                 throw new ObjectDisposedException(nameof(RpcConnection));
@@ -307,6 +315,87 @@ namespace Granville.Rpc
             var serializer = _catalog.ServiceProvider.GetRequiredService<Protocol.RpcMessageSerializer>();
             var data = serializer.SerializeMessage(request);
             return _transport.SendToConnectionAsync(_connectionId, data, deliveryMode, CancellationToken.None);
+        }
+
+        /// <summary>
+        /// Sends a two-way observer invocation and awaits the existing RPC response correlated
+        /// by the observer request's message id.
+        /// </summary>
+        public async Task<Protocol.RpcResponse> SendObserverWithResponseAsync(
+            Protocol.RpcObserverRequest request,
+            RpcDeliveryMode deliveryMode,
+            TimeSpan timeout)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            if (!request.ResponseExpected)
+            {
+                throw new ArgumentException(
+                    "A two-way observer request must declare ResponseExpected.",
+                    nameof(request));
+            }
+
+            if (timeout <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(timeout), timeout, "Observer response timeout must be positive.");
+            }
+
+            if (_disposed != 0)
+            {
+                throw new ObjectDisposedException(nameof(RpcConnection));
+            }
+
+            if (!_observerCallbacksEnabled)
+            {
+                throw new InvalidOperationException(
+                    $"Observer callbacks are not enabled on connection {_connectionId} until its handshake acknowledgment is sent.");
+            }
+
+            var completion = new TaskCompletionSource<Protocol.RpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!_pendingObserverResponses.TryAdd(request.MessageId, completion))
+            {
+                throw new InvalidOperationException($"Duplicate observer callback request id: {request.MessageId}.");
+            }
+
+            using var timeoutSource = new CancellationTokenSource(timeout);
+            try
+            {
+                var serializer = _catalog.ServiceProvider.GetRequiredService<Protocol.RpcMessageSerializer>();
+                var data = serializer.SerializeMessage(request);
+                await _transport.SendToConnectionAsync(_connectionId, data, deliveryMode, CancellationToken.None)
+                    .WaitAsync(timeoutSource.Token)
+                    .ConfigureAwait(false);
+                return await completion.Task.WaitAsync(timeoutSource.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested)
+            {
+                _pendingObserverResponses.TryRemove(request.MessageId, out _);
+                throw new TimeoutException(
+                    $"Awaited observer callback {request.MessageId} to client '{_clientId ?? _connectionId}' " +
+                    $"timed out after {timeout.TotalMilliseconds:0}ms.");
+            }
+            catch
+            {
+                _pendingObserverResponses.TryRemove(request.MessageId, out _);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Completes a pending server-initiated observer callback using a client response.
+        /// </summary>
+        public void HandleObserverResponse(Protocol.RpcResponse response)
+        {
+            if (_pendingObserverResponses.TryRemove(response.RequestId, out var completion))
+            {
+                completion.TrySetResult(response);
+            }
+            else
+            {
+                _logger.LogDebug(
+                    "Received observer response for unknown or expired callback {RequestId} on {ConnectionId}",
+                    response.RequestId,
+                    _connectionId);
+            }
         }
 
         /// <summary>
@@ -386,6 +475,15 @@ namespace Granville.Rpc
         {
             if (Interlocked.CompareExchange(ref _disposed, 1, 0) == 0)
             {
+                var connectionLost = new InvalidOperationException(
+                    $"Awaited observer callbacks to client '{_clientId ?? _connectionId}' cannot complete because its connection closed.");
+                foreach (var pending in _pendingObserverResponses)
+                {
+                    if (_pendingObserverResponses.TryRemove(pending.Key, out var completion))
+                    {
+                        completion.TrySetException(connectionLost);
+                    }
+                }
                 _cancellationTokenSource?.Cancel();
                 _cancellationTokenSource?.Dispose();
                 _observerRegistry.RemoveConnection(this);

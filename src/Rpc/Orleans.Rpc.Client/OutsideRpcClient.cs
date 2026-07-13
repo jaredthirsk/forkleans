@@ -16,6 +16,7 @@ using Granville.Rpc.Telemetry;
 using Granville.Rpc.Transport;
 using Granville.Rpc.Zones;
 using Orleans.Configuration;
+using Orleans.CodeGeneration;
 using Orleans.Runtime;
 using Orleans.Serialization;
 using Orleans.Serialization.Invocation;
@@ -1688,21 +1689,30 @@ namespace Granville.Rpc
                         invokable = candidate;
                         var method = invokable.GetMethod();
                         var invokableInterface = invokable.GetInterfaceType();
+                        var responseExpected = method is not null
+                            && method.ReturnType != typeof(void)
+                            && invokable is IRequest observerRequest
+                            && (observerRequest.Options & InvokeMethodOptions.OneWay) == 0;
                         if (invokableInterface != entry.ObserverInterface
                             || !typeof(IGrainObserver).IsAssignableFrom(invokableInterface)
                             || method is null
-                            || method.ReturnType != typeof(void)
+                            || !RpcObserverDirectory.IsSupportedObserverReturnType(method.ReturnType)
+                            || invokable is not IRequest
+                            || request.ResponseExpected != responseExpected
                             || !entry.IsAllowedInvokable(invokable, method))
                         {
-                            rejection = $"Observer callback {request.MessageId} invokable '{invokable.GetType().FullName}' does not exactly match registered void observer interface '{entry.ObserverInterface.FullName}'.";
+                            rejection = $"Observer callback {request.MessageId} invokable '{invokable.GetType().FullName}' does not exactly match registered observer interface '{entry.ObserverInterface.FullName}' and response expectation.";
                         }
                         else if (entry.TryEnqueue(
                                 invokable,
-                                (kind, reason) => SendObserverRejection(
+                                (kind, reason) => SendObserverFailure(
                                     sourceConnection,
-                                    request.ObserverId,
+                                    request,
                                     kind,
-                                    reason)) is var enqueueResult
+                                    reason),
+                                responseExpected
+                                    ? response => SendObserverResponseAsync(sourceConnection, request.MessageId, response)
+                                    : null) is var enqueueResult
                             && enqueueResult != RpcObserverDirectory.Entry.ObserverEnqueueResult.Accepted)
                         {
                             rejectionKind = enqueueResult == RpcObserverDirectory.Entry.ObserverEnqueueResult.Stopped
@@ -1725,7 +1735,7 @@ namespace Granville.Rpc
             }
 
             invokable?.Dispose();
-            if (rejection is not null)
+            if (!string.IsNullOrEmpty(rejection))
             {
                 _logger.LogError(
                     "Rejecting server-initiated observer callback {MessageId} for {ObserverId}: {Reason}",
@@ -1733,6 +1743,80 @@ namespace Granville.Rpc
                     request.ObserverId,
                     rejection);
                 SendObserverRejection(sourceConnection, request.ObserverId, rejectionKind, rejection);
+                if (request.ResponseExpected)
+                {
+                    SendObserverFailureResponse(sourceConnection, request.MessageId, rejection);
+                }
+            }
+        }
+
+        private void SendObserverFailure(
+            RpcConnection? connection,
+            Protocol.RpcObserverRequest request,
+            Protocol.RpcObserverRejectionKind kind,
+            string reason)
+        {
+            SendObserverRejection(connection, request.ObserverId, kind, reason);
+            if (request.ResponseExpected)
+            {
+                SendObserverFailureResponse(connection, request.MessageId, reason);
+            }
+        }
+
+        private async Task SendObserverResponseAsync(
+            RpcConnection? connection,
+            Guid requestId,
+            Response response)
+        {
+            if (connection is null)
+            {
+                return;
+            }
+
+            try
+            {
+                var payload = _sessionFactory.SerializeWithIsolatedSession<Response>(_serializer, response);
+                var message = new Protocol.RpcResponse
+                {
+                    RequestId = requestId,
+                    Success = true,
+                    Payload = payload
+                };
+                var data = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>().SerializeMessage(message);
+                await connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Failed to send observer response for callback {RequestId}", requestId);
+                throw;
+            }
+        }
+
+        private void SendObserverFailureResponse(RpcConnection? connection, Guid requestId, string reason)
+        {
+            if (connection is null)
+            {
+                return;
+            }
+
+            try
+            {
+                var message = new Protocol.RpcResponse
+                {
+                    RequestId = requestId,
+                    Success = false,
+                    ErrorMessage = reason
+                };
+                var data = _serviceProvider.GetRequiredService<Protocol.RpcMessageSerializer>().SerializeMessage(message);
+                _ = ObserveObserverControlSendAsync(
+                    connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None),
+                    "response failure",
+                    default,
+                    connection.ServerId);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Failed to initiate observer failure response for callback {RequestId}", requestId);
             }
         }
 

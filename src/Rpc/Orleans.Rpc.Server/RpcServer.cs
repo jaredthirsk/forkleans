@@ -168,6 +168,10 @@ namespace Granville.Rpc
                         await HandleRequest(request, e.RemoteEndPoint, e.ConnectionId);
                         break;
 
+                    case Protocol.RpcResponse response:
+                        HandleObserverResponse(response, e.RemoteEndPoint, e.ConnectionId);
+                        break;
+
                     case Protocol.RpcObserverRegistration registration:
                         HandleObserverRegistration(registration, e.RemoteEndPoint, e.ConnectionId);
                         break;
@@ -482,7 +486,7 @@ namespace Granville.Rpc
                 || connection.ClientId is null)
             {
                 _logger.LogError(
-                    "Rejecting observer registration control {MessageId} from {ConnectionId}: no protocol-v3 handshake is complete",
+                    "Rejecting observer registration control {MessageId} from {ConnectionId}: no protocol-v4 handshake is complete",
                     registration.MessageId,
                     key);
                 return;
@@ -509,6 +513,24 @@ namespace Granville.Rpc
 
                 _observerRegistry.Remove(observerId, connection);
             }
+        }
+
+        private void HandleObserverResponse(
+            Protocol.RpcResponse response,
+            IPEndPoint remoteEndpoint,
+            string connectionId)
+        {
+            var key = connectionId ?? remoteEndpoint.ToString();
+            if (!_completedHandshakes.ContainsKey(key) || !_connections.TryGetValue(key, out var connection))
+            {
+                _logger.LogError(
+                    "Ignoring observer response {RequestId} from non-handshaken connection {ConnectionId}",
+                    response.RequestId,
+                    key);
+                return;
+            }
+
+            connection.HandleObserverResponse(response);
         }
 
         private void HandleObserverRejection(

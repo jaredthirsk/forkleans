@@ -99,7 +99,8 @@ namespace Granville.Rpc.Hosting
                 sp.GetRequiredService<GrainInterfaceTypeResolver>(),
                 sp.GetRequiredService<RpcObserverRegistry>(),
                 sp.GetRequiredService<Orleans.Serialization.Serializer>(),
-                sp.GetRequiredService<RpcSerializationSessionFactory>()));
+                sp.GetRequiredService<RpcSerializationSessionFactory>(),
+                sp.GetRequiredService<IOptions<RpcServerOptions>>()));
             services.AddKeyedSingleton<IGrainReferenceRuntime>(RpcServiceProviderExtensions.ServiceKey, (sp, key) => sp.GetRequiredService<RpcServerGrainReferenceRuntime>());
             services.TryAddSingleton<RpcServerProxyProvider>();
             services.TryAddSingleton<RpcInterfaceVersionProvider>(sp => new RpcInterfaceVersionProvider(

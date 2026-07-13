@@ -32,6 +32,12 @@ namespace Granville.Rpc.Configuration
         public int MaxObserverRegistrationsPerConnection { get; set; } = 1024;
 
         /// <summary>
+        /// Gets or sets the fallback timeout in milliseconds for a two-way observer callback.
+        /// An invokable-specific Orleans response timeout takes precedence when supplied.
+        /// </summary>
+        public int ObserverResponseTimeoutMs { get; set; } = 30000;
+
+        /// <summary>
         /// Gets or sets the connection timeout in milliseconds.
         /// </summary>
         public int ConnectionTimeoutMs { get; set; } = 30000;

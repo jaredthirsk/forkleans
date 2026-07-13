@@ -722,6 +722,137 @@ public sealed class ObserverTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Awaited_Task_Observer_Method_Completes_The_Grain_Call()
+    {
+        var (_, client) = await StartClientAsync("observer-roundtrip-task");
+        var observer = new RoundTripObserver();
+        var reference = client.CreateObjectReference<IObserverRoundTripTestObserver>(observer);
+        var grain = client.GetGrain<IObserverRoundTripTestGrain>("roundtrip-task");
+
+        await grain.AwaitTask(reference, 17).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(new[] { 17 }, observer.Acknowledgements);
+    }
+
+    [Fact]
+    public async Task Awaited_TaskOfT_Observer_Method_Returns_Its_Value()
+    {
+        var (_, client) = await StartClientAsync("observer-roundtrip-result");
+        var observer = new RoundTripObserver();
+        var reference = client.CreateObjectReference<IObserverRoundTripTestObserver>(observer);
+        var grain = client.GetGrain<IObserverRoundTripTestGrain>("roundtrip-result");
+
+        var result = await grain.AwaitEcho(reference, "observer-result").WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("observer-result", result);
+    }
+
+    [Fact]
+    public async Task Awaited_ValueTask_Observer_Methods_Complete_And_Return_Values()
+    {
+        var (_, client) = await StartClientAsync("observer-roundtrip-valuetask");
+        var observer = new RoundTripObserver { EchoPrefix = "value:" };
+        var reference = client.CreateObjectReference<IObserverRoundTripTestObserver>(observer);
+        var grain = client.GetGrain<IObserverRoundTripTestGrain>("roundtrip-valuetask");
+
+        await grain.AwaitValueTask(reference, 23).WaitAsync(TimeSpan.FromSeconds(2));
+        var result = await grain.AwaitValueTaskEcho(reference, "task").WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(new[] { 23 }, observer.Acknowledgements);
+        Assert.Equal("value:task", result);
+    }
+
+    [Fact]
+    public async Task Awaited_Observer_Exception_Propagates_To_The_Grain()
+    {
+        var (_, client) = await StartClientAsync("observer-roundtrip-exception");
+        var observer = new RoundTripObserver { ThrowOnCallback = true };
+        var reference = client.CreateObjectReference<IObserverRoundTripTestObserver>(observer);
+        var grain = client.GetGrain<IObserverRoundTripTestGrain>("roundtrip-exception");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => grain.AwaitThrow(reference, "client observer failure"));
+        Assert.Contains("client observer failure", exception.Message);
+    }
+
+    [Fact]
+    public async Task OneWay_Task_Observer_Method_Does_Not_Wait_For_A_Response()
+    {
+        var (_, client) = await StartClientAsync("observer-roundtrip-oneway");
+        using var observer = new BlockingRoundTripObserver();
+        var reference = client.CreateObjectReference<IObserverRoundTripTestObserver>(observer);
+        var grain = client.GetGrain<IObserverRoundTripTestGrain>("roundtrip-oneway");
+
+        var invocation = grain.AwaitOneWay(reference, 9);
+        try
+        {
+            Assert.True(observer.OneWayEntered.Wait(TimeSpan.FromSeconds(5)), "The one-way observer callback did not start.");
+            await invocation.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            observer.ReleaseOneWay.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Void_Observer_Method_Remains_Fire_And_Forget()
+    {
+        var (_, client) = await StartClientAsync("observer-roundtrip-void");
+        using var observer = new BlockingObserver();
+        var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
+        var grain = client.GetGrain<IObserverTestGrain>("roundtrip-void");
+        await grain.Subscribe(reference);
+
+        var invocation = grain.Notify(9);
+        try
+        {
+            Assert.True(observer.Entered.Wait(TimeSpan.FromSeconds(5)), "The void observer callback did not start.");
+            await invocation.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            observer.Release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Awaited_Observer_Callback_To_A_Disconnected_Client_Faults_Clearly()
+    {
+        var (deadHost, deadClient) = await StartClientAsync("observer-roundtrip-dead");
+        var (_, liveClient) = await StartClientAsync("observer-roundtrip-live");
+        var observer = new RoundTripObserver();
+        var reference = deadClient.CreateObjectReference<IObserverRoundTripTestObserver>(observer);
+        var grain = liveClient.GetGrain<IObserverRoundTripTestGrain>("roundtrip-dead");
+        await deadClient.GetGrain<IObserverRoundTripTestGrain>("roundtrip-dead").Subscribe(reference);
+
+        var registry = GetServerRegistry();
+        await WaitUntilAsync(() => registry.IsRegistered(reference.GetGrainId()));
+        await StopClientAsync(deadHost);
+        await WaitUntilAsync(() => !registry.IsRegistered(reference.GetGrainId()));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => grain.AwaitFirstSubscribedTask(1));
+        Assert.Contains("not registered or has disconnected", exception.Message);
+    }
+
+    [Fact]
+    public async Task Two_Clients_Awaited_Observer_Callbacks_Do_Not_Cross_Talk()
+    {
+        var (_, client1) = await StartClientAsync("observer-roundtrip-one");
+        var (_, client2) = await StartClientAsync("observer-roundtrip-two");
+        var observer1 = new RoundTripObserver { EchoPrefix = "first:" };
+        var observer2 = new RoundTripObserver { EchoPrefix = "second:" };
+        var reference1 = client1.CreateObjectReference<IObserverRoundTripTestObserver>(observer1);
+        var reference2 = client2.CreateObjectReference<IObserverRoundTripTestObserver>(observer2);
+        var grain1 = client1.GetGrain<IObserverRoundTripTestGrain>("roundtrip-two-clients");
+        var grain2 = client2.GetGrain<IObserverRoundTripTestGrain>("roundtrip-two-clients");
+
+        var results = await Task.WhenAll(
+            grain1.AwaitEcho(reference1, "one"),
+            grain2.AwaitEcho(reference2, "two"));
+
+        Assert.Equal(new[] { "first:one", "second:two" }, results);
+    }
+
+    [Fact]
     public async Task Observer_RpcMethod_Selects_Server_Transport_Delivery_Mode()
     {
         var (_, client) = await StartClientAsync("observer-modes");
@@ -900,18 +1031,81 @@ public sealed class ObserverTests : IAsyncLifetime
         }
     }
 
+    private sealed class RoundTripObserver : IObserverRoundTripTestObserver
+    {
+        private readonly ConcurrentQueue<int> _acknowledgements = new();
+
+        public IReadOnlyCollection<int> Acknowledgements => _acknowledgements.ToArray();
+        public bool ThrowOnCallback { get; init; }
+        public string EchoPrefix { get; init; } = string.Empty;
+
+        public Task Acknowledge(int value)
+        {
+            _acknowledgements.Enqueue(value);
+            return Task.CompletedTask;
+        }
+
+        public Task<string> Echo(string value) => Task.FromResult(EchoPrefix + value);
+
+        public Task Throw(string message)
+            => ThrowOnCallback
+                ? Task.FromException(new InvalidOperationException(message))
+                : Task.CompletedTask;
+
+        public Task OneWay(int value) => Task.CompletedTask;
+
+        public ValueTask ValueTaskAcknowledge(int value)
+        {
+            _acknowledgements.Enqueue(value);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask<string> ValueTaskEcho(string value) => ValueTask.FromResult(EchoPrefix + value);
+    }
+
+    private sealed class BlockingRoundTripObserver : IObserverRoundTripTestObserver, IDisposable
+    {
+        public ManualResetEventSlim OneWayEntered { get; } = new();
+        public ManualResetEventSlim ReleaseOneWay { get; } = new();
+
+        public Task Acknowledge(int value) => Task.CompletedTask;
+        public Task<string> Echo(string value) => Task.FromResult(value);
+        public Task Throw(string message) => Task.CompletedTask;
+
+        public Task OneWay(int value)
+        {
+            OneWayEntered.Set();
+            ReleaseOneWay.Wait(TimeSpan.FromSeconds(10));
+            return Task.CompletedTask;
+        }
+
+        public ValueTask ValueTaskAcknowledge(int value) => ValueTask.CompletedTask;
+        public ValueTask<string> ValueTaskEcho(string value) => ValueTask.FromResult(value);
+
+        public void Dispose()
+        {
+            ReleaseOneWay.Set();
+            OneWayEntered.Dispose();
+            ReleaseOneWay.Dispose();
+        }
+    }
+
     private sealed class WrongObserver : IGrainObserver
     {
     }
 
     public interface IInvalidObserver : IGrainObserver
     {
-        Task InvalidCallback();
+        IAsyncEnumerable<int> InvalidCallback();
     }
 
     public sealed class InvalidObserver : IInvalidObserver
     {
-        public Task InvalidCallback() => Task.CompletedTask;
+        public async IAsyncEnumerable<int> InvalidCallback()
+        {
+            yield return 1;
+            await Task.CompletedTask;
+        }
     }
 
     private sealed class ObserverGrainImplementation : Grain, IObserverTestObserver

@@ -201,9 +201,9 @@ internal sealed class RpcObserverDirectory
             }
         }
 
-        // User observer methods are synchronous void callbacks and cannot be cancelled safely.
-        // Stop invalidates every queued/not-yet-started callback immediately, but it must not
-        // make host shutdown depend on a callback which is already executing application code.
+        // User observer methods cannot be cancelled safely. Stop invalidates every queued/not-yet-
+        // started callback immediately, but it must not make host shutdown depend on a callback
+        // which is already executing application code.
         return Task.CompletedTask;
     }
 
@@ -218,14 +218,22 @@ internal sealed class RpcObserverDirectory
 
         foreach (var method in observerInterface.GetMethods())
         {
-            if (method.ReturnType != typeof(void))
+            if (!IsSupportedObserverReturnType(method.ReturnType))
             {
                 throw new NotSupportedException(
                     $"RPC observer method '{observerInterface.FullName}.{method.Name}' returns '{method.ReturnType}'. " +
-                    "IGrainObserver callbacks must return void and are always one-way.");
+                    "IGrainObserver callbacks must return void, Task, Task<T>, ValueTask, or ValueTask<T>.");
             }
         }
     }
+
+    internal static bool IsSupportedObserverReturnType(Type returnType)
+        => returnType == typeof(void)
+            || returnType == typeof(Task)
+            || returnType == typeof(ValueTask)
+            || (returnType.IsGenericType
+                && (returnType.GetGenericTypeDefinition() == typeof(Task<>)
+                    || returnType.GetGenericTypeDefinition() == typeof(ValueTask<>)));
 
     private void RemoveCollectedEntry(Entry entry)
     {
@@ -292,7 +300,8 @@ internal sealed class RpcObserverDirectory
 
         public ObserverEnqueueResult TryEnqueue(
             IInvokable invokable,
-            Action<RpcObserverRejectionKind, string>? reject = null)
+            Action<RpcObserverRejectionKind, string>? reject = null,
+            Func<Response, Task>? complete = null)
         {
             lock (_queueLock)
             {
@@ -306,7 +315,7 @@ internal sealed class RpcObserverDirectory
                     return ObserverEnqueueResult.Full;
                 }
 
-                _queue.Enqueue(new ObserverWorkItem(invokable, reject));
+                _queue.Enqueue(new ObserverWorkItem(invokable, reject, complete));
                 _pendingCount++;
                 if (!_processing)
                 {
@@ -331,6 +340,9 @@ internal sealed class RpcObserverDirectory
                 while (_queue.TryDequeue(out var pending))
                 {
                     _pendingCount--;
+                    pending.Reject?.Invoke(
+                        RpcObserverRejectionKind.ClientStopped,
+                        $"Observer callback for {ObserverId} was cancelled because its local reference was deleted or the client stopped.");
                     pending.Invokable.Dispose();
                 }
 
@@ -360,6 +372,9 @@ internal sealed class RpcObserverDirectory
                     {
                         if (_stopped)
                         {
+                            workItem.Reject?.Invoke(
+                                RpcObserverRejectionKind.ClientStopped,
+                                $"Observer callback for {ObserverId} was cancelled because its local reference was deleted or the client stopped.");
                             continue;
                         }
 
@@ -385,14 +400,42 @@ internal sealed class RpcObserverDirectory
                     {
                         if (_stopped)
                         {
+                            workItem.Reject?.Invoke(
+                                RpcObserverRejectionKind.ClientStopped,
+                                $"Observer callback for {ObserverId} was cancelled because its local reference was deleted or the client stopped.");
                             continue;
                         }
                     }
 
-                    var response = await invokable.Invoke().ConfigureAwait(false);
+                    Response response;
                     try
                     {
-                        response.ThrowIfExceptionResponse();
+                        response = await invokable.Invoke().ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        response = Response.FromException(exception);
+                    }
+
+                    try
+                    {
+                        if (workItem.Complete is null)
+                        {
+                            response.ThrowIfExceptionResponse();
+                        }
+                        else
+                        {
+                            try
+                            {
+                                response.ThrowIfExceptionResponse();
+                            }
+                            catch (Exception exception)
+                            {
+                                _logger.LogError(exception, "Observer callback for {ObserverId} threw; returning its failure to the caller", ObserverId);
+                            }
+
+                            await workItem.Complete(response).ConfigureAwait(false);
+                        }
                     }
                     finally
                     {
@@ -423,7 +466,8 @@ internal sealed class RpcObserverDirectory
 
         private sealed record ObserverWorkItem(
             IInvokable Invokable,
-            Action<RpcObserverRejectionKind, string>? Reject);
+            Action<RpcObserverRejectionKind, string>? Reject,
+            Func<Response, Task>? Complete);
 
         private static HashSet<Type> GetAllowedInvokableTypes(Type observerInterface)
         {
