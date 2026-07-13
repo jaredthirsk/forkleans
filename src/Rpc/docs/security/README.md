@@ -4,22 +4,22 @@ Welcome to the security documentation for Granville RPC. This index helps you fi
 
 ## Status
 
-**Current Security Level**: Transport encryption implemented, application-layer security in progress.
+**Current Security Level**: PSK transport encryption and optional RPC authorization are implemented;
+rate limiting, input validation, and broader production hardening are not provided by the package.
 
 | Component | Status | Notes |
 |-----------|--------|-------|
 | Transport Encryption (PSK) | **Implemented** | AES-256-GCM with pre-shared keys |
-| Session Management | **Implemented** | Orleans grains store session keys |
-| HTTP Authentication | **Implemented** | Guest mode, returns session key |
+| Session key lookup | **Application integration** | The host supplies the PSK lookup callback; session storage is outside this package |
+| HTTP authentication | **Application integration** | The sample can issue identities/session keys; this package does not provide an HTTP endpoint |
 | `UseNoSecurity()` | **Implemented** | For development only |
 | `UsePskEncryption()` | **Implemented** | For production use |
-| Authorization | Not Started | Phases 4-7 of roadmap |
-| Rate Limiting | Not Started | Phases 8-9 of roadmap |
-| Input Validation | Not Started | Phases 10-11 of roadmap |
+| Authorization | **Implemented** | Attribute-based policies and custom filters; see the authorization guide and tests |
+| Rate Limiting | Not provided | Use an application or transport-level control |
+| Input Validation | Not provided | Validate application payloads in grain code or filters |
 
-**Overall Progress**: ~20% (3/15 phases complete)
-
-See [roadmap/SECURITY-RECAP.md](roadmap/SECURITY-RECAP.md) for detailed progress tracking.
+See [roadmap/SECURITY-RECAP.md](roadmap/SECURITY-RECAP.md) for planned hardening work. Its phase
+table is a roadmap, not a statement that every listed security feature is in this package.
 
 ---
 
@@ -77,9 +77,10 @@ In-depth technical documentation and design documents.
 
 ### Key Security Concepts
 
-- **PSK (Pre-Shared Key)**: Session key generated during HTTP auth, used to encrypt UDP traffic
-- **Session Grain**: Orleans grain that stores player session and PSK
-- **Transport Decorator**: Security wraps the transport layer (LiteNetLib/Ruffles)
+- **PSK (Pre-Shared Key)**: A host-supplied session key, used to encrypt UDP traffic
+- **Session Grain**: An application-level Orleans grain that can store a player's session and PSK
+- **Transport Decorator**: PSK security wraps the configured LiteNetLib transport; Ruffles is
+  currently unsupported and `UseRuffles()` fails fast.
 - **Challenge-Response**: Handshake protocol to establish encrypted channel
 
 ---
@@ -102,16 +103,16 @@ Planning documents for security implementation.
 | 1 | HTTP Auth & Session Grains | **Complete** |
 | 2 | PSK Transport Layer | **Complete** |
 | 3 | Security Mode Configuration | **Complete** |
-| 4 | RPC Call Context Integration | Not Started |
-| 5 | Basic Authorization Attributes | Not Started |
-| 6 | Role System and Hierarchy | Not Started |
-| 7 | Grain Access Control | Not Started |
+| 4 | RPC Call Context Integration | **Implemented** |
+| 5 | Basic Authorization Attributes | **Implemented** |
+| 6 | Role System and Hierarchy | **Implemented** |
+| 7 | Grain Access Control | **Implemented** |
 | 8 | Rate Limiting (Per-IP) | Not Started |
 | 9 | Rate Limiting (Per-User) | Not Started |
 | 10 | Type Whitelisting | Not Started |
 | 11 | Input Validation Framework | Not Started |
 | 12 | Security Event Logging | Not Started |
-| 13 | Session Management | Not Started |
+| 13 | Session Management | Application-specific; not provided by this package |
 | 14 | Anti-Cheat Foundation | Not Started |
 | 15 | Production Hardening | Not Started |
 

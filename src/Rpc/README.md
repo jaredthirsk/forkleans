@@ -43,7 +43,9 @@ Install only the packages needed by the application:
 | `Granville.Rpc.Transport.Ruffles` | Reserved package; `UseRuffles()` currently fails fast and is not supported |
 
 The package version follows the Orleans line with a Granville revision, currently `10.2.1.2`.
-Packages are prepared for publication, but this repository does not publish automatically.
+Package metadata and non-pushing publication tooling are present; a maintainer must inspect the
+resulting packages and publish them manually when ready. This repository does not publish
+automatically.
 
 ## Quick start
 

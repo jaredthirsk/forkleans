@@ -1,6 +1,6 @@
 # Granville RPC PSK Security - How-To Guide
 
-**Last Updated**: 2024-11-30
+**Last Updated**: 2026-07-13
 **Package**: `Granville.Rpc.Security`
 
 This guide explains how to use the Pre-Shared Key (PSK) security features in Granville RPC.
@@ -39,7 +39,7 @@ For local development, explicitly disable security with a logged warning:
 // Server (ActionServer)
 builder.Host.UseOrleansRpc(rpcBuilder =>
 {
-    rpcBuilder.UseLiteNetLib();  // or UseRuffles()
+    rpcBuilder.UseLiteNetLib();  // currently supported transport
     rpcBuilder.UseNoSecurity();  // Logs warning at startup
 });
 
@@ -379,7 +379,9 @@ var clientToServerKey = HKDF.DeriveKey(
 
 **1. "No transport factory configured"**
 
-You must configure a transport (UseLiteNetLib or UseRuffles) BEFORE calling UsePskEncryption or UseNoSecurity:
+You must configure the supported transport (`UseLiteNetLib`) BEFORE calling `UsePskEncryption` or
+`UseNoSecurity`. `UseRuffles()` is currently unsupported and throws `NotSupportedException` during
+registration.
 
 ```csharp
 // Correct order:

@@ -11,15 +11,16 @@ official Microsoft distribution.
 
 ## Status
 
-**Public alpha preparation is complete for WP3.4–3.5; nuget.org publication still requires a human
-API-key push.** The current package line is Granville `10.2.1.2`, built against stock Orleans
-`10.2.1` and .NET 10.
+**The repository contains the WP3.4–3.5 package metadata and non-pushing publication tooling.** A
+maintainer must inspect the packages and supply an API key before any nuget.org publication. The
+current package line is Granville `10.2.1.2`, built against stock Orleans `10.2.1` and .NET 10.
 
 Phase 1 delivered generated-invokable dispatch, per-method delivery modes, transport hardening,
 same-endpoint reconnection, serial activation turns and lifecycle/idle collection, pull-based
 async-enumerable calls, and observer callbacks. Phase 2 moved RPC onto public Orleans APIs wherever
-possible, retained only the documented net10 `[UnsafeAccessorType]` bridge, pinned stock Orleans
-10.2.1, and added a repeatable upstream-release sync routine. The RPC and security suites, the
+possible, but current integration still includes the documented net10 `[UnsafeAccessorType]` bridge
+and reflection-based construction of generated Orleans proxies on client and server. It pinned stock
+Orleans 10.2.1 and added a repeatable upstream-release sync routine. The RPC and security suites, the
 package-referenced HelloRpc sample, and the executable integration harness are the verification
 contract for those outcomes.
 
