@@ -9,8 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
-    <PackageReference Include="Granville.Orleans.Client" Version="9.1.2.*" />
-    <PackageReference Include="Granville.Orleans.Serialization" Version="9.1.2.*" />
+    <PackageReference Include="Microsoft.Orleans.Client" />
+    <PackageReference Include="Microsoft.Orleans.Serialization" />
   </ItemGroup>
 
 

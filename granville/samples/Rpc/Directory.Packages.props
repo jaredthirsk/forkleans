@@ -4,90 +4,57 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Granville packages -->
-    <PackageVersion Include="Granville.Core.Abstractions" Version="9.1.2" />
-    <PackageVersion Include="Granville.Core" Version="9.1.2" />
-    <PackageVersion Include="Granville.Sdk" Version="9.1.2" />
-    <PackageVersion Include="Granville.Client" Version="9.1.2" />
-    <PackageVersion Include="Granville.Serialization" Version="9.1.2" />
-    <PackageVersion Include="Granville.Serialization.Abstractions" Version="9.1.2" />
-    <PackageVersion Include="Granville.CodeGenerator" Version="9.1.2" />
-    <PackageVersion Include="Granville.Analyzers" Version="9.1.2" />
-    <PackageVersion Include="Granville.Rpc.Client" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Rpc.Sdk" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Rpc.Server" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Rpc.Transport.LiteNetLib" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Rpc.Transport.Ruffles" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Rpc.Abstractions" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Rpc.Security" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Server" Version="9.1.2" />
-    <!-- Removed Granville.Persistence.Memory - using Microsoft.Orleans.Persistence.Memory instead -->
+    <!-- Granville RPC packages are produced into the repository-local feed. -->
+    <PackageVersion Include="Granville.Rpc.Abstractions" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Client" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Sdk" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Security" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Server" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Transport.LiteNetLib" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Transport.Ruffles" Version="10.2.1.2" />
 
-    <!-- Remove Microsoft Orleans shim references - use Granville Orleans directly -->
-
-
-
-
-    <!-- Granville Orleans packages -->
-    <PackageVersion Include="Granville.Orleans.Core" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Core.Abstractions" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Runtime" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Serialization" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Serialization.Abstractions" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.CodeGenerator" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Sdk" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Server" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Client" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Analyzers" Version="10.2.1.*" />
-    <PackageVersion Include="Granville.Orleans.Reminders" Version="10.2.1.*" />
-    
-    <!-- Note: Microsoft Orleans shim packages are not used in this project to avoid conflicts -->
-    <!-- All Orleans functionality comes from Granville.Orleans packages -->
-    
-    <!-- Use official Microsoft Orleans packages for extensions that don't need modification -->
-    <PackageVersion Include="Microsoft.Orleans.Persistence.Memory" Version="9.1.2" />
-    
-    <!-- Microsoft Orleans shim packages to resolve type conflicts -->
-    <PackageVersion Include="Microsoft.Orleans.Core" Version="10.2.1.*-*" />
-    <PackageVersion Include="Microsoft.Orleans.Core.Abstractions" Version="10.2.1.*-*" />
-    <PackageVersion Include="Microsoft.Orleans.Serialization" Version="10.2.1.*-*" />
-    <PackageVersion Include="Microsoft.Orleans.Serialization.Abstractions" Version="10.2.1.*-*" />
-    <PackageVersion Include="Microsoft.Orleans.Runtime" Version="10.2.1.*-*" />
-    <PackageVersion Include="Microsoft.Orleans.Reminders" Version="10.2.1.*-*" />
-    <PackageVersion Include="Microsoft.Orleans.Analyzers" Version="9.1.2" />
-    <PackageVersion Include="Microsoft.Orleans.CodeGenerator" Version="9.1.2" />
-    <PackageVersion Include="Microsoft.Orleans.Sdk" Version="10.2.1.*-*" />
-    
-    <!-- Use Granville Orleans build tools to match RPC dependencies -->
+    <!-- The fork exit made stock Orleans the only supported dependency graph. -->
+    <PackageVersion Include="Microsoft.Orleans.Analyzers" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Client" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.CodeGenerator" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Core" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Core.Abstractions" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Persistence.Memory" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Reminders" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Runtime" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Sdk" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Serialization" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Serialization.Abstractions" Version="10.2.1" />
+    <PackageVersion Include="Microsoft.Orleans.Server" Version="10.2.1" />
 
     <!-- Microsoft packages -->
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.Http" Version="9.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.CommandLine" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="9.0.4" />
-    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.CommandLine" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.9" />
+    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.9" />
+    <!-- Microsoft.AspNetCore.OpenApi 10.0.9 permits 2.0.0; pin the patched 2.x line. -->
+    <PackageVersion Include="Microsoft.OpenApi" Version="2.7.5" />
 
     <!-- Aspire packages -->
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="9.3.1" />
-    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="9.3.1" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.4.6" />
+    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.7.0" />
 
     <!-- Other packages -->
     <PackageVersion Include="LiteNetLib" Version="1.3.1" />
     <PackageVersion Include="Phaser" Version="0.6.0" />
-    <PackageVersion Include="Swashbuckle.AspNetCore" Version="7.2.0" />
-    <!-- UFX.Orleans.SignalRBackplane - using with Orleans shim packages -->
+    <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.2.3" />
     <PackageVersion Include="UFX.Orleans.SignalRBackplane" Version="8.2.2" />
-    <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="8.0.0" />
-    <!-- Orleans Dashboard for monitoring -->
     <PackageVersion Include="OrleansDashboard" Version="8.2.0" />
 
     <!-- OpenTelemetry packages -->
-    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="8.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.7.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.16.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.16.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.16.0" />

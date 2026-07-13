@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- Disable Orleans code generation to prevent duplicate code generation -->
@@ -18,19 +18,13 @@
     <PackageReference Include="Granville.Rpc.Transport.Ruffles" />
     <PackageReference Include="Granville.Rpc.Security" />
     
-    <!-- Granville Orleans packages -->
-    <PackageReference Include="Granville.Orleans.Client" />
-    <PackageReference Include="Granville.Orleans.Core.Abstractions" />
-    
-    <!-- Granville Orleans packages (only for the 5 modified assemblies) -->
-    <PackageReference Include="Granville.Orleans.Core" />
-    <PackageReference Include="Granville.Orleans.Runtime" />
-    <PackageReference Include="Granville.Orleans.Serialization" />
+    <PackageReference Include="Microsoft.Orleans.Client" />
+    <PackageReference Include="Microsoft.Orleans.Core" />
+    <PackageReference Include="Microsoft.Orleans.Core.Abstractions" />
+    <PackageReference Include="Microsoft.Orleans.Runtime" />
+    <PackageReference Include="Microsoft.Orleans.Serialization" />
     
     
-    <!-- Microsoft packages -->
-    <PackageReference Include="Microsoft.Extensions.Hosting" />
-    <PackageReference Include="Microsoft.Extensions.Http" />
   </ItemGroup>
 
   <ItemGroup>

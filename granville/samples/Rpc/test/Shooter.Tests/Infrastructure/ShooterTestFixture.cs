@@ -18,6 +18,7 @@ public class ShooterTestFixture : IAsyncLifetime
     private Process? _appHostProcess;
     private readonly string _testRunId;
     private readonly string _logDirectory;
+    private readonly string _appHostHome;
     private readonly List<Process> _processes = new();
     private MetricsSnapshot? _baselineMetrics;
     private ILogger<ShooterTestFixture>? _logger;
@@ -35,20 +36,28 @@ public class ShooterTestFixture : IAsyncLifetime
     public ShooterTestFixture()
     {
         _testRunId = Guid.NewGuid().ToString("N")[..8];
+        _appHostHome = Path.Combine(Path.GetTempPath(), $"shooter-tests-{_testRunId}");
+        Directory.CreateDirectory(_appHostHome);
         
-        // Find the samples/Rpc directory for consistent log location
-        var currentDir = Directory.GetCurrentDirectory();
-        var rpcDir = currentDir;
-        while (!string.IsNullOrEmpty(rpcDir) && Path.GetFileName(rpcDir) != "Rpc")
+        // Find samples/Rpc from either the invocation directory or the compiled test location.
+        // `dotnet test` is commonly launched from the repository root, so cwd alone is not enough.
+        string? rpcDir = null;
+        foreach (var root in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
         {
-            rpcDir = Path.GetDirectoryName(rpcDir);
+            var candidate = root;
+            while (!string.IsNullOrEmpty(candidate))
+            {
+                if (Path.GetFileName(candidate) == "Rpc" && Directory.Exists(Path.Combine(candidate, "Shooter.AppHost")))
+                {
+                    rpcDir = candidate;
+                    break;
+                }
+                candidate = Path.GetDirectoryName(candidate);
+            }
+            if (rpcDir is not null) break;
         }
-        
-        if (string.IsNullOrEmpty(rpcDir))
-        {
-            // Fallback to current directory
-            rpcDir = currentDir;
-        }
+
+        rpcDir ??= Directory.GetCurrentDirectory();
         
         // The services write logs to ../logs relative to their working directory
         // which ends up being in samples/Rpc/logs
@@ -75,7 +84,7 @@ public class ShooterTestFixture : IAsyncLifetime
         // Kill any existing Shooter processes to avoid conflicts
         try
         {
-            var killScript = Path.Combine(Directory.GetCurrentDirectory(), "../../scripts/kill-shooter-processes.sh");
+            var killScript = Path.Combine(Path.GetDirectoryName(_logDirectory)!, "scripts/kill-shooter-processes.sh");
             if (File.Exists(killScript))
             {
                 var killProcess = Process.Start(new ProcessStartInfo
@@ -94,17 +103,21 @@ public class ShooterTestFixture : IAsyncLifetime
         }
         catch { /* Ignore errors */ }
         
-        // Ensure log directory exists
+        // Ensure each run observes only its own readiness and connection messages.
         Directory.CreateDirectory(_logDirectory);
+        foreach (var logFile in Directory.GetFiles(_logDirectory, "*.log"))
+        {
+            try { File.Delete(logFile); } catch { }
+        }
         
         // Find the AppHost project path
-        // When running tests, we're in bin/Debug/net9.0, so we need to go up to the samples/Rpc directory
+        // Locate the AppHost regardless of test configuration or invocation directory.
         var currentDir = Directory.GetCurrentDirectory();
         var searchDir = currentDir;
-        var appHostPath = string.Empty;
+        var appHostPath = Path.Combine(Path.GetDirectoryName(_logDirectory)!, "Shooter.AppHost");
         
         // Search up the directory tree for the AppHost project
-        while (!string.IsNullOrEmpty(searchDir))
+        while (!Directory.Exists(appHostPath) && !string.IsNullOrEmpty(searchDir))
         {
             var candidate = Path.Combine(searchDir, "Shooter.AppHost");
             if (Directory.Exists(candidate) && File.Exists(Path.Combine(candidate, "Shooter.AppHost.csproj")))
@@ -133,10 +146,13 @@ public class ShooterTestFixture : IAsyncLifetime
         }
         
         // Start the AppHost process
+        var configuration = AppContext.BaseDirectory.Contains(
+            $"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}",
+            StringComparison.OrdinalIgnoreCase) ? "Release" : "Debug";
         var startInfo = new ProcessStartInfo
         {
             FileName = "dotnet",
-            Arguments = $"run --project \"{appHostPath}\" -- --transport=litenetlib",
+            Arguments = $"run --no-build --configuration {configuration} --no-launch-profile --project \"{appHostPath}\" -- --transport=litenetlib",
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -147,8 +163,13 @@ public class ShooterTestFixture : IAsyncLifetime
         startInfo.Environment["TEST_MODE"] = "true";
         startInfo.Environment["TEST_RUN_ID"] = _testRunId;
         startInfo.Environment["InitialActionServerCount"] = ActionServerCount.ToString();
+        startInfo.Environment["BotCount"] = BotCount.ToString();
         startInfo.Environment["LOG_DIRECTORY"] = _logDirectory;
         startInfo.Environment["ASPIRE_ALLOW_UNSECURED_TRANSPORT"] = "true";
+        // Aspire writes backchannel and certificate state below the user profile. Tests must be
+        // hermetic in CI and managed sandboxes where the real home directory can be read-only.
+        startInfo.Environment["HOME"] = _appHostHome;
+        startInfo.Environment["DOTNET_CLI_HOME"] = _appHostHome;
         startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = "IntegrationTest";
         startInfo.Environment["ASPNETCORE_URLS"] = "http://localhost:7070;https://localhost:7071";  // Ensure Silo listens on expected ports
         
@@ -218,6 +239,8 @@ public class ShooterTestFixture : IAsyncLifetime
             }
             catch { }
         }
+
+        try { Directory.Delete(_appHostHome, recursive: true); } catch { }
         
         // Optionally clean up log directory after tests
         // For now, we'll keep logs for debugging
@@ -241,7 +264,7 @@ public class ShooterTestFixture : IAsyncLifetime
         var botsStarted = new bool[BotCount];
         
         // Base ports for services (these should match what's configured in AppHost)
-        var siloPort = 7071;  // Default HTTPS port for Silo
+        var siloPort = 7071;  // AppHost's fixed HTTP readiness endpoint for the primary silo.
         
         while (DateTime.UtcNow - startTime < maxWaitTime)
         {
@@ -250,7 +273,7 @@ public class ShooterTestFixture : IAsyncLifetime
             {
                 try
                 {
-                    var siloHealth = await CheckHealthEndpoint(httpClient, $"https://localhost:{siloPort}/health/ready");
+                    var siloHealth = await CheckHealthEndpoint(httpClient, $"http://localhost:{siloPort}/ready");
                     if (siloHealth.IsHealthy)
                     {
                         siloReady = true;

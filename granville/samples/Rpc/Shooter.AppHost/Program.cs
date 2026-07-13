@@ -4,10 +4,14 @@ using Aspire.Hosting.ApplicationModel;
 var builder = DistributedApplication.CreateBuilder(args);
 
 
-// Configuration
-const int InitialActionServerCount = 4;
-const int BotCount = 1; // Number of bots to start
-const int SiloCount = 1; // Number of silos to start
+// Configuration. Integration tests override these values through the AppHost environment.
+var initialActionServerCount = int.TryParse(
+    Environment.GetEnvironmentVariable("InitialActionServerCount"), out var configuredActionServers)
+    ? configuredActionServers : 4;
+var botCount = int.TryParse(Environment.GetEnvironmentVariable("BotCount"), out var configuredBots)
+    ? configuredBots : 1;
+var siloCount = int.TryParse(Environment.GetEnvironmentVariable("SiloCount"), out var configuredSilos)
+    ? configuredSilos : 1;
 var transportType = args.FirstOrDefault(arg => arg.StartsWith("--transport="))?.Replace("--transport=", "") ?? "litenetlib";
 
 // Pass environment from parent if available
@@ -57,7 +61,7 @@ static int FindAvailablePortBlock(int startBlock, int blockSize = 10)
     throw new InvalidOperationException($"Could not find available port block starting from block {startBlock}");
 }
 
-for (int i = 0; i < SiloCount; i++)
+for (int i = 0; i < siloCount; i++)
 {
     var siloPort = 11211 + i;  // Changed from 11111 to avoid conflicts with other apps
     var gatewayPort = 30100 + i;  // Changed from 30000 to avoid conflicts with other apps
@@ -71,7 +75,6 @@ for (int i = 0; i < SiloCount; i++)
     var siloName = $"shooter-silo-{i}";
     
     var silo = builder.AddProject<Projects.Shooter_Silo>(siloName)
-        .WithHttpsEndpoint(httpsPort, httpsPort, isProxied: false)
         .WithHttpEndpoint(httpPort, httpPort, isProxied: false)
         .WithHttpEndpoint(dashboardPort, dashboardPort, name: "orleans-dashboard", isProxied: false)
         .WithEndpoint(gatewayPort, gatewayPort, name: "orleans-gateway", scheme: "tcp", isProxied: false)
@@ -80,9 +83,16 @@ for (int i = 0; i < SiloCount; i++)
         .WithEnvironment("Orleans:ServiceId", "shooter-service")
         .WithEnvironment("Orleans:SiloPort", siloPort.ToString())
         .WithEnvironment("Orleans:GatewayPort", gatewayPort.ToString())
-        .WithEnvironment("InitialActionServerCount", InitialActionServerCount.ToString())
+        .WithEnvironment("InitialActionServerCount", initialActionServerCount.ToString())
         .WithEnvironment("ASPNETCORE_HTTP_PORT", httpPort.ToString())
         .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", builder.Configuration["DOTNET_DASHBOARD_OTLP_ENDPOINT_URL"] ?? "http://localhost:19265");
+
+    // A temporary CI home has no trusted development certificate. Internal sample traffic uses
+    // the fixed HTTP endpoint in integration tests; interactive runs retain the HTTPS endpoint.
+    if (!string.Equals(aspnetcoreEnv, "IntegrationTest", StringComparison.OrdinalIgnoreCase))
+    {
+        silo.WithHttpsEndpoint(httpsPort, httpsPort, isProxied: false);
+    }
     
     // Configure clustering - all silos need to know about the primary
     if (i == 0)
@@ -113,7 +123,7 @@ for (int i = 0; i < SiloCount; i++)
 // Running initial instances to cover a grid of zones
 // Create individual instances with specific RPC ports to avoid conflicts
 var actionServers = new List<IResourceBuilder<ProjectResource>>();
-for (int i = 0; i < InitialActionServerCount; i++)
+for (int i = 0; i < initialActionServerCount; i++)
 {
     var rpcPort = 12000 + i;
     var httpPort = 7072 + i;  // ActionServers need specific ports 7072-7075
@@ -122,7 +132,7 @@ for (int i = 0; i < InitialActionServerCount; i++)
     
     var server = builder.AddProject<Projects.Shooter_ActionServer>($"shooter-actionserver-{i}")
         .WithHttpEndpoint(httpPort, httpPort, isProxied: false)  // Bind to specific port
-        .WithEnvironment("Orleans__SiloUrl", targetSilo.GetEndpoint("https"))
+        .WithEnvironment("Orleans__SiloUrl", targetSilo.GetEndpoint("http"))
         .WithEnvironment("Orleans__GatewayEndpoint", targetSilo.GetEndpoint("orleans-gateway"))
         .WithEnvironment("Orleans__ClusterId", "shooter-cluster")
         .WithEnvironment("Orleans__ServiceId", "shooter-service")
@@ -150,20 +160,20 @@ for (int i = 0; i < InitialActionServerCount; i++)
 builder.AddProject<Projects.Shooter_Client>("shooter-client")
     .WithHttpEndpoint(5200, 5200, name: "http", isProxied: false)
     .WithEnvironment("ASPNETCORE_URLS", "http://0.0.0.0:5200")
-    .WithEnvironment("SiloUrl", primarySilo!.GetEndpoint("https"))
+    .WithEnvironment("SiloUrl", primarySilo!.GetEndpoint("http"))
     .WithEnvironment("RpcTransport", transportType)
     .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", builder.Configuration["DOTNET_DASHBOARD_OTLP_ENDPOINT_URL"] ?? "http://localhost:19265")
     .WithReference(primarySilo!)
     .WaitFor(primarySilo!);
 
 // Add bot instances for testing - wait for at least one action server to be ready
-for (int i = 0; i < BotCount; i++)
+for (int i = 0; i < botCount; i++)
 {
     // Distribute bots across silos
     var targetSilo = silos[i % silos.Count];
     
     var bot = builder.AddProject<Projects.Shooter_Bot>($"shooter-bot-{i}")
-        .WithEnvironment("SiloUrl", targetSilo.GetEndpoint("https"))
+        .WithEnvironment("SiloUrl", targetSilo.GetEndpoint("http"))
         .WithEnvironment("RpcTransport", transportType)
         .WithEnvironment("TestMode", "true")
         .WithEnvironment("ASPIRE_INSTANCE_ID", i.ToString())

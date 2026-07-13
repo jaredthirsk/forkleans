@@ -1,11 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- Disable Orleans code generation to prevent duplicate code generation -->
-    <Orleans_DesignTimeBuild>true</Orleans_DesignTimeBuild>
+    <!-- Stock Orleans emits grain references for GrainInterfaces while Granville RPC emits the
+         keyed-RPC proxies for RpcInterfaces. The generators own disjoint contract sets. -->
+    <Orleans_DesignTimeBuild>false</Orleans_DesignTimeBuild>
     <!-- Enable Granville code generation for RPC serializers -->
     <Granville_DesignTimeBuild>false</Granville_DesignTimeBuild>
     <!-- Disable Orleans build-time code generation (using Granville instead) -->
@@ -14,16 +15,14 @@
 
 
   <ItemGroup>
-    <!-- Granville Orleans packages -->
-    <PackageReference Include="Granville.Orleans.Core" />
-    <PackageReference Include="Granville.Orleans.Core.Abstractions" />
-    <PackageReference Include="Granville.Orleans.Serialization" />
-    <PackageReference Include="Granville.Orleans.Serialization.Abstractions" />
-    <PackageReference Include="Granville.Orleans.Runtime" />
-    <PackageReference Include="Granville.Orleans.Sdk" />
-    <!-- Explicitly add code generator and analyzers -->
-    <PackageReference Include="Granville.Orleans.CodeGenerator" OutputItemType="Analyzer" />
-    <PackageReference Include="Granville.Orleans.Analyzers" OutputItemType="Analyzer" />
+    <PackageReference Include="Microsoft.Orleans.Core" />
+    <PackageReference Include="Microsoft.Orleans.Core.Abstractions" />
+    <PackageReference Include="Microsoft.Orleans.Serialization" />
+    <PackageReference Include="Microsoft.Orleans.Serialization.Abstractions" />
+    <PackageReference Include="Microsoft.Orleans.Runtime" />
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="Microsoft.Orleans.CodeGenerator" OutputItemType="Analyzer" />
+    <PackageReference Include="Microsoft.Orleans.Analyzers" OutputItemType="Analyzer" />
 
     <!-- Granville RPC packages -->
     <PackageReference Include="Granville.Rpc.Abstractions" />

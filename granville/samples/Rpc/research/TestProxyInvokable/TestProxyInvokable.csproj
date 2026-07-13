@@ -8,7 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shooter.Shared\Shooter.Shared.csproj" />
-    <PackageReference Include="Granville.Orleans.Core" Version="9.1.2.*" />
+    <PackageReference Include="Microsoft.Orleans.Core" />
   </ItemGroup>
 
 </Project>

@@ -20,16 +20,10 @@ using Granville.Rpc.Security;
 using Orleans.Hosting;
 using Orleans.Serialization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using System.Runtime.Loader;
-using System.Reflection;
 using Shooter.ActionServer.Configuration;
 using Shooter.ActionServer.Hubs;
 using Shooter.ActionServer.Security;
 using Shooter.ActionServer.Views;
-
-// Initialize assembly redirect helper to redirect Orleans.* to Granville.Orleans.*
-Shooter.Shared.AssemblyRedirectHelper.Initialize();
-Shooter.Shared.AssemblyRedirectHelper.PreloadGranvilleAssemblies();
 
 // Parse command line arguments
 var transportType = args.FirstOrDefault(arg => arg.StartsWith("--transport="))?.Replace("--transport=", "") ?? "litenetlib";
@@ -243,6 +237,18 @@ builder.Services.AddSerializer(serializerBuilder =>
     serializerBuilder.AddAssembly(typeof(Shooter.Shared.GrainInterfaces.IWorldManagerGrain).Assembly);
     // Add RPC protocol assembly for RPC message serialization
     serializerBuilder.AddAssembly(typeof(Granville.Rpc.Protocol.RpcMessage).Assembly);
+});
+
+// Stock Orleans 10 rejects unlisted interface types while constructing its client manifest.
+// Granville RPC contracts share the assembly with the sample's Orleans grain contracts, so allow
+// those two explicit contract namespaces instead of enabling AllowAllTypes globally.
+builder.Services.Configure<Orleans.Serialization.Configuration.TypeManifestOptions>(options =>
+{
+    foreach (var type in typeof(Shooter.Shared.RpcInterfaces.IGameGranule).Assembly.GetTypes()
+        .Where(type => type.Namespace is "Shooter.Shared.RpcInterfaces" or "Shooter.Shared.GrainInterfaces"))
+    {
+        options.AllowedTypes.Add(type.FullName!);
+    }
 });
 
 // Diagnostic: Check for generated proxy types
@@ -614,4 +620,3 @@ if (addressFeature != null)
 }
 
 app.Run();
-

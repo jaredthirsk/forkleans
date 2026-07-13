@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet-script
 #r "nuget: Granville.Rpc.Client, 9.1.2.149"
-#r "nuget: Granville.Orleans.Core, 9.1.2.149"
-#r "nuget: Granville.Orleans.Serialization, 9.1.2.149"
+#r "nuget: Microsoft.Orleans.Core, 10.2.1"
+#r "nuget: Microsoft.Orleans.Serialization, 10.2.1"
 #r "../Shooter.Shared/bin/Debug/net9.0/Shooter.Shared.dll"
 
 using System;

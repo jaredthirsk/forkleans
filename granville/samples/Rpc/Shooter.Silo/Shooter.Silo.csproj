@@ -2,38 +2,33 @@
 
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- Disable Orleans code generation to avoid conflicts with Granville code generation -->
-    <Orleans_DesignTimeBuild>true</Orleans_DesignTimeBuild>
+    <!-- This project contains Orleans grain implementations, so stock Orleans must emit its
+         application manifest. RPC contract generation remains owned by Shooter.Shared. -->
+    <Orleans_DesignTimeBuild>false</Orleans_DesignTimeBuild>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.OpenApi" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
 
-    <!-- Granville Orleans packages only - no Microsoft Orleans references to avoid conflicts -->
-    <PackageReference Include="Granville.Orleans.Sdk" />
-    <PackageReference Include="Granville.Orleans.Server" />
-    <PackageReference Include="Granville.Orleans.Reminders" />
-    
-    <!-- Orleans Persistence packages -->
+    <PackageReference Include="Microsoft.Orleans.Sdk" />
+    <PackageReference Include="Microsoft.Orleans.Server" />
+    <PackageReference Include="Microsoft.Orleans.Reminders" />
     <PackageReference Include="Microsoft.Orleans.Persistence.Memory" />
-    
-    <!-- Microsoft Orleans shim packages to resolve type conflicts -->
     <PackageReference Include="Microsoft.Orleans.Core" />
     <PackageReference Include="Microsoft.Orleans.Core.Abstractions" />
     <PackageReference Include="Microsoft.Orleans.Serialization" />
     <PackageReference Include="Microsoft.Orleans.Serialization.Abstractions" />
     <PackageReference Include="Microsoft.Orleans.Runtime" />
-    <PackageReference Include="Microsoft.Orleans.Reminders" />
-    <!-- Explicit references to force shim versions for transitive dependencies -->
     <PackageReference Include="Microsoft.Orleans.Analyzers" />
     <PackageReference Include="Microsoft.Orleans.CodeGenerator" />
 
-    <!-- UFX.Orleans.SignalRBackplane now enabled with shim packages -->
+    <!-- UFX runs directly against the stock Orleans dependency graph. -->
     <PackageReference Include="UFX.Orleans.SignalRBackplane" />
     
     <!-- Orleans Dashboard disabled due to Orleans version conflicts -->

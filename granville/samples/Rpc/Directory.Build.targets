@@ -1,25 +1,8 @@
 <Project>
-  <!-- Import parent directory build targets if exists -->
-  <Import Project="../../../Directory.Build.targets" Condition="Exists('../../../Directory.Build.targets')" />
-
-  <!-- Disable Orleans code generation for Shooter.Shared to avoid duplicate generation issues -->
+  <!-- Orleans code generation stays disabled where Granville RPC code generation owns the
+       generated contract surface. All dependencies are stock Microsoft.Orleans packages. -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Shooter.Shared' Or '$(MSBuildProjectName)' == 'Shooter.Shared.Granville'">
     <OrleansGenerateCodeOnBuild>false</OrleansGenerateCodeOnBuild>
     <EnableBuildTimeCodeGen>false</EnableBuildTimeCodeGen>
   </PropertyGroup>
-
-  <!-- Configure to use Granville Orleans assemblies -->
-  <PropertyGroup>
-    <UseGranvilleOrleans>true</UseGranvilleOrleans>
-  </PropertyGroup>
-
-  <!-- Assembly redirect helper is now in Shooter.Shared project only -->
-  <!-- Removed automatic inclusion to avoid duplication conflicts -->
-
-  <!-- Assembly binding redirects for Granville Orleans -->
-  <Target Name="AddGranvilleOrleansBindingRedirects" BeforeTargets="CoreCompile" Condition="'$(UseGranvilleOrleans)' == 'true'">
-    <PropertyGroup>
-      <DefineConstants>$(DefineConstants);USE_GRANVILLE_ORLEANS</DefineConstants>
-    </PropertyGroup>
-  </Target>
 </Project>

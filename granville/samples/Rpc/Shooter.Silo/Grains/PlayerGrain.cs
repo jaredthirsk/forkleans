@@ -124,11 +124,18 @@ public class PlayerGrain : Orleans.Grain, IPlayerGrain
 [Orleans.GenerateSerializer]
 public class PlayerState
 {
+    [Orleans.Id(0)]
     public string Name { get; set; } = "";
+    [Orleans.Id(1)]
     public Vector2 Position { get; set; } = Vector2.Zero;
+    [Orleans.Id(2)]
     public Vector2 Velocity { get; set; } = Vector2.Zero;
+    [Orleans.Id(3)]
     public float Health { get; set; } = 1000f;
+    [Orleans.Id(4)]
     public DateTime LastUpdated { get; set; } = DateTime.UtcNow;
+    [Orleans.Id(5)]
     public GamePhase GamePhase { get; set; } = GamePhase.Playing;
+    [Orleans.Id(6)]
     public GameOverMessage? LastGameOverMessage { get; set; }
 }

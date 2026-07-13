@@ -3,16 +3,13 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
-    <!-- The sample deliberately follows any locally built revision on this Orleans line. -->
-    <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <!-- A floating fourth revision follows the current Orleans 10.2.1 Granville line. -->
-    <!-- Stock RPC packages carry a -stock suffix until the fork flavor is retired in WP3.3. -->
-    <PackageVersion Include="Granville.Rpc.Abstractions" Version="10.2.1.*-*" />
-    <PackageVersion Include="Granville.Rpc.Client" Version="10.2.1.*-*" />
-    <PackageVersion Include="Granville.Rpc.Sdk" Version="10.2.1.*-*" />
-    <PackageVersion Include="Granville.Rpc.Server" Version="10.2.1.*-*" />
-    <PackageVersion Include="Granville.Rpc.Transport.LiteNetLib" Version="10.2.1.*-*" />
+    <!-- Bootstrap regenerates this exact revision before restoring the sample. -->
+    <PackageVersion Include="Granville.Rpc.Abstractions" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Client" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Sdk" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Server" Version="10.2.1.2" />
+    <PackageVersion Include="Granville.Rpc.Transport.LiteNetLib" Version="10.2.1.2" />
   </ItemGroup>
 </Project>

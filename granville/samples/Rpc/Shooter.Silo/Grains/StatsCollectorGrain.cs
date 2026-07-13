@@ -125,6 +125,8 @@ public class StatsCollectorGrain : Orleans.Grain, IStatsCollectorGrain
 [Orleans.GenerateSerializer]
 public class StatsCollectorState
 {
+    [Orleans.Id(0)]
     public Dictionary<string, ZoneDamageReport> ZoneReports { get; set; } = new();
+    [Orleans.Id(1)]
     public Dictionary<string, PlayerDamageStats> GlobalPlayerStats { get; set; } = new();
 }

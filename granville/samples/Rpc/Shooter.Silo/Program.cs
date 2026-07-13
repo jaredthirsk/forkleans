@@ -8,20 +8,9 @@ using Shooter.Silo.Configuration;
 using Shooter.Silo.Controllers;
 using Shooter.ServiceDefaults;
 using System.Net;
-using System.Reflection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using System.Runtime.Loader;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using System.Linq;
-using Orleans.Serialization.Configuration;
-// TODO: Uncomment when Granville.Orleans.Shims package is available
-// using Granville.Orleans.Shims;
 using UFX.Orleans.SignalRBackplane;
-
-// Assembly redirect system disabled - relying on proper shim compilation instead
-// Shooter.Shared.AssemblyRedirectHelper.Initialize();
-// Shooter.Shared.AssemblyRedirectHelper.PreloadGranvilleAssemblies();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -207,65 +196,11 @@ builder.Services.AddHostedService<Shooter.Silo.Services.WorldManagerInitializer>
 // For now, commenting out complex RPC client configuration to fix build
 // The main issues (missing storage provider) are fixed above
 
-// Workaround: Force load Granville assemblies immediately
-// This must happen before any Orleans serialization configuration
-_ = typeof(Orleans.Serialization.Serializer).Assembly; // Force load Granville.Orleans.Serialization
-_ = typeof(Orleans.Metadata.GrainManifest).Assembly; // Force load Granville.Orleans.Core.Abstractions
-_ = typeof(Orleans.MembershipTableData).Assembly; // Force load Granville.Orleans.Core
-try { _ = System.Reflection.Assembly.Load("Granville.Orleans.Runtime"); } catch { }
-try { _ = System.Reflection.Assembly.Load("Granville.Orleans.Serialization.Abstractions"); } catch { }
-
-// Configure Orleans shim compatibility and serialization
-// TODO: Replace with builder.Services.AddOrleansShims() when Granville.Orleans.Shims package is available
-builder.Services.AddSerializer(serializerBuilder =>
-{
-    // Add Granville assemblies for shim compatibility
-    // This is the workaround from Granville.Orleans.Shims package
-    serializerBuilder.AddGranvilleAssemblies();
-    
-    // Add application-specific assemblies
-    serializerBuilder.AddAssembly(typeof(Shooter.Silo.Grains.WorldManagerGrain).Assembly);
-    serializerBuilder.AddAssembly(typeof(Shooter.Shared.GrainInterfaces.IWorldManagerGrain).Assembly);
-    
-    // TODO: Add RPC interfaces when RPC client is properly configured
-    // serializerBuilder.AddAssembly(typeof(Shooter.Shared.RpcInterfaces.IGameGranule).Assembly);
-});
-
 // Configure to use the ObjectCopier for types without specific copiers (development only)
 builder.Services.Configure<Orleans.Serialization.Configuration.TypeManifestOptions>(options =>
 {
     options.AllowAllTypes = true; // Allow all types for development
 });
-
-// Option 2 attempt: Remove just the SerializerConfigurationValidator to bypass early validation
-// This is a temporary workaround for development while we fix the root issue
-Console.WriteLine("\n--- Attempting to remove SerializerConfigurationValidator ---");
-var validatorDescriptor = builder.Services.FirstOrDefault(d => 
-    d.ServiceType == typeof(Orleans.IConfigurationValidator) && 
-    d.ImplementationType?.Name == "SerializerConfigurationValidator");
-
-if (validatorDescriptor != null)
-{
-    builder.Services.Remove(validatorDescriptor);
-    Console.WriteLine("✓ Successfully removed SerializerConfigurationValidator");
-}
-else
-{
-    Console.WriteLine("✗ SerializerConfigurationValidator not found in services");
-    
-    // Try removing all validators as a fallback
-    try 
-    {
-        var validatorCount = builder.Services.RemoveAll<Orleans.IConfigurationValidator>();
-        Console.WriteLine($"✓ Removed {validatorCount} configuration validators");
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"✗ Could not remove configuration validators: {ex.Message}");
-    }
-}
-
-// Note: AddSerializer() is already called above with configuration, so we don't call it again here
 
 // Add trace logging for Orleans type discovery and grain registration
 builder.Logging.AddFilter("Orleans.Metadata", LogLevel.Trace);
@@ -302,7 +237,10 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsEnvironment("IntegrationTest"))
+{
+    app.UseHttpsRedirection();
+}
 app.UseCors("GameClients"); // Enable CORS with our policy
 app.UseAuthorization();
 
@@ -357,133 +295,5 @@ public class ConsoleRedirectorCleanupService : IHostedService
         }
         
         return Task.CompletedTask;
-    }
-}
-
-// Temporary extension method until Granville.Orleans.Shims package is available
-// This will be removed once the package is published
-public static class GranvilleShimExtensions
-{
-    public static ISerializerBuilder AddGranvilleAssemblies(this ISerializerBuilder serializerBuilder)
-    {
-        Console.WriteLine("================== AddGranvilleAssemblies START ==================");
-        
-        var loadedAssemblies = new List<Assembly>();
-        var failedAssemblies = new List<(string name, string error)>();
-        
-        // List of all Granville.Orleans assemblies we want to load
-        var granvilleAssemblyNames = new[]
-        {
-            "Granville.Orleans.Serialization",
-            "Granville.Orleans.Serialization.Abstractions",
-            "Granville.Orleans.Core",
-            "Granville.Orleans.Core.Abstractions",
-            "Granville.Orleans.Runtime",
-            "Granville.Orleans.Client",
-            "Granville.Orleans.Server",
-            "Granville.Orleans.Reminders"
-        };
-        
-        // Try to load each assembly
-        foreach (var assemblyName in granvilleAssemblyNames)
-        {
-            try
-            {
-                var assembly = Assembly.Load(assemblyName);
-                loadedAssemblies.Add(assembly);
-                Console.WriteLine($"✓ Loaded: {assembly.FullName}");
-                
-                // Check if assembly has ApplicationPart attribute
-                var hasAppPart = assembly.GetCustomAttributes().Any(attr => attr.GetType().FullName == "Orleans.ApplicationPartAttribute");
-                Console.WriteLine($"  - Has [ApplicationPart]: {hasAppPart}");
-                
-                // Check for TypeManifestProvider attributes (indicates serialization metadata)
-                var manifestProviders = assembly.GetCustomAttributes<TypeManifestProviderAttribute>().ToList();
-                if (manifestProviders.Any())
-                {
-                    Console.WriteLine($"  - Has {manifestProviders.Count} TypeManifestProvider(s)");
-                    foreach (var provider in manifestProviders)
-                    {
-                        Console.WriteLine($"    - Provider type: {provider.ProviderType.FullName}");
-                    }
-                }
-                
-                // Add to serializer builder
-                serializerBuilder.AddAssembly(assembly);
-            }
-            catch (Exception ex)
-            {
-                failedAssemblies.Add((assemblyName, ex.Message));
-                Console.WriteLine($"✗ Failed to load {assemblyName}: {ex.Message}");
-            }
-        }
-        
-        // Also try to load assemblies that are already in AppDomain but start with Granville.Orleans
-        Console.WriteLine("\n--- Checking AppDomain for additional Granville assemblies ---");
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            if (assembly.FullName?.StartsWith("Granville.Orleans") == true && 
-                !loadedAssemblies.Any(a => a.FullName == assembly.FullName))
-            {
-                loadedAssemblies.Add(assembly);
-                Console.WriteLine($"✓ Found in AppDomain: {assembly.FullName}");
-                serializerBuilder.AddAssembly(assembly);
-            }
-        }
-        
-        // Try to check if ImmutableArrayCodec is available
-        Console.WriteLine("\n--- Checking for ImmutableArray codec ---");
-        try
-        {
-            var immutableArrayCodecType = Type.GetType("Orleans.Serialization.Codecs.ImmutableArrayCodec`1, Granville.Orleans.Serialization");
-            if (immutableArrayCodecType != null)
-            {
-                Console.WriteLine($"✓ Found ImmutableArrayCodec type: {immutableArrayCodecType.FullName}");
-                Console.WriteLine($"  - Assembly: {immutableArrayCodecType.Assembly.FullName}");
-                Console.WriteLine($"  - Has [RegisterSerializer]: {immutableArrayCodecType.IsDefined(typeof(RegisterSerializerAttribute))}");
-            }
-            else
-            {
-                Console.WriteLine("✗ ImmutableArrayCodec type not found");
-            }
-            
-            var immutableArrayCopierType = Type.GetType("Orleans.Serialization.Codecs.ImmutableArrayCopier`1, Granville.Orleans.Serialization");
-            if (immutableArrayCopierType != null)
-            {
-                Console.WriteLine($"✓ Found ImmutableArrayCopier type: {immutableArrayCopierType.FullName}");
-                Console.WriteLine($"  - Has [RegisterCopier]: {immutableArrayCopierType.IsDefined(typeof(RegisterCopierAttribute))}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"✗ Error checking for ImmutableArray types: {ex.Message}");
-        }
-        
-        // Also add Orleans.Persistence.Memory if it's being used
-        Console.WriteLine("\n--- Checking for Orleans.Persistence.Memory ---");
-        try
-        {
-            var memoryStorageType = Type.GetType("Orleans.Storage.MemoryGrainStorage, Orleans.Persistence.Memory");
-            if (memoryStorageType != null)
-            {
-                Console.WriteLine($"✓ Found Memory storage assembly: {memoryStorageType.Assembly.FullName}");
-                serializerBuilder.AddAssembly(memoryStorageType.Assembly);
-            }
-            else
-            {
-                Console.WriteLine("✗ Orleans.Storage.MemoryGrainStorage not found in Orleans.Persistence.Memory");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"✗ Error loading memory storage: {ex.Message}");
-        }
-
-        Console.WriteLine($"\n--- Summary ---");
-        Console.WriteLine($"Successfully loaded: {loadedAssemblies.Count} assemblies");
-        Console.WriteLine($"Failed to load: {failedAssemblies.Count} assemblies");
-        
-        Console.WriteLine("================== AddGranvilleAssemblies END ==================\n");
-        return serializerBuilder;
     }
 }

@@ -43,3 +43,7 @@ For testing RPC functionality:
 - Add reminders support to Granville packages
 - Develop compatibility layer for UFX SignalR integration
 - Resolve Orleans 9.1.2 code generation issues
+# Historical status
+
+> WP3.3 retired the fork/shim build. The Shooter now uses stock `Microsoft.Orleans.*` packages;
+> this document is retained only to explain the former assembly-conflict workarounds.

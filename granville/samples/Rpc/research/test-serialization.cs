@@ -1,6 +1,6 @@
 #!/usr/bin/env dotnet-script
-#r "nuget: Granville.Orleans.Serialization, 9.1.2.189"
-#r "nuget: Granville.Orleans.Core, 9.1.2.189"
+#r "nuget: Microsoft.Orleans.Serialization, 10.2.1"
+#r "nuget: Microsoft.Orleans.Core, 10.2.1"
 #r "nuget: Microsoft.Extensions.DependencyInjection, 8.0.1"
 #r "nuget: Microsoft.Extensions.Logging.Console, 8.0.1"
 

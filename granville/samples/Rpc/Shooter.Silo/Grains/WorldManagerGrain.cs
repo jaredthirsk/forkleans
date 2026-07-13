@@ -675,10 +675,16 @@ public class WorldManagerGrain : Orleans.Grain, IWorldManagerGrain
 [Orleans.GenerateSerializer]
 public class WorldManagerState
 {
+    [Orleans.Id(0)]
     public List<ActionServerInfo> ActionServers { get; set; } = new();
+    [Orleans.Id(1)]
     public Dictionary<string, PlayerInfo> Players { get; set; } = new();
+    [Orleans.Id(2)]
     public int RoundsCompleted { get; set; } = 0;
+    [Orleans.Id(3)]
     public DateTime? FirstActivationTime { get; set; }
+    [Orleans.Id(4)]
     public int NextTeamAssignment { get; set; } = 1; // Track which team to assign next human player
+    [Orleans.Id(5)]
     public int HumanPlayerCount { get; set; } = 0; // Track number of human players (non-bots)
 }
