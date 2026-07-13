@@ -68,24 +68,35 @@ observer methods short and offload expensive work. A callback exception is logge
 queued callback still runs.
 
 Delivery guarantees end at queue admission. Callbacks rejected for overload or lost with an
-unreliable transport are not replayed.
+unreliable transport are not replayed. Overload is transient: its typed rejection does not remove
+the server route, so later callbacks are admitted after capacity returns.
+
+Delete and client stop invalidate queued and dequeued-but-not-started callbacks. A synchronous
+observer method which already crossed the callback-start boundary cannot be forcibly cancelled;
+shutdown does not wait indefinitely for that application code to return. Keep observer methods
+short and arrange their own cooperative shutdown when they can block.
 
 ## Validation and security boundary
 
-Server-initiated invocations are admitted only after the protocol-v3 handshake is validated. Before
+Server-initiated invocations are admitted only after the protocol-v3 handshake is validated for the
+exact physical connection which delivered them. Before
 deserializing or running application code, the client requires an exact live object id and an exact
-registered `GrainInterfaceType`. It then requires a generated `IInvokable` for that same
-`IGrainObserver` interface and a `void` method.
+registered `GrainInterfaceType`. It then requires a locally known Orleans-generated `IInvokable`
+type for an exact `void` method on that same `IGrainObserver` interface; invokable-supplied metadata
+alone is not trusted.
 
 Unknown/deleted ids, interface mismatches, malformed or non-invokable payloads, non-observer
 methods, pre-handshake callbacks, and callback-queue overflow are logged at Error and invoke no
 application code. When the connection is usable, the client returns a reliable-ordered rejection
-diagnostic; the server logs it and removes the stale route.
+diagnostic. The diagnostic has a closed reason kind: only definitive unknown/stopped target kinds
+remove the stale route; overload and malformed/interface-mismatch failures are non-destructive.
 
 The server learns observer routes only from a validated handshake snapshot or a direct observer
-reference argument on a handshaken client request. The observer id's client segment must exactly
-match that connection's `RpcClientOptions.ClientId`. Registrations are connection-scoped and are
-removed atomically when the connection closes. A grain can retain a stale application-level
+reference argument on an authorized, handshaken client request. Arbitrary add controls are rejected.
+`RpcServerOptions.MaxObserverRegistrationsPerConnection` bounds both replay snapshots and authorized
+request registration (default `1024`, must be positive). The observer id's client segment must
+exactly match that connection's `RpcClientOptions.ClientId`. Registrations are connection-scoped and
+are removed atomically when the connection closes. A grain can retain a stale application-level
 observer proxy after disconnect, but invoking it is a logged, immediate drop and cannot stall the
 grain turn.
 
@@ -99,6 +110,11 @@ validates and binds the snapshot to the replacement connection before acknowledg
 transient transport loss leaves the server process, grain activation, and its subscription
 collection alive, callbacks resume through the same observer reference without another
 `Subscribe` call.
+
+Callback admission for the replacement physical connection begins as soon as the acknowledgment's
+protocol and contract hashes validate, before the client awaits manifest refresh; the public
+`Connected` event remains delayed until the whole handshake finishes. A delete racing snapshot
+construction is reconciled after acknowledgment, so the snapshot cannot resurrect an idle route.
 
 The framework cannot replay an opaque application call such as `grain.Subscribe(observer)`. If a
 server restart or activation loss discarded the grain's subscription state, subscribe again from
@@ -118,7 +134,8 @@ Orleans client does not replace Orleans reference binding.
 ## Tests
 
 `test/Rpc/Orleans.Rpc.Tests/ObserverTests.cs` covers ordered push, unsubscribe and delete, two
-clients on one grain, disconnect cleanup, forged ids and mismatched interfaces, reconnect replay,
-bounded overload, callback exception continuity, delivery-mode routing, API validation, and address
-shape. `DiCoexistenceTests` covers stock-Orleans/keyed-RPC serializer coexistence, and
+clients on one grain, disconnect cleanup, forged ids and invokables, reconnect/delete/generation
+races, bounded overload recovery, blocked-callback shutdown, weak-target cleanup, callback exception
+continuity, delivery-mode routing, API validation, registration caps, and address shape.
+`DiCoexistenceTests` covers stock-Orleans/keyed-RPC serializer coexistence, and
 `ReferenceBindingTests` pins the unsupported server-side object-reference APIs.

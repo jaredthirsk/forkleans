@@ -94,8 +94,11 @@ observer. `ReliableOrdered` callbacks SHALL execute in send order; `Reliable` ca
 reliably transported but may execute in arrival order different from send order; `Unreliable`
 callbacks MAY be lost or reordered. The per-observer pending queue SHALL be bounded by a validated
 positive option. If the queue is full, the new callback SHALL be rejected and logged rather than
-blocking the receive loop or growing memory without bound. Callback exceptions SHALL be logged and
-SHALL NOT poison subsequent callbacks.
+blocking the receive loop or growing memory without bound, and that transient rejection SHALL NOT
+remove the live server route. Callback exceptions SHALL be logged and SHALL NOT poison subsequent
+callbacks. Delete and client stop SHALL prevent admitted-but-not-started callbacks from beginning;
+an already-started synchronous callback is not forcibly cancelled and SHALL NOT block client
+shutdown indefinitely.
 
 #### Scenario: Slow observer cannot stall its grain
 
@@ -114,10 +117,15 @@ SHALL NOT poison subsequent callbacks.
 
 The server SHALL maintain observer registrations per live handshaken connection. It SHALL validate
 that every registered observer id's client segment matches that connection's handshaken client id,
-register observer references before dispatching the request which carried them, and remove explicit
-deregistrations. When a connection closes or is disposed, the server SHALL atomically remove all
-observer ids owned by it. Invoking an unregistered or disconnected observer SHALL be a non-blocking
-logged drop and SHALL NOT stall the calling grain turn.
+register observer references only after authorizing the request which carried them, and remove
+explicit deregistrations. Arbitrary add controls SHALL be rejected. Handshake snapshots and
+authorized request registrations SHALL be atomically bounded per connection by the validated
+positive `RpcServerOptions.MaxObserverRegistrationsPerConnection`. When a connection closes or is
+disposed, the server SHALL atomically remove all observer ids owned by it. Invoking an unregistered
+or disconnected observer SHALL be a non-blocking logged drop and SHALL NOT stall the calling grain
+turn. On reconnect, the client SHALL reconcile the exact observer snapshot sent in the handshake:
+an observer deleted after snapshot capture SHALL be explicitly deregistered before reconnect
+completion so that the snapshot cannot resurrect its route.
 
 #### Scenario: Disconnected client is cleaned up
 
@@ -131,15 +139,26 @@ logged drop and SHALL NOT stall the calling grain turn.
   grain removes it from its subscription collection
 - **THEN** subsequent grain notifications do not produce callbacks for that observer
 
+#### Scenario: Delete racing reconnect does not resurrect a route
+
+- **WHEN** an observer is deleted after its id is captured for a reconnect handshake but before the
+  handshake acknowledgment is fully processed
+- **THEN** the client deregisters that replayed id before reconnect completion and the server does
+  not retain the stale route
+
 ### Requirement: Server-Initiated Calls Are Exact-Target Validated
 
-The client SHALL admit server-initiated observer invocations only after that connection's handshake
-has been validated and only for an exact live object id in its local directory. The message interface
-id and deserialized invokable interface/method SHALL match the interface registered for that object,
-and the method SHALL be a `void` observer method. Unknown or deleted ids, interface mismatches,
-non-observer/non-invokable payloads, and pre-validation callbacks SHALL be rejected at Error level
-without invoking application code. When the connection remains usable, the client SHALL send a
-reliable-ordered rejection diagnostic so the server can log and remove a stale registration.
+The client SHALL admit server-initiated observer invocations only after that exact physical
+connection's protocol and contract handshake has been validated and only for an exact live object
+id in its local directory. The message interface id and deserialized invokable interface/method
+SHALL match the interface registered for that object, the method SHALL be a `void` observer method,
+and the concrete invokable type SHALL be a locally known Orleans-generated invokable for that
+interface/method. Unknown or deleted ids, interface mismatches, non-observer/non-invokable payloads,
+and pre-validation callbacks SHALL be rejected at Error level without invoking application code.
+When the connection remains usable, the client SHALL send a reliable-ordered rejection diagnostic
+with a closed reason kind. The server SHALL remove a route only for definitive unknown/stopped-target
+kinds; overload and validation failures SHALL be non-destructive. If the weak target disappears
+after queue admission, the client SHALL remove the exact local entry and report the stale target.
 
 #### Scenario: Unknown object id is rejected
 
