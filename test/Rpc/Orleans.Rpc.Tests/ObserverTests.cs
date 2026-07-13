@@ -635,11 +635,13 @@ public sealed class ObserverTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Target_Collected_After_Admission_Removes_The_Server_Route()
+    public async Task Target_Collected_After_Admission_Sends_A_Stale_Route_Rejection()
     {
+        var transportFactory = new LateReplayTransportFactory();
         var (host, client) = await StartClientAsync(
             "observer-collected-after-admission",
-            options => options.MaxPendingObserverCallbacks = 4);
+            options => options.MaxPendingObserverCallbacks = 4,
+            transportFactory: transportFactory);
         using var observer = new BlockingObserver();
         var reference = client.CreateObjectReference<IObserverTestObserver>(observer);
         var grain = client.GetGrain<IObserverTestGrain>("collected-after-admission");
@@ -647,13 +649,29 @@ public sealed class ObserverTests : IAsyncLifetime
         var registry = GetServerRegistry();
         await WaitUntilAsync(() => registry.IsRegistered(reference.GetGrainId()));
 
-        await grain.NotifyMany(1, 2);
+        // Capture and replay the first real server callback after it has started. The replay
+        // passes normal receive-side admission while the weak target is live, then becomes the
+        // exact post-admission weak-target transition which must remove the server route.
+        await grain.Notify(1);
         Assert.True(observer.Entered.Wait(TimeSpan.FromSeconds(5)));
+        var transport = Assert.Single(transportFactory.Created);
+        Assert.True(transport.HasCapturedObserverCallback);
         var directory = host.Services.GetRequiredService<RpcObserverDirectory>();
         Assert.True(directory.TryGet(reference.GetGrainId(), out var entry, out _));
-        var pendingCount = typeof(RpcObserverDirectory.Entry)
-            .GetField("_pendingCount", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        await WaitUntilAsync(() => (int)pendingCount.GetValue(entry!)! == 2);
+        var entryType = typeof(RpcObserverDirectory.Entry);
+        var queueLock = entryType.GetField("_queueLock", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(entry)!;
+        var queue = Assert.IsAssignableFrom<System.Collections.ICollection>(
+            entryType.GetField("_queue", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(entry));
+        transport.ReplayCapturedObserverCallback();
+        await WaitUntilAsync(() =>
+        {
+            lock (queueLock)
+            {
+                return queue.Count == 1;
+            }
+        });
 
         var weakTarget = Assert.IsType<WeakReference<IGrainObserver>>(
             typeof(RpcObserverDirectory.Entry)
@@ -662,6 +680,9 @@ public sealed class ObserverTests : IAsyncLifetime
         weakTarget.SetTarget(null!);
         observer.Release.Set();
 
+        // Inspect the directory directly: TryGet would remove a dead target itself and therefore
+        // mask the queue-worker regression this test is intended to cover.
+        await WaitUntilAsync(() => directory.Count == 0, timeoutMs: 2_000);
         await WaitUntilAsync(
             () => !registry.IsRegistered(reference.GetGrainId()),
             timeoutMs: 2_000);
@@ -813,12 +834,6 @@ public sealed class ObserverTests : IAsyncLifetime
 
     private static Task SendObserverRegistrationAsync(IHost host, GrainId observerId, bool remove)
     {
-        var outsideClient = host.Services.GetRequiredService<OutsideRpcClient>();
-        var manager = Assert.IsType<RpcConnectionManager>(
-            typeof(OutsideRpcClient)
-                .GetField("_connectionManager", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(outsideClient));
-        var connection = Assert.Single(manager.GetAllConnections().Values);
         var serializer = host.Services.GetRequiredService<RpcMessageSerializer>();
         var data = serializer.SerializeMessage(new RpcObserverRegistration
         {
@@ -826,7 +841,17 @@ public sealed class ObserverTests : IAsyncLifetime
             Remove = remove
         });
 
-        return connection.SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
+        return GetClientConnection(host).SendAsync(data, RpcDeliveryMode.ReliableOrdered, CancellationToken.None);
+    }
+
+    private static RpcConnection GetClientConnection(IHost host)
+    {
+        var outsideClient = host.Services.GetRequiredService<OutsideRpcClient>();
+        var manager = Assert.IsType<RpcConnectionManager>(
+            typeof(OutsideRpcClient)
+                .GetField("_connectionManager", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(outsideClient));
+        return Assert.Single(manager.GetAllConnections().Values);
     }
 
     private static IRpcTransport GetClientTransport(IHost host)
@@ -1172,7 +1197,10 @@ public sealed class ObserverTests : IAsyncLifetime
                 && args.Data.Length > 0
                 && args.Data.Span[0] == (byte)RpcMessageType.ObserverRequest)
             {
-                _captured = (handler, args);
+                // Transport receive buffers can be reused after the original handler returns.
+                // Replay an owned copy so a test failure represents stale-connection routing,
+                // not a corrupted pooled buffer.
+                _captured = (handler, new RpcDataReceivedEventArgs(args.RemoteEndPoint, args.Data.ToArray()));
             }
 
             handler?.Invoke(this, args);
