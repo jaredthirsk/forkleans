@@ -21,6 +21,8 @@ builder.AddServiceDefaults();
 // Don't override with hardcoded values - let appsettings.json control the log levels
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
 builder.Logging.AddFilter("Polly", LogLevel.Warning);
+builder.Logging.AddFilter("Granville.Rpc", LogLevel.Warning);
+builder.Logging.AddFilter("Shooter.Bot.Services.BotService", LogLevel.Information);
 
 // Add file logging with unique filename based on bot name or instance
 string logFileName = "../logs/bot.log";

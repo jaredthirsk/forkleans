@@ -192,8 +192,8 @@ public class CrossZoneRpcService : IHostedService, IDisposable
                 {
                     // Reduce logging noise from RPC client, but keep security handshake logs
                     logging.AddFilter("Granville.Rpc", LogLevel.Warning);
-                    logging.AddFilter("Granville.Rpc.Security", LogLevel.Debug);
-                    logging.AddFilter("Shooter.ActionServer.Security", LogLevel.Debug);
+                    logging.AddFilter("Granville.Rpc.Security", LogLevel.Warning);
+                    logging.AddFilter("Shooter.ActionServer.Security", LogLevel.Information);
                 })
                 .Build();
 

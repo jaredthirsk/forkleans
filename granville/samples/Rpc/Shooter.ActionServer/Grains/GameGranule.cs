@@ -217,7 +217,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
     public Task Subscribe(IGameObserver observer)
     {
         _observers.Subscribe(observer, observer);
-        _logger.LogInformation("[CHAT_DEBUG] RPC: Observer subscribed to game updates. Total observers: {ObserverCount}", _observers.Count);
+        _logger.LogDebug("RPC observer subscribed. Total observers: {ObserverCount}", _observers.Count);
         return Task.CompletedTask;
     }
     
@@ -377,8 +377,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
     
     public async Task SendChatMessage(ChatMessage message)
     {
-        _logger.LogInformation("[CHAT_DEBUG] RPC: Received chat message from {Sender}: {Message}", 
-            message.SenderName, message.Message);
+        _logger.LogDebug("RPC received chat message from {Sender}", message.SenderName);
         
         // Store message for polling fallback
         lock (_recentChatMessages)
@@ -389,7 +388,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
             var cutoff = DateTime.UtcNow - _chatMessageRetention;
             _recentChatMessages.RemoveAll(m => m.Timestamp < cutoff);
             
-            _logger.LogInformation("[CHAT_DEBUG] Stored message in history. Total messages: {Count}", _recentChatMessages.Count);
+            _logger.LogTrace("Stored chat message. History count: {Count}", _recentChatMessages.Count);
         }
         
         // Notify all observers (connected clients) in this zone
@@ -409,7 +408,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
     {
         try
         {
-            _logger.LogInformation("[CHAT_DEBUG] Forwarding chat message to all zones from {Sender}", message.SenderName);
+            _logger.LogDebug("Forwarding chat message to all zones from {Sender}", message.SenderName);
             
             // Get all ActionServers from the WorldManager
             var worldManager = _orleansClient.GetGrain<IWorldManagerGrain>(0);
@@ -435,11 +434,11 @@ public class GameGranule : Orleans.Grain, IGameGranule
             // Wait for all forwards to complete, but don't block indefinitely
             await Task.WhenAll(forwardTasks.ToArray()).WaitAsync(TimeSpan.FromSeconds(5));
             
-            _logger.LogInformation("[CHAT_DEBUG] Successfully forwarded chat message to {Count} other zones", forwardTasks.Count);
+            _logger.LogDebug("Forwarded chat message to {Count} other zones", forwardTasks.Count);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[CHAT_DEBUG] Failed to forward chat message to other zones");
+            _logger.LogWarning(ex, "Failed to forward chat message to other zones");
         }
     }
     
@@ -450,7 +449,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
     {
         try
         {
-            _logger.LogDebug("[CHAT_DEBUG] Forwarding message to zone ({ZoneX},{ZoneY}) server {ServerId}", 
+            _logger.LogTrace("Forwarding chat message to zone ({ZoneX},{ZoneY}) server {ServerId}",
                 targetServer.AssignedSquare.X, targetServer.AssignedSquare.Y, targetServer.ServerId);
             
             // Get the game grain for the target server
@@ -461,7 +460,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[CHAT_DEBUG] Failed to forward message to zone ({ZoneX},{ZoneY})", 
+            _logger.LogWarning(ex, "Failed to forward chat message to zone ({ZoneX},{ZoneY})",
                 targetServer.AssignedSquare.X, targetServer.AssignedSquare.Y);
         }
     }
@@ -472,8 +471,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
     /// </summary>
     public Task ReceiveChatMessageFromOtherZone(ChatMessage message)
     {
-        _logger.LogInformation("[CHAT_DEBUG] RPC: Received forwarded chat message from {Sender} (other zone): {Message}", 
-            message.SenderName, message.Message);
+        _logger.LogDebug("RPC received forwarded chat message from {Sender}", message.SenderName);
         
         // Store message for polling fallback
         lock (_recentChatMessages)
@@ -501,11 +499,11 @@ public class GameGranule : Orleans.Grain, IGameGranule
     /// </summary>
     public void NotifyObserversChat(ChatMessage message)
     {
-        _logger.LogInformation("[CHAT_DEBUG] Notifying {ObserverCount} observers about chat message from {Sender}", _observers.Count, message.SenderName);
+        _logger.LogTrace("Notifying {ObserverCount} observers about chat from {Sender}", _observers.Count, message.SenderName);
         
         if (_observers.Count == 0)
         {
-            _logger.LogWarning("[CHAT_DEBUG] No observers to notify about chat message!");
+            _logger.LogDebug("No observers are subscribed for a chat message");
         }
         
         _observers.Notify(observer => observer.OnChatMessage(message));
@@ -520,7 +518,7 @@ public class GameGranule : Orleans.Grain, IGameGranule
                 .OrderBy(m => m.Timestamp)
                 .ToList();
                 
-            _logger.LogDebug("[CHAT_DEBUG] Returning {Count} messages since {Since}", messages.Count, since);
+            _logger.LogTrace("Returning {Count} chat messages since {Since}", messages.Count, since);
             return Task.FromResult(messages);
         }
     }

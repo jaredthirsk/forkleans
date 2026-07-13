@@ -40,7 +40,7 @@ builder.AddServiceDefaults();
 
 // Configure logging
 builder.Logging.SetMinimumLevel(LogLevel.Information);
-builder.Logging.AddFilter("Granville.Rpc.Security", LogLevel.Debug);  // Enable authorization decision logging
+builder.Logging.AddFilter("Granville.Rpc.Security", LogLevel.Warning);
 builder.Logging.AddFilter("Granville.Rpc", LogLevel.Warning);  // Reduce RPC noise
 builder.Logging.AddFilter("Granville.Rpc.RpcConnection", LogLevel.Error);  // Especially connection noise
 builder.Logging.AddFilter("Orleans.Rpc.Server.RpcConnection", LogLevel.Error);  // Alternative namespace

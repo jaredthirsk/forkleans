@@ -81,8 +81,8 @@ public class GameObserver : IGameObserver
     
     public void OnChatMessage(ChatMessage message)
     {
-        _logger.LogInformation("[CHAT_DEBUG] Observer received chat message from {Sender}: {Message}", 
-            message.SenderName, message.Message);
+        _logger.LogDebug("Observer received chat message from {Sender}",
+            message.SenderName);
         
         // Handle chat message
         _clientService.HandleChatMessage(message);
