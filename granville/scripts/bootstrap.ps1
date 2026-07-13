@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $sampleRoot = Join-Path $repoRoot "granville/samples/HelloRpc"
 $artifacts = Join-Path $repoRoot "Artifacts/Release"
-$bootstrapTemp = Join-Path ([IO.Path]::GetTempPath()) "granville-bootstrap-$PID"
+$bootstrapTemp = Join-Path ([IO.Path]::GetTempPath()) "granville-bootstrap-$([Guid]::NewGuid().ToString('N'))"
 $env:NUGET_PACKAGES = Join-Path $bootstrapTemp "packages"
 $env:NUGET_HTTP_CACHE_PATH = Join-Path $bootstrapTemp "http-cache"
 $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $bootstrapTemp "plugins-cache"
@@ -41,7 +41,7 @@ if ([int]($dotnetVersion -split '\.')[0] -lt 10) {
 
 Push-Location $repoRoot
 $server = $null
-$logDirectory = Join-Path ([IO.Path]::GetTempPath()) "granville-hellorpc-$PID"
+$logDirectory = Join-Path ([IO.Path]::GetTempPath()) "granville-hellorpc-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 try {
     Write-Host "[1/4] Building Granville packages..." -ForegroundColor Cyan
