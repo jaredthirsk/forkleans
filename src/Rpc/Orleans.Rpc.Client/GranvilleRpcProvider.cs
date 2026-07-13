@@ -137,7 +137,10 @@ namespace Granville.Rpc
                 
                 if (_proxyTypeCache.Count == 0)
                 {
-                    _logger.LogWarning("No Granville-generated proxy types found. Make sure Granville code generation is enabled and assemblies are loaded.");
+                    // Stock Orleans builds use the public InterfaceProxies manifest, which is
+                    // resolved by RpcProxyProvider. An empty Granville-specific scan is therefore
+                    // normal and must not look like a failed code-generation setup to consumers.
+                    _logger.LogDebug("No Granville-generated proxy types found; using the public Orleans code-generation manifest when available.");
                     
                     // Log all namespaces we've seen to help debug
                     var allNamespaces = AppDomain.CurrentDomain.GetAssemblies()
