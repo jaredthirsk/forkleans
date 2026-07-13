@@ -39,16 +39,22 @@ public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
     Task DisconnectPlayer(string playerId);
     
-    [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
+    // World-state responses commonly exceed a single UDP datagram once a zone is populated.
+    // Reliable delivery enables transport fragmentation while the client-side polling loop
+    // guarantees that snapshots never overlap or queue behind one another.
+    [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
     Task<WorldState> GetWorldState();
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
+    [OneWay]
     Task UpdatePlayerInput(string playerId, Vector2 moveDirection, bool isShooting);
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
+    [OneWay]
     Task UpdatePlayerInputEx(string playerId, Vector2? moveDirection, Vector2? shootDirection);
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
+    [OneWay]
     Task UpdatePlayerInputSimple(string playerId, double moveX, double moveY, bool isShooting);
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.ReliableOrdered)]
@@ -63,7 +69,7 @@ public interface IGameGranule : Granville.Rpc.IRpcGrainInterfaceWithStringKey
     [ServerOnly]  // Scout alerts are server-to-server
     Task ReceiveScoutAlert(GridSquare playerZone, Vector2 playerPosition);
     
-    [RpcMethod(DeliveryMode = RpcDeliveryMode.Unreliable)]
+    [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
     Task<WorldState> GetLocalWorldState();
     
     [RpcMethod(DeliveryMode = RpcDeliveryMode.Reliable)]
