@@ -53,7 +53,11 @@ if ($Samples) {
 }
 
 if ($UpstreamOrleans) {
-    Invoke-DotNet -Arguments (@('build', (Join-Path $repoRoot 'Orleans.sln'), '-c', $Configuration, '--nologo') + $restoreArgument)
+    Write-Warning 'Upstream verification disables NuGet audit so inherited advisory debt does not mask compile compatibility.'
+    Invoke-DotNet -Arguments (@(
+        'build', (Join-Path $repoRoot 'Orleans.sln'), '-c', $Configuration, '--nologo',
+        '-p:NuGetAudit=false'
+    ) + $restoreArgument)
 }
 
 Write-Host 'Granville build completed successfully.' -ForegroundColor Green

@@ -59,6 +59,8 @@ Build selection is explicit through script parameters; build files are never swa
 The root `Directory.Build.targets` is restored to the upstream Orleans version. The former
 `.original`, `.compatibility`, and `.pack` variants are historical records under
 `granville/historical/build-target-variants/`; there is no supported fork/compatibility profile.
+The upstream compile check disables NuGet audit because inherited Orleans dependencies currently
+trigger advisory-as-error restore failures; dependency auditing remains a separate maintenance gate.
 
 ## Packaging invariants
 
