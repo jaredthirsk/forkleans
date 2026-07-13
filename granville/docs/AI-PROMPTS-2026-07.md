@@ -1549,20 +1549,21 @@ When this stage is complete, mark it done: append a `**Status: done.** <one-line
 
 ## Stage 4 — Re-validate, round 2 (Sonnet 5, fresh session, newcomer simulation) — only if Stage 3 ran
 
-Report path: `granville/docs/reviews/WP-J-2.md`
+Report path: `granville/docs/reviews/WP3.1-3.2-2.md`
 
 --
 Clean worktree of this repo, fresh session, newcomer simulation again — do not read
-`granville/docs/reviews/WP-J-1.md` until *after* you've attempted the bootstrap
+`granville/docs/reviews/WP3.1-3.2-1.md` until *after* you've attempted the bootstrap
 yourself, so your first-contact experience is genuine. Run
-`granville/scripts/bootstrap.ps1` and get `HelloRpc` running. Then read `WP-J-1.md` and
+`granville/scripts/bootstrap.ps1` and get `HelloRpc` running. Then read `WP3.1-3.2-1.md` and
 confirm each previously reported friction point is actually gone. Report any remaining
 or new friction. If the experience was smooth end-to-end and nothing from round 1
 recurred, say so plainly. Save your full findings verbatim to
-`granville/docs/reviews/WP-J-2.md`.
+`granville/docs/reviews/WP3.1-3.2-2.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Clean bootstrap and HelloRpc succeeded with no round-1 bootstrap regressions; a new manual-feed handoff issue remains, with build warning noise still deferred to WP3.3.
 
 ---
 
