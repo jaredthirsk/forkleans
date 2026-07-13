@@ -1246,6 +1246,7 @@ to `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+**Status: done.** Scoped stock 10.2.1 gates pass (194 RPC, 12 Security, canary green), but the executable `test/Rpc` integration harness has a runtime `TypeLoadException`; findings are in `openspec/changes/upgrade-orleans-10/reviews/validation-1.md`.
 
 ---
 
