@@ -208,3 +208,49 @@ This stage should not be treated as a clean confirmation of every closed issue. 
 005 lack reproducible browser evidence in this environment; and the exact `KNOWN-ISSUES.md`
 soak counts are not reproducible. Those are the findings that should remain visible in the
 release/closure record.
+
+## 6. Fix-pass dispositions (2026-07-13)
+
+### Finding 1 — competing application watchdog/reconnect paths: fixed
+
+Confirmed before editing. `Game.razor` still had a two-second asynchronous timer which could call
+`ConnectAsync`, and `ClientHeartbeatService` was still registered as a hosted singleton. The fix
+deleted both paths so Granville RPC's `ConnectionStateChanged` recovery is the sole connection
+owner. `Browser_client_does_not_own_competing_recovery_watchdogs` is a regression guard which fails
+against the pre-fix source. The initial auto-join retry remains intentionally: it retries an initial
+user join and does not compete with recovery after a connection has been established.
+
+### Finding 2 — exact soak numbers presented as reproducible acceptance evidence: fixed
+
+Confirmed as a documentation/reproducibility defect, not a runtime failure. A third fresh soak was
+measured before any fix from `2026-07-13 09:11:35` through `09:26:35` (America/Edmonton): bot status
+counts were 179/180/180, transition counts were 17/12/15 (44 total), maximum status gaps were
+5.02/5.03/5.02 seconds, and all failure-signature counts were zero. The different transition totals
+across implementation (46), validation (30), and fix-pass (44) runs follow from randomized bot
+movement; an exact count is not a behavioral invariant.
+
+`scripts/verify-soak.ps1` now performs the windowing, per-bot health/transition checks, maximum-gap
+calculation, and historical-signature scan. `KNOWN-ISSUES.md` and the affected issue records now
+separate observed counts from the repeatable acceptance criteria.
+
+### Finding 3 — browser/multi-circuit and development-certificate evidence: rejected
+
+The validator's environment failure was independently rechecked before editing and did not recur.
+Two isolated Firefox profiles first loaded `/game` concurrently. A stronger Playwright check then
+joined two persistent Chromium profiles concurrently: both reached the game layout without browser
+console errors, received distinct player ids (`50d2342a-...` and `1389dffd-...`) and distinct scoped
+RPC service instances (`52897538` and `19386010`), and connected independently to
+`https://localhost:7080/gamehub`. The client log contained no `UntrustedRoot` or SSL failure. Strict
+`curl` still rejected that self-signed endpoint while `curl -k` returned HTTP 200, demonstrating
+that the success came from the Development-only application handler rather than machine-wide trust.
+
+Issues 003 and 005 remain closed. Their evidence text was strengthened to describe the actual join
+and HTTPS handshake rather than merely saying that two pages loaded. No product fix was warranted.
+
+### Finding 4 — literal simple-test command depends on writable host caches: fixed
+
+Confirmed before editing: the literal `bash run-tests.sh --simple` failed restoring into the
+read-only `/home/jared/.nuget/packages` cache. `run-tests.sh` now preserves explicitly configured
+NuGet paths and automatically selects stable temporary package/HTTP caches only when the defaults
+are unwritable. The literal command now exits 0 with 9 passed and 0 failed; callers no longer need
+environment-specific cache instructions.
