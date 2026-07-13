@@ -21,6 +21,11 @@ public static class SecurityExtensions
     /// Configures the RPC server to use PSK-based encryption.
     /// Must be called AFTER configuring the underlying transport (e.g., UseLiteNetLib()).
     /// </summary>
+    /// <remarks>
+    /// Connections are encrypted-only and fail closed by default. Setting
+    /// <see cref="DtlsPskOptions.AllowUnencrypted"/> is INSECURE: it admits unauthenticated,
+    /// observable, and modifiable plaintext and exists only for restricted migrations.
+    /// </remarks>
     /// <param name="builder">The RPC server builder.</param>
     /// <param name="configureOptions">Action to configure PSK options including the PSK lookup callback.</param>
     /// <returns>The builder for chaining.</returns>
@@ -48,6 +53,7 @@ public static class SecurityExtensions
     {
         var options = new DtlsPskOptions { IsServer = true };
         configureOptions(options);
+        options.IsServer = true;
 
         // Get the existing transport factory
         var serviceDescriptor = builder.Services.FirstOrDefault(d => d.ServiceType == typeof(IRpcTransportFactory));
@@ -96,6 +102,11 @@ public static class SecurityExtensions
     /// Configures the RPC client to use PSK-based encryption.
     /// Must be called AFTER configuring the underlying transport (e.g., UseLiteNetLib()).
     /// </summary>
+    /// <remarks>
+    /// Connections are encrypted-only and fail closed by default. Setting
+    /// <see cref="DtlsPskOptions.AllowUnencrypted"/> is INSECURE: it admits unauthenticated,
+    /// observable, and modifiable plaintext and exists only for restricted migrations.
+    /// </remarks>
     /// <param name="builder">The RPC client builder.</param>
     /// <param name="configureOptions">Action to configure PSK options including the PSK identity and key.</param>
     /// <returns>The builder for chaining.</returns>
@@ -119,6 +130,7 @@ public static class SecurityExtensions
     {
         var options = new DtlsPskOptions { IsServer = false };
         configureOptions(options);
+        options.IsServer = false;
 
         // Get the existing transport factory
         var serviceDescriptor = builder.Services.FirstOrDefault(d => d.ServiceType == typeof(IRpcTransportFactory));

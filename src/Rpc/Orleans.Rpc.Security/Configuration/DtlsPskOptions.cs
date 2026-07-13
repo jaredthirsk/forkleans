@@ -9,6 +9,18 @@ namespace Granville.Rpc.Security.Configuration;
 public class DtlsPskOptions
 {
     /// <summary>
+    /// INSECURE: Allows a connection which has not started the PSK handshake to be admitted as
+    /// unauthenticated plaintext. This defaults to <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// Enabling this option exposes application data to observation and modification and permits
+    /// unauthenticated peers. It exists only for short-lived migrations and should be enabled on a
+    /// separately restricted endpoint. It is not negotiated with the remote peer, and a connection
+    /// which starts a PSK handshake can never fall back to plaintext.
+    /// </remarks>
+    public bool AllowUnencrypted { get; set; }
+
+    /// <summary>
     /// Callback to look up the PSK for a given identity (player ID).
     /// Server-side: Called during DTLS handshake to get the PSK for validation.
     /// </summary>
@@ -36,6 +48,13 @@ public class DtlsPskOptions
     /// Default: 5000ms (5 seconds)
     /// </summary>
     public int HandshakeTimeoutMs { get; set; } = 5000;
+
+    /// <summary>
+    /// Number of authenticated records retained by each session's sliding replay window.
+    /// Distinct, previously unseen records may arrive out of order within this window. Records
+    /// older than the window and duplicate sequence numbers are rejected. Default: 256 packets.
+    /// </summary>
+    public int ReplayWindowSize { get; set; } = 256;
 
     /// <summary>
     /// Maximum time to wait for retransmission during handshake.
