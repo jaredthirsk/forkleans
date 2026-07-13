@@ -38,13 +38,14 @@ public sealed class ShooterStabilizationSimpleLogTest
 
         Assert.Equal(new GridSquare(0, 0), policy.Evaluate(new Vector2(501, 250)));
         Assert.Equal(new GridSquare(1, 0), policy.Evaluate(new Vector2(511, 250)));
+        Assert.Equal(new GridSquare(0, 0), policy.CurrentZone);
     }
 
     [Fact]
     public void Zone_policy_blocks_immediate_return_to_previous_zone()
     {
         var policy = new ZoneTransitionPolicy(new GridSquare(0, 0));
-        policy.Evaluate(new Vector2(511, 250));
+        policy.CommitTransition(policy.Evaluate(new Vector2(511, 250)));
 
         var accepted = policy.Evaluate(new Vector2(499, 250));
 
@@ -62,6 +63,16 @@ public sealed class ShooterStabilizationSimpleLogTest
         strategy.SetCurrentZone(new GridSquare(3, 4));
 
         Assert.Equal(3004, strategy.GetZoneId(default(GrainId)));
+    }
+
+    [Fact]
+    public void Authoritative_snapshot_releases_a_stale_victory_pause()
+    {
+        var phases = new GamePhaseSynchronizer();
+
+        Assert.False(phases.Observe(GamePhase.VictoryPause));
+        Assert.True(phases.Observe(GamePhase.Playing));
+        Assert.False(phases.Observe(GamePhase.Playing));
     }
 
     [Fact]

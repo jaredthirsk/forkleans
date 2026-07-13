@@ -98,10 +98,11 @@ public class GameGranule : Orleans.Grain, IGameGranule
 
     public async Task UpdatePlayerInput(string playerId, Vector2 moveDirection, bool isShooting)
     {
-        // Check if we're in victory pause mode - block all input during pause
+        // Suppress gameplay during the victory pause, but still refresh the player's activity
+        // lease. A pause can outlast the 30-second inactivity timeout.
         if (_worldSimulation.GetCurrentPhase() == GamePhase.VictoryPause)
         {
-            _logger.LogDebug("[RPC_INPUT] Blocked input for player {PlayerId} - Victory pause active", playerId);
+            await _gameService.UpdatePlayerInput(playerId, Vector2.Zero, false);
             return;
         }
         
@@ -110,10 +111,10 @@ public class GameGranule : Orleans.Grain, IGameGranule
     
     public async Task UpdatePlayerInputEx(string playerId, Vector2? moveDirection, Vector2? shootDirection)
     {
-        // Check if we're in victory pause mode - block all input during pause
+        // Keep the lease alive without applying movement or shooting during the pause.
         if (_worldSimulation.GetCurrentPhase() == GamePhase.VictoryPause)
         {
-            _logger.LogDebug("[RPC_INPUT] Blocked input for player {PlayerId} - Victory pause active", playerId);
+            await _gameService.UpdatePlayerInputEx(playerId, Vector2.Zero, null);
             return;
         }
         
@@ -129,10 +130,10 @@ public class GameGranule : Orleans.Grain, IGameGranule
     
     public async Task UpdatePlayerInputSimple(string playerId, double moveX, double moveY, bool isShooting)
     {
-        // Check if we're in victory pause mode - block all input during pause
+        // Keep the lease alive without applying movement or shooting during the pause.
         if (_worldSimulation.GetCurrentPhase() == GamePhase.VictoryPause)
         {
-            _logger.LogDebug("[RPC_INPUT] Blocked input for player {PlayerId} - Victory pause active", playerId);
+            await _gameService.UpdatePlayerInput(playerId, Vector2.Zero, false);
             return;
         }
         

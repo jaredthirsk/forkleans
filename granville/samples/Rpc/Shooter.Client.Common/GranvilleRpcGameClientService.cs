@@ -32,6 +32,7 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
     private readonly ILoggerFactory _loggerFactory;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly SemaphoreSlim _subscription = new(1, 1);
+    private readonly GamePhaseSynchronizer _gamePhase = new();
     private readonly Dictionary<string, ResolvedActionServer> _serversByZone = new();
     private readonly Dictionary<string, string> _frameworkServerIdsByEndpoint = new();
 
@@ -228,7 +229,10 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
             return;
         }
 
-        var movement = _transitionPolicy?.ApplyMovement(moveDirection) ?? moveDirection;
+        var movement = IsTransitioning
+            ? Vector2.Zero
+            : _transitionPolicy?.ApplyMovement(moveDirection) ?? moveDirection;
+        isShooting &= !IsTransitioning;
         await _gameGranule.UpdatePlayerInput(PlayerId, movement, isShooting);
     }
 
@@ -239,7 +243,12 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
             return;
         }
 
-        if (moveDirection is { } movement)
+        if (IsTransitioning)
+        {
+            moveDirection = Vector2.Zero;
+            shootDirection = null;
+        }
+        else if (moveDirection is { } movement)
         {
             moveDirection = _transitionPolicy?.ApplyMovement(movement) ?? movement;
         }
@@ -305,6 +314,7 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
         }
 
         _lastSequenceNumber = worldState.SequenceNumber;
+        SynchronizeGamePhase(worldState.Phase);
         var player = worldState.Entities.FirstOrDefault(entity => entity.EntityId == PlayerId);
         if (player is not null && _transitionPolicy is not null && _currentZone is not null)
         {
@@ -322,7 +332,22 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
             .GroupBy(entity => entity.EntityId)
             .Select(group => group.First())
             .ToList();
-        WorldStateUpdated?.Invoke(new WorldState(entitiesById, worldState.Timestamp, worldState.SequenceNumber));
+        WorldStateUpdated?.Invoke(new WorldState(
+            entitiesById,
+            worldState.Timestamp,
+            worldState.SequenceNumber,
+            worldState.Phase));
+    }
+
+    private void SynchronizeGamePhase(GamePhase phase)
+    {
+        // Observer events provide the detailed victory/game-over UX, but they are transient.
+        // A client can change zones after the target has already published its restart event.
+        // The authoritative phase in each snapshot releases any stale local pause in that case.
+        if (_gamePhase.Observe(phase))
+        {
+            GameRestartedReceived?.Invoke();
+        }
     }
 
     private async Task TryTransitionAsync(GridSquare targetZone, CancellationToken cancellationToken)
@@ -341,7 +366,21 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
     private async Task<bool> TransitionToZoneAsync(GridSquare targetZone, CancellationToken cancellationToken)
     {
         if (_gameGranule is null || _rpcClient is null || _zoneStrategy is null ||
-            _currentZone is null || string.IsNullOrEmpty(PlayerId) ||
+            _currentZone is null || string.IsNullOrEmpty(PlayerId))
+        {
+            return false;
+        }
+
+        // The entity can cross another boundary between the world-state sample and this
+        // serialized handoff. Inputs are held at zero while transitioning; ask the authoritative
+        // player grain where it settled before committing the route.
+        var authoritativeServer = await GetAuthoritativePlayerServerAsync(cancellationToken);
+        if (authoritativeServer is not null)
+        {
+            targetZone = authoritativeServer.AssignedSquare;
+        }
+
+        if (targetZone == _currentZone ||
             !_serversByZone.TryGetValue(ZoneKey(targetZone), out var targetServer))
         {
             return false;
@@ -398,6 +437,7 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
             }
 
             _currentZone = targetZone;
+            _transitionPolicy?.CommitTransition(targetZone);
             CurrentServerId = targetServer.Info.ServerId;
             _lastSequenceNumber = -1;
             IsConnected = true;
@@ -439,6 +479,26 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
         finally
         {
             _subscription.Release();
+        }
+    }
+
+    private async Task<ActionServerInfo?> GetAuthoritativePlayerServerAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _httpClient
+                .GetFromJsonAsync<ActionServerInfo>($"api/world/players/{PlayerId}/server", cancellationToken)
+                .WaitAsync(RequestTimeout, cancellationToken);
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        {
+            _logger.LogDebug("No authoritative ActionServer was reported for player {PlayerId}", PlayerId);
+            return null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogDebug(exception, "Authoritative ActionServer lookup failed; using the observed zone");
+            return null;
         }
     }
 
@@ -808,8 +868,19 @@ public sealed class GranvilleRpcGameClientService : IDisposable, IAsyncDisposabl
     }
 
     public void HandleGameOver(GameOverMessage message) => GameOverReceived?.Invoke(message);
-    public void HandleGameRestarted() => GameRestartedReceived?.Invoke();
-    public void HandleVictoryPause(VictoryPauseMessage message) => VictoryPauseReceived?.Invoke(message);
+    public void HandleGameRestarted()
+    {
+        if (_gamePhase.Observe(GamePhase.Playing))
+        {
+            GameRestartedReceived?.Invoke();
+        }
+    }
+
+    public void HandleVictoryPause(VictoryPauseMessage message)
+    {
+        _gamePhase.Observe(GamePhase.VictoryPause);
+        VictoryPauseReceived?.Invoke(message);
+    }
     public void HandleChatMessage(ChatMessage message) => ChatMessageReceived?.Invoke(message);
 
     public async Task SendChatMessage(string message)

@@ -50,14 +50,23 @@ public sealed class ZoneTransitionPolicy
             return _currentZone;
         }
 
+        return detectedZone;
+    }
+
+    public void CommitTransition(GridSquare zone)
+    {
+        if (zone == _currentZone)
+        {
+            return;
+        }
+
         var previous = _currentZone;
-        _currentZone = detectedZone;
+        _currentZone = zone;
         _previousZone = previous;
-        _boundaryNormal = CalculateBoundaryNormal(detectedZone, previous);
+        _boundaryNormal = CalculateBoundaryNormal(zone, previous);
         _boundaryActivatedAt = DateTime.UtcNow;
         _isBlocked = false;
         BoundaryStateChanged?.Invoke(_previousZone, _boundaryNormal, false);
-        return _currentZone;
     }
 
     public Vector2 ApplyMovement(Vector2 movement)

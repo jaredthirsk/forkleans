@@ -333,7 +333,7 @@ public class WorldSimulation : BackgroundService, IWorldSimulation
             
         // Increment sequence number for each state update
         var sequenceNumber = Interlocked.Increment(ref _sequenceNumber);
-        return new WorldState(entities, DateTime.UtcNow, sequenceNumber);
+        return new WorldState(entities, DateTime.UtcNow, sequenceNumber, _currentPhase);
     }
     
     public GamePhase GetCurrentPhase()
@@ -1291,8 +1291,20 @@ public class WorldSimulation : BackgroundService, IWorldSimulation
         
         // Also clean up disconnected players (those with no recent input)
         var now = DateTime.UtcNow;
+        if (_currentPhase != GamePhase.Playing)
+        {
+            // Victory/game-over/restart pauses can exceed the normal inactivity lease, and bots
+            // intentionally stop producing input during them. Treat the server-controlled pause
+            // itself as activity so a player cannot be removed immediately before restart.
+            foreach (var input in _playerInputs.Values)
+            {
+                input.LastUpdated = now;
+            }
+        }
+
         var disconnectedPlayers = _playerInputs
-            .Where(p => (now - p.Value.LastUpdated).TotalSeconds > 30) // No input for 30 seconds
+            .Where(p => _currentPhase == GamePhase.Playing &&
+                (now - p.Value.LastUpdated).TotalSeconds > 30) // No input for 30 seconds
             .Select(p => p.Key)
             .ToList();
             
