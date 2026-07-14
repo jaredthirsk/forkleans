@@ -2404,6 +2404,8 @@ material objection returns the draft to the human rather than triggering a third
 When this stage is complete, append a `**Status: done.** <one-line outcome>` line directly below this prompt and include it in the commit.
 --
 
+**Status: done.** Final review returns the still-unpostable pitch to the human: its admitted ambient-authority policy decision and all real-consumer/public-evidence gates remain unresolved; no third revision was started.
+
 **After this: the draft is yours. Read it yourself regardless of how clean the red-team rounds
 came back — you are the one whose name and credibility go on the actual GitHub post, and only you
 can decide it's ready.**

@@ -355,3 +355,52 @@ human API-policy decision about the admitted constructor-time authority. The fin
 is complete, but the issue is intentionally **not postable**. Stage 6 should verify these
 dispositions and return any remaining material concern to the human; it must not trigger another
 automated revision.
+
+---
+
+## Stage 6 final verification (2026-07-13)
+
+**Verdict: return this draft to the human; do not post it and do not start a third revision.**
+
+The final revision is substantially more candid and bounded than the Stage 4 draft. It correctly
+removes the custom-`IGrainActivator` wrapper, the callback-safety claim, the absolute child-work
+claim, the broad dispatcher request, and all pretence that its evidence gates have been satisfied.
+Those are genuine improvements. It is nevertheless still an unpostable local draft: the remaining
+authority decision is material, and the real-consumer and public-evidence gates are visibly
+unfulfilled. The prescribed outcome is a human maintainer decision, not more wording.
+
+### Verification of the Stage 5 dispositions
+
+| Disposition | Final verification |
+|---|---|
+| **V2-1 — ambient-context authority** | **Accurately restated, not resolved.** The candidate no longer accepts a custom `IGrainActivator`, and the explicit active-context rejection is a meaningful co-hosting guard. However, `DefaultGrainActivator` is itself public and publicly constructible from any `IServiceProvider` and `Type`; its normal `CreateInstance` invokes the configured type's constructor. The proposed `IGrainBase` check still permits an external caller to supply its own grain implementation, whose constructor is arbitrary code. Thus the concrete receiver excludes a custom *activator* implementation, but does not turn the operation into a trusted-caller boundary or materially prevent arbitrary code from running under a supplied context. The draft now says this plainly. Whether Orleans wants to publish that authority remains a material human API-policy decision. |
+| **V2-2 — async/storage contract** | **Addressed as a contract correction.** The final table limits restoration to the calling thread, makes child-work flow unspecified, rejects an already-ambient calling thread, and expressly treats context provenance as unsupported. That is internally coherent. The current `RuntimeContext` is `[ThreadStatic]`, which is consistent with the stated calling-thread behavior; the proposed API has not been implemented or tested, so this verifies the wording rather than a delivered contract. |
+| **V2-3 — motivating implementation fit** | **Still an explicit posting blocker.** `SimpleRpcGrainContext` still directly calls `ActivatorUtilities.CreateInstance` inside the accessor's set/reset pair. It does not create or use `DefaultGrainActivator`. The two paths can differ in constructor selection and facet argument handling, so the required real-DI adoption diff and behavior tests are necessary, not ceremonial. Neither exists in the draft or at a linked immutable artifact. |
+| **V2-4 — necessity and fallback** | **Improved, but unresolved for a human.** The draft gives the public protected-constructor fallback and admits that one external consumer may not justify a permanent API. The promised representative migration diff is still a placeholder, so its actual cost and coverage have not been established. This is not a prose defect to revise again; it belongs in the same pre-post evidence package and in maintainer judgment. |
+| **V2-5 — public evidence and maintenance** | **Unresolved and independently blocks posting.** All package, tag, source, sample, canary, proof, fallback, version, and owner links remain `{{...}}` placeholders. The drafting notes correctly call them hard gates and make no false completion claim, but a first-time maintainer cannot evaluate or accept a public API proposal without them. |
+| **V2-6 — support boundary** | **Addressed as an honest risk statement, not falsely closed.** The non-goals no longer pretend constructor behavior, context provenance, lifecycle, or scheduling effects are outside Orleans' concern. The concrete receiver and pre-existing-context check are the only enforceable limits described; the remaining support surface is expressly part of the requested authority. That is the right characterization, but it reinforces rather than removes the V2-1 policy question. |
+
+### Fresh-maintainer findings
+
+The claimed narrowing is real in one limited sense: calls route through the existing default
+activator implementation rather than an arbitrary `IGrainActivator`. It is not a caller or
+activation-ownership boundary. Since the default activator has a public `(IServiceProvider, Type)`
+constructor, a caller need not obtain an Orleans-configured instance; it can create one for its own
+type and service provider. A prospective method cannot infer that the receiver represents a
+published Orleans activation. The proposed `IGrainBase` precondition narrows neither the supplied
+context's provenance nor the arbitrary-code concern, because an external implementation can supply
+an `IGrainBase` type whose constructor invokes arbitrary code. This is a concrete confirmation of
+the admitted V2-1 limitation, not a newly fixable wording issue.
+
+The factual implementation claims which the draft does make check out: `DefaultGrainActivator` is
+public in `Orleans.Runtime`, `RuntimeContext` is internal and currently thread-static, normal
+Orleans activation sets/restores it around `IGrainActivator.CreateInstance`, and Granville's real
+site currently uses the internal accessor around DI-driven construction. The gap therefore exists,
+but evidence that this particular public shape closes it without changing Granville behavior does
+not yet exist.
+
+The final question is now suitable for a human to decide *after* the hard gates are satisfied. At
+present the appropriate disposition is **no post**: retain the startup-checked bridge or pursue the
+constructor-convention fallback unless a human first accepts the permanent ambient-authority
+surface and then supplies the required adoption, proof, package/tag, sample, canary, and ownership
+evidence. No automated third revision is warranted.
