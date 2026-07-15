@@ -32,7 +32,7 @@ param(
     [string]$Package,
     [int]$Stage,
     [switch]$Force,
-    [int]$IdleSeconds = 180,
+    [int]$IdleSeconds = 900,
     [int]$TimeoutMinutes = 90,
     [string]$LogDir = (Join-Path (Split-Path $PSScriptRoot -Parent) "docs/prompt-chain-logs")
 )

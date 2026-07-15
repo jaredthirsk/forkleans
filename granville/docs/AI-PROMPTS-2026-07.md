@@ -1842,7 +1842,7 @@ conversation rather than running a third round.**
 ---
 
 # WP3.4-3.5 · Publish + docs curation
-<!-- workflow: priority=80; depends=WP3.3; closure=pending -->
+<!-- workflow: priority=80; depends=WP3.3; closure=closed -->
 
 `human-in-the-loop for the actual nuget.org push`
 
@@ -1986,7 +1986,7 @@ it — no automated stage in this package is authorized to actually push to nuge
 ---
 
 # WP4.1 · Shooter stabilization
-<!-- workflow: priority=90; depends=WP3.3,WP1.9; closure=pending -->
+<!-- workflow: priority=90; depends=WP3.3,WP1.9; closure=closed -->
 
 ## Stage 1 — Implement (Opus 4.8, 1M context, extended thinking; delegate zone-specific debugging to the `shooter-zone-debugger` agent as needed)
 
@@ -2019,7 +2019,7 @@ validation-2 G1).
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
-**Status: done.** Shooter now delegates recovery to Granville RPC, synchronizes zone/game-phase handoffs, passes all 8 simple tests, and completed a 15-minute 3-bot soak with 46 transitions and zero hangs, deadlocks, timeouts, or evictions.
+**Status: done.** Commits `208eb158c..4e484071f`. Shooter now delegates recovery to Granville RPC, synchronizes zone/game-phase handoffs, passes all 8 simple tests, and completed a 15-minute 3-bot soak with 46 transitions and zero hangs, deadlocks, timeouts, or evictions.
 
 ---
 
@@ -2116,6 +2116,8 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: skipped — not needed.** Round-2 re-validation came back clean; no round-2 fix pass required.
+
 ## Stage 6 — Final verification (Sonnet 5) — only if Stage 5 ran
 
 --
@@ -2128,6 +2130,8 @@ When this stage is complete, append a `**Status: done.** <one-line outcome>` lin
 
 --
 
+**Status: skipped — not needed.** Stage 5 did not run.
+
 **If final verification fails (especially a still-open critical): stop.
 Bring `WP4.1-2.md` to a human conversation rather than running a third round.**
 
@@ -2135,7 +2139,7 @@ Bring `WP4.1-2.md` to a human conversation rather than running a third round.**
 ---
 
 # WP5.1 · PSK security fix
-<!-- workflow: priority=90; depends=WP2.2-2.3; closure=pending -->
+<!-- workflow: priority=90; depends=WP2.2-2.3; closure=closed -->
 
 `change-id: enforce-psk-encryption` · D9
 
@@ -2189,6 +2193,8 @@ not fix anything unless I ask. Save your full findings verbatim to
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: done.** Adversarial security audit (`reviews/validation-1.md`, `2f71c07fb`) found no exploitable confidentiality/integrity/authentication defect across all seven risk areas; only non-blocking hardening notes H1 (handshake-abort, DoS-class), H2 (documented AllowUnencrypted), H3 (dead config surface).
+
 ---
 
 ## Stage 3 — Fix pass, round 1 (Fable 5, high effort) — only if Stage 2 found real issues
@@ -2218,6 +2224,8 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: skipped — not needed.** Round-1 security validation found no exploitable defect (only DoS-class/hardening notes).
+
 ---
 
 ## Stage 4 — Re-validate, round 2 (Fable 5, high effort — adversarial security review) — only if Stage 3 ran
@@ -2241,6 +2249,8 @@ appears, say so plainly. Save your full findings verbatim to
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
+
+**Status: skipped — not needed.** Stage 3 did not run.
 
 ---
 
@@ -2267,6 +2277,8 @@ without being told.
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
 
+**Status: skipped — not needed.** Stage 4 did not run.
+
 ## Stage 6 — Final verification (Fable 5, high effort) — only if Stage 5 ran
 
 --
@@ -2280,6 +2292,8 @@ When this stage is complete, append a `**Status: done.** <one-line outcome>` lin
 
 --
 
+**Status: skipped — not needed.** Stage 5 did not run.
+
 **If final verification fails: stop — do not consider this package's
 security posture acceptable until a human has reviewed `validation-2.md` directly. Do not proceed
 to WP5.2 (the upstream pitch) while this is open.**
@@ -2288,7 +2302,7 @@ to WP5.2 (the upstream pitch) while this is open.**
 ---
 
 # WP5.2 · upstream pitch
-<!-- workflow: priority=100; depends=WP3.4-3.5,WP4.1,WP5.1; closure=pending -->
+<!-- workflow: priority=100; depends=WP3.4-3.5,WP4.1,WP5.1; closure=closed -->
 
 `you co-edit before posting — nothing here authorizes actually posting`
 
@@ -2312,7 +2326,7 @@ it. I will edit before posting — do not post anything.
 
 When this stage is complete, mark it done: append a `**Status: done.** <one-line outcome>` line directly below this prompt's closing `--` in `granville/docs/AI-PROMPTS-2026-07.md`, and include it in your final commit.
 --
-**Status: done.** Drafted the transport-neutral Orleans SPI pitch around the existing invocation/reference surface plus two narrow gaps—generated-proxy activation and scoped grain-context entry—with bounded-support commitments and a breakage appendix.
+**Status: done.** Commits `6d774e6ac..6d774e6ac`. Drafted the transport-neutral Orleans SPI pitch around the existing invocation/reference surface plus two narrow gaps—generated-proxy activation and scoped grain-context entry—with bounded-support commitments and a breakage appendix.
 
 ---
 
